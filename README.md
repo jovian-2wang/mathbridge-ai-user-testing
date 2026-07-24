@@ -47,7 +47,7 @@ Each parent account is connected to the corresponding student profile:
 
 ## How to Use
 
-1. Open the [MathBridge AI testing website](https://mathbridge-ai-user-testing-kxnpfqdx5wzhyzuvhrnmw.streamlit.app/).
+1. Open the (https://mathbridge-ai-user-testing-kxnpfqdx5vvzhyzuvhrnmw.streamlit.app/).
 2. Choose a user role: Student, Teacher, or Parent.
 3. Log in using one of the test accounts listed above.
 
