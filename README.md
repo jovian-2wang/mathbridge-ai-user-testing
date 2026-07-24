@@ -7,50 +7,70 @@ This version is prepared for user testing. Students, parents, and teachers are w
 ## Testing Link
  
 (https://mathbridge-ai-user-testing-kxnpfqdx5vvzhyzuvhrnmw.streamlit.app/)
-
 ## Who can use it?
 
 MathBridge AI currently supports three user roles:
 
-- **Student**: practice math problems with Socratic tutoring, visual explanations, hints, and answer feedback.
-- **Teacher**: review student learning signals, mastery trends, and contextualized teaching insights.
-- **Parent**: view a child-friendly learning summary and receive home-practice suggestions.
+- **Student:** Ask Grade 6 math questions, receive Socratic guidance, view visual explanations, use hints, and practice similar questions.
+- **Teacher:** Review student learning signals, mastery trends, misconceptions, and contextualized teaching insights.
+- **Parent:** View a child-friendly learning summary and receive personalized home-practice suggestions.
 
 ## Test Accounts
 
-Please use the following testing accounts:
+All test accounts use the password **1234**.
 
-### Student Account
+### Student Accounts
 
-Username: `alex`  
-Password: `1234`
+Testers may freely choose and use any of the following three student accounts:
+
+| Student | Username | Password |
+|---|---|---|
+| Alex | `alex` | `1234` |
+| Liam | `liam` | `1234` |
+| Maya | `maya` | `1234` |
 
 ### Teacher Account
 
-Username: `teacher_demo`  
-Password: `1234`
+| Role | Username | Password |
+|---|---|---|
+| Teacher | `teacher_demo` | `1234` |
 
-### Parent Account
+### Parent Accounts
 
-Username: `alex_parent`  
-Password: `1234`
+Each parent account is connected to the corresponding student profile:
+
+| Parent Account | Connected Student | Username | Password |
+|---|---|---|---|
+| Alex's Parent | Alex | `alex_parent` | `1234` |
+| Liam's Parent | Liam | `liam_parent` | `1234` |
+| Maya's Parent | Maya | `maya_parent` | `1234` |
 
 ## How to Use
 
-1. Open the testing link.
-2. Choose the appropriate account type.
-3. Log in using the username and password above.
-4. Try the student chat, teacher dashboard, or parent summary.
-5. Share any feedback or issues with the developer.
+1. Open the [MathBridge AI testing website](https://mathbridge-ai-user-testing-kxnpfqdx5wzhyzuvhrnmw.streamlit.app/).
+2. Choose a user role: Student, Teacher, or Parent.
+3. Log in using one of the test accounts listed above.
 
-## Recommended Student Test Questions
+### Student Math Practice
 
-You can try questions such as:
+Students may use any of the three student accounts and ask a variety of Grade 6 mathematics questions.
 
-- A car travels 240 miles in 4 hours. What is the unit rate?
-- If 5 notebooks cost $15, what is the cost of one notebook?
-- A classroom has 10 students who walk to school and 15 students who take the bus. What is the ratio of students who walk to total students?
-- What is the y-coordinate of the point (-2, 6)?
+During a practice session:
+
+- Students can ask Grade 6 math questions or respond to a generated problem.
+- When a student is unsure, they may continue entering their reasoning, questions, or partial answers.
+- The tutor provides step-by-step Socratic guidance and hints instead of immediately revealing the final answer.
+- The conversation continues until the student reaches and submits the correct answer.
+- After completing a problem, students can select **Similar Question** to practice another problem covering the same or a closely related concept.
+- Similar-question practice helps students reinforce the skill and develop stronger mastery of the knowledge point.
+
+### Teacher Dashboard
+
+Teachers can review student progress, learning signals, mastery trends, common misconceptions, and contextualized teaching recommendations.
+
+### Parent Summary
+
+Parents can log in with the account connected to their child to view learning progress, recent performance, and suggested activities for home practice.
 
 ## Support
 
