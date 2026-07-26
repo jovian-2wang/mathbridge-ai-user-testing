@@ -1,67 +1,12 @@
 import os
-import sys
 from dotenv import load_dotenv
 
 load_dotenv()
 
 import streamlit as st
 
-
-def _read_setting(*names: str, default: str | None = None) -> str | None:
-    """Read a setting from environment first, then Streamlit secrets."""
-    for name in names:
-        value = os.getenv(name)
-        if value:
-            return str(value)
-
-        try:
-            value = st.secrets.get(name, None)
-        except Exception:
-            value = None
-
-        if value:
-            return str(value)
-
-    return default
-
-
-def _sync_streamlit_secrets_to_env() -> None:
-    """Expose Streamlit Cloud secrets to code that uses os.getenv()."""
-    keys = [
-        "OPENAI_API_KEY",
-        "MODEL_NAME",
-        "LLM_MODEL",
-        "VISUAL_MODEL",
-        "VISUAL_PLANNER_MODEL",
-        "USE_LLM_VISUAL",
-        "EMBEDDING_MODEL",
-        "MATHBRIDGE_USE_SKILL_EMBEDDINGS",
-        "MATHBRIDGE_EMBEDDING_MODEL",
-        "MATHBRIDGE_AUTH_COOKIE_KEY",
-        "MATHBRIDGE_AUTH_COOKIE_NAME",
-        "MATHBRIDGE_AUTH_COOKIE_DAYS",
-        "MATHBRIDGE_PUBLIC_TESTING_MODE",
-        "MATHBRIDGE_SHOW_DEMO_SHORTCUTS",
-        "MATHBRIDGE_SUPPORT_EMAIL",
-    ]
-
-    for key in keys:
-        if os.getenv(key):
-            continue
-
-        try:
-            value = st.secrets.get(key, None)
-        except Exception:
-            value = None
-
-        if value is not None:
-            os.environ[key] = str(value)
-
-
-_sync_streamlit_secrets_to_env()
-
-from config import APP_TITLE, APP_SUBTITLE  # noqa: E402
-from ui import (  # noqa: E402
+from config import APP_TITLE, APP_SUBTITLE
+from ui import (
     class_overview,
     landing,
     login,
@@ -79,10 +24,36 @@ VIEW_LABELS = {
     "parent": "Parent Summary",
 }
 
+
 LABEL_TO_KEY = {
     label: key
     for key, label in VIEW_LABELS.items()
 }
+
+
+def _render_backend_status_for_debug():
+    """Temporarily show safe memory-backend status during Supabase setup."""
+    try:
+        from memory.student_memory import get_memory_backend_debug_status
+
+        status = get_memory_backend_debug_status()
+    except Exception as exc:
+        with st.sidebar.expander("Data backend", expanded=False):
+            st.warning("Could not read memory backend status.")
+            st.caption(type(exc).__name__)
+        return
+
+    with st.sidebar.expander("Data backend", expanded=False):
+        st.write(f"**Memory backend:** `{status.get('effective_backend', status.get('backend'))}`")
+        st.write(f"**Backend setting:** `{status.get('backend')}`")
+        st.write(f"**Supabase URL loaded:** `{status.get('supabase_url_loaded')}`")
+        st.write(f"**Supabase key loaded:** `{status.get('supabase_service_key_loaded')}`")
+        if status.get("supabase_url_preview"):
+            st.caption(f"URL: {status.get('supabase_url_preview')}")
+        if status.get("supabase_connection"):
+            st.write(f"**Supabase connection:** `{status.get('supabase_connection')}`")
+        if status.get("error"):
+            st.error(status.get("error"))
 
 
 st.set_page_config(
@@ -90,34 +61,14 @@ st.set_page_config(
     page_icon="🧮",
     layout="wide",
 )
-
-st.sidebar.caption(
-    f"Python: {sys.version.split()[0]} | "
-    f"Streamlit: {st.__version__}"
-)
-
-st.sidebar.caption(
-    f"Model: {_read_setting('LLM_MODEL', 'MODEL_NAME', default='not set')}"
-)
-
-visual_model = _read_setting(
-    "VISUAL_MODEL",
-    "VISUAL_PLANNER_MODEL",
-    default=None,
-)
-if not visual_model:
-    visual_flag = _read_setting("USE_LLM_VISUAL", default=None)
-    visual_model = f"enabled={visual_flag}" if visual_flag else "not set"
-
-st.sidebar.caption(f"Visual planner: {visual_model}")
-
 login.require_login()
 login.render_user_panel()
+_render_backend_status_for_debug()
 
-if not _read_setting("OPENAI_API_KEY", default=""):
+if not os.getenv("OPENAI_API_KEY"):
     st.error(
         "OPENAI_API_KEY not set. Copy `.env.example` to `.env` "
-        "and add your key, or set it in Streamlit Cloud Secrets."
+        "and add your key."
     )
     st.stop()
 
@@ -126,6 +77,7 @@ st.caption(APP_SUBTITLE)
 
 if "view" not in st.session_state:
     st.session_state.view = "landing"
+
 
 if st.session_state.view in LABEL_TO_KEY:
     st.session_state.view = LABEL_TO_KEY[st.session_state.view]
@@ -156,8 +108,10 @@ allowed_views = ROLE_VIEWS.get(role, ["landing"])
 if "view" not in st.session_state:
     st.session_state.view = "landing"
 
+
 if st.session_state.view in LABEL_TO_KEY:
     st.session_state.view = LABEL_TO_KEY[st.session_state.view]
+
 
 if st.session_state.view not in allowed_views:
     st.session_state.view = allowed_views[0]
@@ -178,6 +132,7 @@ selected_label = st.radio(
 )
 
 st.session_state.view = LABEL_TO_KEY[selected_label]
+
 
 st.divider()
 
