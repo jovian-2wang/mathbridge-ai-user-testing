@@ -74,14 +74,37 @@ def _get_secret_or_env(name: str, default: str = "") -> str:
 
 
 def _supabase_config() -> tuple[str, str, str]:
-    backend = _get_secret_or_env("MATHBRIDGE_DATA_BACKEND", "json").strip().lower()
+    raw_backend = _get_secret_or_env("MATHBRIDGE_DATA_BACKEND", "auto").strip().lower()
     url = _get_secret_or_env("SUPABASE_URL", "").strip()
     key = (
         _get_secret_or_env("SUPABASE_SERVICE_KEY", "").strip()
         or _get_secret_or_env("SUPABASE_SERVICE_ROLE_KEY", "").strip()
         or _get_secret_or_env("SUPABASE_SECRET_KEY", "").strip()
     )
-    return backend, url, key
+    return raw_backend, url, key
+
+
+def _effective_memory_backend(raw_backend: str, url: str, key: str) -> str:
+    """
+    Select the actual memory backend.
+
+    Round 15.2 removes the easiest setup failure: if Supabase URL and service
+    key are present, the app uses Supabase even when MATHBRIDGE_DATA_BACKEND
+    was forgotten. Set MATHBRIDGE_DATA_BACKEND="json" only for explicit
+    local JSON fallback.
+    """
+    backend = str(raw_backend or "auto").strip().lower()
+
+    if backend == "supabase":
+        return "supabase"
+
+    if backend in {"json", "local", "file", "filesystem"}:
+        return "json"
+
+    if url and key:
+        return "supabase"
+
+    return "json"
 
 
 _BACKEND_STATUS_LOGGED = False
@@ -107,6 +130,7 @@ def _log_backend_status_once():
     print(
         "[MathBridge memory backend] "
         f"MATHBRIDGE_DATA_BACKEND={backend!r}; "
+        f"effective_backend={_effective_memory_backend(backend, url, key)!r}; "
         f"SUPABASE_URL={_mask_url(url)}; "
         f"SUPABASE_SERVICE_KEY_loaded={'yes' if bool(key) else 'no'}; "
         "strict_debug=true",
@@ -126,8 +150,9 @@ def _use_supabase_backend() -> bool:
     _log_backend_status_once()
 
     backend, url, key = _supabase_config()
+    effective_backend = _effective_memory_backend(backend, url, key)
 
-    if backend != "supabase":
+    if effective_backend != "supabase":
         return False
 
     missing = []
@@ -155,10 +180,11 @@ def _supabase_client_cached(url: str, key: str):
 
 def _supabase_client():
     backend, url, key = _supabase_config()
+    effective_backend = _effective_memory_backend(backend, url, key)
 
-    if backend != "supabase":
+    if effective_backend != "supabase":
         raise RuntimeError(
-            "Supabase client requested, but MATHBRIDGE_DATA_BACKEND is not 'supabase'."
+            "Supabase client requested, but the effective memory backend is not 'supabase'."
         )
 
     if not url or not key:
@@ -311,15 +337,17 @@ def get_memory_backend_debug_status() -> dict:
     Safe status helper for temporary debugging. It never returns the service key.
     """
     backend, url, key = _supabase_config()
+    effective_backend = _effective_memory_backend(backend, url, key)
     status = {
         "backend": backend,
+        "effective_backend": effective_backend,
         "supabase_url_loaded": bool(url),
         "supabase_url_preview": _mask_url(url),
         "supabase_service_key_loaded": bool(key),
         "strict_debug": True,
     }
 
-    if backend == "supabase" and url and key:
+    if effective_backend == "supabase" and url and key:
         try:
             response = (
                 _supabase_client()
