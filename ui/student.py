@@ -23,10 +23,10 @@ from memory.student_memory import (
 )
 from ai.practice_generator import generate_similar_practice_problem
 from ai.contextualization import (
+    LANGUAGE_MODE_OPTIONS,
     build_contextualization_context,
-    summarize_context_used,
-    language_preference_from_student,
     normalize_language_preference,
+    summarize_context_used,
 )
 
 def _is_similar_problem_request(user_text: str) -> bool:
@@ -38,22 +38,6 @@ def _is_similar_problem_request(user_text: str) -> bool:
 
 
 
-
-
-def _current_response_language(student_id: str, student_record: dict | None = None) -> str:
-    """Use the visible profile selector first, then fall back to saved profile.
-
-    This makes the language mode take effect immediately in the current
-    Streamlit session while still using the saved contextualization profile as
-    the source of truth after reruns/reloads.
-    """
-    language_key = f"language_preference_live_{student_id}"
-    selected = st.session_state.get(language_key)
-    if selected:
-        return normalize_language_preference(selected)
-
-    return language_preference_from_student(student_record or {})
-
 def _similar_practice_response() -> str:
     current_problem = str(
         st.session_state.get("current_problem_text", "")
@@ -64,15 +48,11 @@ def _similar_practice_response() -> str:
 
     seen_problems = _collect_seen_problem_texts()
 
-    student_record_for_language = load_student(
-        st.session_state.get("active_student_id", "alex")
-    )
-    response_language = _current_response_language(
-        st.session_state.get("active_student_id", "alex"),
-        student_record_for_language,
-    )
+    student_id = st.session_state.get("active_student_id", "alex")
+    student_record = load_student(student_id)
+    language_preference = _get_active_language_preference(student_id)
     contextualization_context = build_contextualization_context(
-        student=student_record_for_language,
+        student=student_record,
         current_problem=current_problem,
         curriculum_context="",
         signals=signals,
@@ -82,7 +62,7 @@ def _similar_practice_response() -> str:
         current_problem=current_problem,
         concept=concept,
         seen_problems=seen_problems,
-        response_language=response_language,
+        response_language=language_preference,
         contextualization_context=contextualization_context,
     )
 
@@ -200,14 +180,35 @@ def _render_contextualization_setup(student_id: str, student: dict) -> dict:
             "instructional strategy used by the contextualization layer."
         )
 
-        language_options = [
-            "English",
-            "English/Chinese",
-            "English/Spanish",
-        ]
-        current_language_preference = language_preference_from_student(student)
-        if current_language_preference not in language_options:
-            current_language_preference = "English"
+        language_options = list(LANGUAGE_MODE_OPTIONS)
+        current_language = normalize_language_preference(
+            learner.get("language_preference", "English")
+        )
+        language_preference = st.selectbox(
+            "Language preference",
+            options=language_options,
+            index=language_options.index(current_language),
+            key=f"context_language_mode_{student_id}",
+            help=(
+                "English = English only; English/Chinese = English + Chinese; "
+                "English/Spanish = English + Spanish."
+            ),
+        )
+
+        if language_preference != current_language:
+            immediate_profile = dict(profile)
+            immediate_learner = dict(learner)
+            immediate_learner["language_preference"] = normalize_language_preference(
+                language_preference
+            )
+            immediate_profile["learner"] = immediate_learner
+            student = update_context_profile(student_id, immediate_profile)
+            profile = get_context_profile(student)
+            learner = profile.get("learner", {})
+            curriculum_scope = profile.get("curriculum_scope", {})
+            strategy = profile.get("contextualization_strategy", {})
+            st.success(f"Language mode saved: {language_preference}")
+            st.rerun()
 
         with st.form(f"context_profile_form_{student_id}"):
             st.markdown("#### Learner Profile")
@@ -221,14 +222,11 @@ def _render_contextualization_setup(student_id: str, student: dict) -> dict:
                 )
 
             with c2:
-                language_preference = st.selectbox(
+                st.text_input(
                     "Language preference",
-                    options=language_options,
-                    index=language_options.index(current_language_preference),
-                    help=(
-                        "Choose English, English/Chinese, or English/Spanish. "
-                        "Click Save Contextualization Profile below for the new mode to affect tutor responses, hints, similar problems, parent summaries, and teacher insights."
-                    ),
+                    value=language_preference,
+                    disabled=True,
+                    help="Use the Language preference selector above to change this mode.",
                 )
 
             with c3:
@@ -390,7 +388,7 @@ def _render_contextualization_setup(student_id: str, student: dict) -> dict:
             updated_profile = {
                 "learner": {
                     "grade_level": grade_level,
-                    "language_preference": language_preference,
+                    "language_preference": normalize_language_preference(language_preference),
                     "reading_level": reading_level,
                     "math_confidence": math_confidence,
                     "learning_style": learning_style,
@@ -416,6 +414,7 @@ def _render_contextualization_setup(student_id: str, student: dict) -> dict:
                 updated_profile,
             )
             st.success("Contextualization profile saved.")
+            st.rerun()
 
         context_used = summarize_context_used(
             student,
@@ -1385,6 +1384,21 @@ def _render_svg(svg: str, height: int = 360) -> None:
         scrolling=False,
     )
 
+
+
+def _get_active_language_preference(student_id: str | None = None) -> str:
+    sid = student_id or st.session_state.get("active_student_id") or "alex"
+
+    try:
+        student = load_student(str(sid))
+        profile = get_context_profile(student)
+        learner = profile.get("learner", {}) if isinstance(profile, dict) else {}
+        return normalize_language_preference(
+            learner.get("language_preference", "English")
+        )
+    except Exception:
+        return "English"
+
 def _looks_like_division_problem_text(text: str) -> bool:
     text = str(text or "").strip().lower()
 
@@ -1492,6 +1506,7 @@ def _reply(user_text: str):
     t0 = time.perf_counter()
 
     student_id = st.session_state.active_student_id
+    language_preference = _get_active_language_preference(student_id)
 
     previous_problem_text = str(
         st.session_state.get("current_problem_text", "")
@@ -1610,13 +1625,11 @@ def _reply(user_text: str):
         if "force_answer_attempt" in tutor_params:
             kwargs["force_answer_attempt"] = force_answer_attempt
 
-        student_record_for_context = load_student(student_id)
-        response_language = _current_response_language(
-            student_id,
-            student_record_for_context,
-        )
+        if "response_language" in tutor_params:
+            kwargs["response_language"] = language_preference
 
         if "contextualization_context" in tutor_params:
+            student_record_for_context = load_student(student_id)
             kwargs["contextualization_context"] = (
                 build_contextualization_context(
                     student=student_record_for_context,
@@ -1625,9 +1638,6 @@ def _reply(user_text: str):
                     signals=st.session_state.get("signals", {}),
                 )
             )
-
-        if "response_language" in tutor_params:
-            kwargs["response_language"] = response_language
 
         response_payload, retrieval = (
             get_tutor_response_payload_with_context(
