@@ -1,4 +1,5 @@
 import json
+import os
 import re
 from typing import Any
 
@@ -30,82 +31,6 @@ def _as_list(value: Any) -> list[str]:
         cleaned.append(text)
 
     return cleaned
-
-
-SUPPORTED_LANGUAGE_PREFERENCES = [
-    "English",
-    "English/Chinese",
-    "English/Spanish",
-]
-
-
-def normalize_language_preference(value: Any) -> str:
-    """Normalize the profile language setting used by all MathBridge agents.
-
-    Current demo scope intentionally has three modes:
-    - English
-    - English/Chinese
-    - English/Spanish
-    """
-    text = str(value or "English").strip().lower()
-
-    if "bilingual" in text and ("chinese" in text or "中文" in text):
-        return "English/Chinese"
-
-    if "bilingual" in text and ("spanish" in text or "español" in text or "espanol" in text):
-        return "English/Spanish"
-
-    # Preserve old profile values safely. If a prior record says Chinese or
-    # Spanish only, map it to the closest bilingual mode for this demo.
-    if "chinese" in text or "中文" in text:
-        return "English/Chinese"
-
-    if "spanish" in text or "español" in text or "espanol" in text:
-        return "English/Spanish"
-
-    return "English"
-
-
-def build_language_instruction(language_preference: Any) -> str:
-    """Prompt-ready language rule shared by tutor, hint, practice, and reports."""
-    language = normalize_language_preference(language_preference)
-
-    if language == "English/Chinese":
-        return (
-            "Response language mode: English/Chinese.\n"
-            "For every student-facing or report-facing response, provide both languages using this exact format:\n"
-            "English:\n"
-            "...\n\n"
-            "中文:\n"
-            "...\n"
-            "Keep the English and Chinese versions concise, aligned, and mathematically equivalent. "
-            "Preserve numbers, equations, units, and math notation clearly in both versions."
-        )
-
-    if language == "English/Spanish":
-        return (
-            "Response language mode: English/Spanish.\n"
-            "For every student-facing or report-facing response, provide both languages using this exact format:\n"
-            "English:\n"
-            "...\n\n"
-            "Español:\n"
-            "...\n"
-            "Keep the English and Spanish versions concise, aligned, and mathematically equivalent. "
-            "Preserve numbers, equations, units, and math notation clearly in both versions."
-        )
-
-    return (
-        "Response language mode: English. "
-        "Write student-facing and report-facing responses in English only. "
-        "Do not add Chinese or Spanish unless the student explicitly asks for translation."
-    )
-
-
-def language_preference_from_student(student: dict | None) -> str:
-    profile = get_context_profile(student)
-    return normalize_language_preference(
-        profile.get("learner", {}).get("language_preference", "English")
-    )
 
 
 
@@ -258,6 +183,157 @@ def detect_problem_context(problem_text: str = "") -> dict[str, Any]:
         "source": "learner_profile",
     }
 
+
+
+LANGUAGE_MODE_OPTIONS = [
+    "English",
+    "English/Chinese",
+    "English/Spanish",
+]
+
+
+def normalize_language_preference(value: str | None) -> str:
+    """Normalize legacy profile values into the three supported demo modes."""
+    text = str(value or "English").strip()
+    lowered = text.lower().replace(" ", "")
+
+    if not lowered:
+        return "English"
+
+    if "english/chinese" in lowered or "bilingualenglish/chinese" in lowered:
+        return "English/Chinese"
+
+    if "english/spanish" in lowered or "bilingualenglish/spanish" in lowered:
+        return "English/Spanish"
+
+    # Backward compatibility for old saved values.  The current demo has no
+    # Chinese-only or Spanish-only mode, so old single-language values become
+    # bilingual English + that language.
+    if lowered in {"chinese", "中文", "mandarin"}:
+        return "English/Chinese"
+
+    if lowered in {"spanish", "español", "espanol"}:
+        return "English/Spanish"
+
+    return "English"
+
+
+def build_language_instruction(language_preference: str | None) -> str:
+    """Return one strict prompt instruction for the selected language mode."""
+    mode = normalize_language_preference(language_preference)
+
+    if mode == "English/Chinese":
+        return (
+            "Language mode: English/Chinese. Every student-facing or report-facing response MUST include both languages. "
+            "Use this exact format:\nEnglish:\n...\n\n中文:\n...\n"
+            "Keep the English and Chinese versions aligned, concise, and equivalent. "
+            "Keep numbers, equations, variables, and units unchanged. Do not add extra solution steps or reveal an answer earlier than the original tutoring level."
+        )
+
+    if mode == "English/Spanish":
+        return (
+            "Language mode: English/Spanish. Every student-facing or report-facing response MUST include both languages. "
+            "Use this exact format:\nEnglish:\n...\n\nEspañol:\n...\n"
+            "Keep the English and Spanish versions aligned, concise, and equivalent. "
+            "Keep numbers, equations, variables, and units unchanged. Do not add extra solution steps or reveal an answer earlier than the original tutoring level."
+        )
+
+    return (
+        "Language mode: English. Write student-facing and report-facing responses in English only. "
+        "Do not add Chinese or Spanish unless the student explicitly asks for translation."
+    )
+
+
+def _already_matches_language_mode(text: str, language_preference: str | None) -> bool:
+    mode = normalize_language_preference(language_preference)
+    lowered = str(text or "").lower()
+
+    if mode == "English/Chinese":
+        return "english:" in lowered and ("中文:" in text or "chinese:" in lowered)
+
+    if mode == "English/Spanish":
+        return "english:" in lowered and ("español:" in lowered or "espanol:" in lowered or "spanish:" in lowered)
+
+    return True
+
+
+def _fallback_bilingual_text(text: str, language_preference: str | None) -> str:
+    mode = normalize_language_preference(language_preference)
+    text = str(text or "").strip() or "Let's work through this together."
+
+    if mode == "English/Chinese":
+        return (
+            f"English:\n{text}\n\n"
+            "中文:\n请参考上面的英文提示，先说明每个数字代表什么，再尝试下一步。"
+        )
+
+    if mode == "English/Spanish":
+        return (
+            f"English:\n{text}\n\n"
+            "Español:\nUsa la pista en inglés de arriba: identifica qué representa cada número y luego intenta el siguiente paso."
+        )
+
+    return text
+
+
+def enforce_response_language(
+    text: str,
+    language_preference: str | None,
+    context_note: str = "",
+) -> str:
+    """
+    Final safety layer for profile-based bilingual output.
+
+    Prompts should already produce the selected mode. This function only repairs
+    student-facing/report-facing text when a fallback or guard returned English.
+    """
+    text = str(text or "").strip()
+    mode = normalize_language_preference(language_preference)
+
+    if not text or mode == "English" or _already_matches_language_mode(text, mode):
+        return text
+
+    if not os.getenv("OPENAI_API_KEY"):
+        return _fallback_bilingual_text(text, mode)
+
+    try:
+        from config import LLM_MODEL
+        from langchain_core.messages import HumanMessage, SystemMessage
+        from langchain_openai import ChatOpenAI
+
+        llm = ChatOpenAI(
+            model=LLM_MODEL,
+            temperature=0,
+            api_key=os.getenv("OPENAI_API_KEY"),
+            timeout=8,
+            max_retries=0,
+        )
+
+        prompt = (
+            "You are a localization layer for a Grade 6 math tutoring app.\n"
+            f"{build_language_instruction(mode)}\n\n"
+            "Rewrite the provided text into the required language mode.\n"
+            "Preserve the same tutoring level, Socratic intent, and meaning.\n"
+            "Do not solve further, do not reveal a final answer earlier than the text does, and do not add new math steps.\n"
+            "Return only the rewritten student-facing/report-facing text, no JSON and no markdown fences."
+        )
+
+        response = llm.invoke([
+            SystemMessage(content=prompt),
+            HumanMessage(content=json.dumps({
+                "language_mode": mode,
+                "context_note": context_note,
+                "text": text,
+            }, ensure_ascii=False, indent=2)),
+        ])
+
+        rewritten = str(response.content or "").strip()
+        return rewritten or _fallback_bilingual_text(text, mode)
+
+    except Exception:
+        return _fallback_bilingual_text(text, mode)
+
+
 def get_context_profile(student: dict | None) -> dict:
     """
     Read a student's contextualization profile without importing memory code.
@@ -365,7 +441,6 @@ def build_contextualization_context(
         "Contextualization profile:",
         f"- Grade / reading level: Grade {learner['grade_level']} / {learner['reading_level']}",
         f"- Language preference: {learner['language_preference']}",
-        f"- Language output rule: {build_language_instruction(learner['language_preference'])}",
         f"- Math confidence: {learner['math_confidence']}",
         f"- Learning style: {', '.join(learner['learning_style'])}",
         f"- Interests: {', '.join(profile['interests'])}",
