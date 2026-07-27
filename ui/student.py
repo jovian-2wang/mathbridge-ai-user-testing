@@ -22,7 +22,7 @@ from memory.student_memory import (
     update_weekly_summary,
 )
 from ai.practice_generator import generate_similar_practice_problem
-from ai.contextualization import build_contextualization_context, summarize_context_used
+from ai.contextualization import build_contextualization_context, summarize_context_used, get_profile_language_preference
 
 def _is_similar_problem_request(user_text: str) -> bool:
     text = str(user_text or "").lower()
@@ -30,6 +30,15 @@ def _is_similar_problem_request(user_text: str) -> bool:
         "similar practice problem" in text
         or "similar problem" in text
     )
+
+
+
+def _current_response_language(student_id: str | None = None) -> str:
+    sid = student_id or st.session_state.get("active_student_id", "alex")
+    try:
+        return get_profile_language_preference(load_student(sid))
+    except Exception:
+        return "English"
 
 
 
@@ -43,10 +52,22 @@ def _similar_practice_response() -> str:
 
     seen_problems = _collect_seen_problem_texts()
 
+    student_id = st.session_state.get("active_student_id", "alex")
+    student_record = load_student(student_id)
+    response_language = get_profile_language_preference(student_record)
+    contextualization_context = build_contextualization_context(
+        student=student_record,
+        current_problem=current_problem,
+        curriculum_context="",
+        signals=signals,
+    )
+
     result = generate_similar_practice_problem(
         current_problem=current_problem,
         concept=concept,
         seen_problems=seen_problems,
+        response_language=response_language,
+        contextualization_context=contextualization_context,
     )
 
     problem = result.get("problem", "")
@@ -175,21 +196,21 @@ def _render_contextualization_setup(student_id: str, student: dict) -> dict:
                 )
 
             with c2:
-                language_options = _options_with_current(
-                    [
-                        "English",
-                        "Chinese",
-                        "Bilingual English/Chinese",
-                        "Spanish",
-                    ],
-                    str(learner.get("language_preference", "English")),
+                language_options = [
+                    "English",
+                    "Spanish",
+                    "Bilingual English/Spanish",
+                ]
+                current_language_preference = str(
+                    learner.get("language_preference", "English")
                 )
+                if current_language_preference not in language_options:
+                    current_language_preference = "English"
+
                 language_preference = st.selectbox(
                     "Language preference",
                     options=language_options,
-                    index=language_options.index(
-                        str(learner.get("language_preference", "English"))
-                    ),
+                    index=language_options.index(current_language_preference),
                 )
 
             with c3:
@@ -1424,12 +1445,24 @@ def _reply(user_text: str):
         st.session_state.session_saved = False
         _append_user_turn_once(user_text)
 
+        solved_message = (
+            "You already solved this problem correctly. "
+            "Try a similar practice problem, or type a new math problem to keep practicing."
+        )
+        if _current_response_language() == "Spanish":
+            solved_message = (
+                "Ya resolviste este problema correctamente. "
+                "Prueba un problema similar o escribe un problema nuevo para seguir practicando."
+            )
+        elif _current_response_language() == "Bilingual English/Spanish":
+            solved_message = (
+                "English:\nYou already solved this problem correctly. Try a similar practice problem, or type a new math problem to keep practicing.\n\n"
+                "Español:\nYa resolviste este problema correctamente. Prueba un problema similar o escribe un problema nuevo para seguir practicando."
+            )
+
         st.session_state.chat_history.append({
             "role": "assistant",
-            "content": (
-                "You already solved this problem correctly. "
-                "Try a similar practice problem, or type a new math problem to keep practicing."
-            ),
+            "content": solved_message,
             "needs_visual": False,
             "visual_type": "none",
             "visual_data": {},
@@ -1453,6 +1486,7 @@ def _reply(user_text: str):
     t0 = time.perf_counter()
 
     student_id = st.session_state.active_student_id
+    response_language = _current_response_language(student_id)
 
     previous_problem_text = str(
         st.session_state.get("current_problem_text", "")
@@ -1571,8 +1605,13 @@ def _reply(user_text: str):
         if "force_answer_attempt" in tutor_params:
             kwargs["force_answer_attempt"] = force_answer_attempt
 
+        student_record_for_context = load_student(student_id)
+        response_language = get_profile_language_preference(student_record_for_context)
+
+        if "response_language" in tutor_params:
+            kwargs["response_language"] = response_language
+
         if "contextualization_context" in tutor_params:
-            student_record_for_context = load_student(student_id)
             kwargs["contextualization_context"] = (
                 build_contextualization_context(
                     student=student_record_for_context,
