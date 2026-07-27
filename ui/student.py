@@ -200,10 +200,6 @@ def _render_contextualization_setup(student_id: str, student: dict) -> dict:
             "instructional strategy used by the contextualization layer."
         )
 
-        # Language preference must take effect immediately because the tutor,
-        # hints, similar problems, and reports all read it from the saved
-        # learner profile.  Keep this selector outside the form so choosing a
-        # language is not lost when the student immediately types in chat.
         language_options = [
             "English",
             "English/Chinese",
@@ -212,36 +208,6 @@ def _render_contextualization_setup(student_id: str, student: dict) -> dict:
         current_language_preference = language_preference_from_student(student)
         if current_language_preference not in language_options:
             current_language_preference = "English"
-
-        language_key = f"language_preference_live_{student_id}"
-        if st.session_state.get(language_key) not in language_options:
-            st.session_state[language_key] = current_language_preference
-
-        language_preference = st.selectbox(
-            "Language preference",
-            options=language_options,
-            index=language_options.index(st.session_state[language_key]),
-            key=language_key,
-            help=(
-                "This is saved immediately and controls tutor responses, hints, "
-                "similar problems, parent summaries, and teacher insights."
-            ),
-        )
-
-        st.caption(f"Current AI response mode: {language_preference}")
-
-        if language_preference != current_language_preference:
-            updated_profile = dict(profile)
-            updated_learner = dict(updated_profile.get("learner", {}))
-            updated_learner["language_preference"] = language_preference
-            updated_profile["learner"] = updated_learner
-
-            student = update_context_profile(student_id, updated_profile)
-            profile = get_context_profile(student)
-            learner = profile.get("learner", {})
-            curriculum_scope = profile.get("curriculum_scope", {})
-            strategy = profile.get("contextualization_strategy", {})
-            st.success("Language preference saved. New tutor responses will follow this mode.")
 
         with st.form(f"context_profile_form_{student_id}"):
             st.markdown("#### Learner Profile")
@@ -255,11 +221,14 @@ def _render_contextualization_setup(student_id: str, student: dict) -> dict:
                 )
 
             with c2:
-                st.text_input(
+                language_preference = st.selectbox(
                     "Language preference",
-                    value=language_preference,
-                    disabled=True,
-                    help="Use the selector above to change the response language mode.",
+                    options=language_options,
+                    index=language_options.index(current_language_preference),
+                    help=(
+                        "Choose English, English/Chinese, or English/Spanish. "
+                        "Click Save Contextualization Profile below for the new mode to affect tutor responses, hints, similar problems, parent summaries, and teacher insights."
+                    ),
                 )
 
             with c3:
