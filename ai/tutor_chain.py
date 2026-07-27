@@ -6,32 +6,20 @@ from ai.answer_evaluator import evaluate_student_answer
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from ai.hint_agent import generate_socratic_hint
+from ai.contextualization import build_language_instruction, enforce_response_language, normalize_language_preference
 from ai.rag import retrieve_curriculum_context
 from config import LLM_MODEL, LLM_TEMPERATURE
-from ai.contextualization import build_language_instruction, normalize_language_preference
 import time
 
 _SYSTEM = """\
 You are MathBridge, a patient and encouraging Grade 6 math tutor.
 
-Use the learner profile language_preference as the default response mode.
-Language preference rules:
-- English: respond in English only.
-- English/Chinese: respond with both English and Chinese using this format:
-  English:
-  ...
+Default student-facing language is clear, natural English unless the learner profile language mode below says otherwise.
 
-  中文:
-  ...
-- English/Spanish: respond with both English and Spanish using this format:
-  English:
-  ...
+Profile language mode instruction:
+{language_instruction}
 
-  Español:
-  ...
-- Keep the paired language versions concise, aligned, and mathematically equivalent.
-- Preserve numbers, equations, units, and math notation clearly in every language.
-- If the student explicitly asks for translation or bilingual support, honor that request while still following the learner profile mode.
+The profile language mode overrides the default language. If the mode is English/Chinese or English/Spanish, every student-facing answer must visibly include both language sections.
 
 You are also a flexible learning-platform assistant, not only a math-answer machine. The student may ask how to use the platform, ask for translation, ask what a word means, ask for a simpler explanation, ask about the current page, or make a short conversational learning request. Handle these naturally while keeping the learning goal in view.
 
@@ -108,7 +96,7 @@ Visual-response guidelines:
 
 Return ONLY valid JSON in exactly this shape:
 {
-  "answer": "A short Socratic hint, guiding question, platform-help response, translation, or student-facing explanation. Match the student's requested language when appropriate. Do not reveal the final numeric answer when hint_level is below 3 unless the student is asking a non-math platform/language question.",
+  "answer": "A short Socratic hint, guiding question, platform-help response, translation, or student-facing explanation. Follow the profile language mode exactly. If the mode is English/Chinese, include English: and 中文: sections. If the mode is English/Spanish, include English: and Español: sections. Do not reveal the final numeric answer when hint_level is below 3 unless the student is asking a non-math platform/language question.",
   "student_intent": "math_problem | answer_attempt | learning_support | language_support | platform_help | general_conversation",
   "needs_visual": true,
   "visual_type": "fraction_division_bar",
@@ -126,23 +114,6 @@ _ALLOWED_VISUAL_TYPES = {
     "none",
     "fraction_division_bar",
 }
-
-
-def _bilingual_text(
-    english: str,
-    chinese: str = "",
-    spanish: str = "",
-    response_language: str = "English",
-) -> str:
-    mode = normalize_language_preference(response_language)
-
-    if mode == "English/Chinese":
-        return f"English:\n{english}\n\n中文:\n{chinese or english}"
-
-    if mode == "English/Spanish":
-        return f"English:\n{english}\n\nEspañol:\n{spanish or english}"
-
-    return english
 
 
 def _estimate_hint_level(history: list[dict]) -> int:
@@ -170,14 +141,9 @@ def _build_messages(
     curriculum_context: str,
     hint_level: int | None = None,
     contextualization_context: str = "",
-    response_language: str = "English",
+    response_language: str | None = None,
 ):
     context_sections = []
-
-    language_mode = normalize_language_preference(response_language)
-    context_sections.append(
-        "Language instruction:\n" + build_language_instruction(language_mode)
-    )
 
     if curriculum_context:
         context_sections.append(
@@ -196,10 +162,12 @@ def _build_messages(
 
     hint_level = max(0, min(int(hint_level), 3))
 
+    language_mode = normalize_language_preference(response_language)
     system_prompt = (
         _SYSTEM
         .replace("{curriculum_context}", context_block)
         .replace("{hint_level}", str(hint_level))
+        .replace("{language_instruction}", build_language_instruction(language_mode))
     )
 
     messages = [SystemMessage(content=system_prompt)]
@@ -224,7 +192,8 @@ def _parse_json_response(
     hint_level: int = 0,
     latest_user_text: str = "",
     recent_chat: list[dict] | None = None,
-    response_language: str = "English",
+    response_language: str | None = None,
+    contextualization_context: str = "",
 ) -> dict[str, Any]:
     
     """Parse the model response and safely fall back to text-only output."""
@@ -303,30 +272,25 @@ def _parse_json_response(
         latest_user_text,
         recent_chat=recent_chat,
         response_language=response_language,
+        contextualization_context=contextualization_context,
     )
 
-def _safe_socratic_fallback(hint_level: int, response_language: str = "English") -> str:
+def _safe_socratic_fallback(hint_level: int) -> str:
     if hint_level <= 0:
-        return _bilingual_text(
-            "Let's try one small step first. What quantities do you see in the problem, and what are they asking you to find?",
-            "我们先试一个小步骤。你在题目里看到了哪些数量？题目要你求什么？",
-            "Probemos un pequeño paso primero. ¿Qué cantidades ves en el problema y qué te pide encontrar?",
-            response_language,
+        return (
+            "Let's try one small step first. "
+            "What quantities do you see in the problem, and what are they asking you to find?"
         )
 
     if hint_level == 1:
-        return _bilingual_text(
-            "Here is one hint: think about what one group or one unit would represent. What operation might help you compare the total amount to one unit?",
-            "这里有一个提示：想一想一组或一个单位代表什么。什么运算可以帮你把总量和一个单位联系起来？",
-            "Aquí tienes una pista: piensa en lo que representa un grupo o una unidad. ¿Qué operación te ayuda a comparar la cantidad total con una unidad?",
-            response_language,
+        return (
+            "Here is one hint: think about what one group or one unit would represent. "
+            "What operation might help you compare the total amount to one unit?"
         )
 
-    return _bilingual_text(
-        "Now choose the operation that matches the situation, but do not compute it yet. Can you write the expression you would use?",
-        "现在选择一个符合题意的运算，但先不要计算。你能写出会用的算式吗？",
-        "Ahora elige la operación que corresponde a la situación, pero no la calcules todavía. ¿Puedes escribir la expresión que usarías?",
-        response_language,
+    return (
+        "Now choose the operation that matches the situation, but do not compute it yet. "
+        "Can you write the expression you would use?"
     )
 
 
@@ -615,34 +579,45 @@ def _is_similar_problem_request(text: str) -> bool:
     )
 
 
-def _similar_problem_scaffold(latest_user_text: str, response_language: str = "English") -> str | None:
+def _similar_problem_scaffold(latest_user_text: str) -> str | None:
     """
     Generate a small related practice problem instead of continuing the
-    current problem. This is a fallback; the main UI path uses the Practice
-    Problem Agent.
+    current problem.
     """
     problem_text = _extract_problem_text(latest_user_text)
 
     if _looks_like_measurement_division_problem(problem_text):
-        return _bilingual_text(
-            "Here is a similar practice problem:\n\nHow many groups of 5 oranges can be made from 20 oranges?\n\nThink about what each number means first: 20 is the total number of oranges, and 5 is the number of oranges in each group. What division expression would you write?",
-            "这里有一道类似的练习题：\n\n20 个橙子可以分成多少组，每组 5 个橙子？\n\n先想一想每个数字是什么意思：20 是橙子的总数，5 是每组橙子的数量。你会写出什么除法算式？",
-            "Aquí tienes un problema de práctica similar:\n\n¿Cuántos grupos de 5 naranjas se pueden formar con 20 naranjas?\n\nPrimero piensa en lo que significa cada número: 20 es el total de naranjas y 5 es la cantidad de naranjas en cada grupo. ¿Qué expresión de división escribirías?",
-            response_language,
+        return (
+            "Here is a similar practice problem:\n\n"
+            "How many groups of 5 oranges can be made from 20 oranges?\n\n"
+            "Think about what each number means first: 20 is the total number "
+            "of oranges, and 5 is the number of oranges in each group. "
+            "What division expression would you write?"
         )
 
-    return _bilingual_text(
-        "Here is a similar practice problem:\n\n20 oranges are divided equally into 5 bags. How many oranges go in each bag?\n\nWhat division expression would you write first?",
-        "这里有一道类似的练习题：\n\n20 个橙子平均分到 5 个袋子里。每个袋子里有多少个橙子？\n\n你会先写出什么除法算式？",
-        "Aquí tienes un problema de práctica similar:\n\n20 naranjas se dividen por igual en 5 bolsas. ¿Cuántas naranjas van en cada bolsa?\n\n¿Qué expresión de división escribirías primero?",
-        response_language,
+    if _looks_like_equal_sharing_problem(problem_text):
+        return (
+            "Here is a similar practice problem:\n\n"
+            "20 oranges are divided equally into 5 bags. "
+            "How many oranges go in each bag?\n\n"
+            "Think about what each number means first: 20 is the total number "
+            "of oranges, and 5 is the number of equal bags. "
+            "What division expression would you write?"
+        )
+
+    return (
+        "Here is a similar practice problem:\n\n"
+        "20 oranges are divided equally into 5 bags. "
+        "How many oranges go in each bag?\n\n"
+        "What division expression would you write first?"
     )
 
 def _actionable_support_scaffold(
     latest_user_text: str,
     hint_level: int,
     recent_chat: list[dict] | None = None,
-    response_language: str = "English",
+    response_language: str | None = None,
+    contextualization_context: str = "",
 ) -> str | None:
     """
     LLM-powered Socratic hint scaffold.
@@ -660,6 +635,7 @@ def _actionable_support_scaffold(
         student_request=latest_user_text,
         hint_level=hint_level,
         recent_chat=recent_chat or [],
+        contextualization_context=contextualization_context,
         response_language=response_language,
     )
 
@@ -734,7 +710,8 @@ def _apply_socratic_guard(
     hint_level: int,
     latest_user_text: str = "",
     recent_chat: list[dict] | None = None,
-    response_language: str = "English",
+    response_language: str | None = None,
+    contextualization_context: str = "",
 ) -> dict[str, Any]:
     answer = str(payload.get("answer") or "").strip()
 
@@ -744,7 +721,6 @@ def _apply_socratic_guard(
     )
     similar_problem = _similar_problem_scaffold(
         latest_user_text,
-        response_language=response_language,
     )
 
     if _is_similar_problem_request(latest_user_text):
@@ -760,6 +736,7 @@ def _apply_socratic_guard(
         hint_level,
         recent_chat=recent_chat,
         response_language=response_language,
+        contextualization_context=contextualization_context,
     )
 
     # If we have a reliable deterministic scaffold for this kind of problem,
@@ -775,7 +752,7 @@ def _apply_socratic_guard(
 
     if intent not in {"language_support", "platform_help", "general_conversation"}:
         if _looks_answer_revealing(answer, hint_level):
-            answer = _safe_socratic_fallback(hint_level, response_language=response_language)
+            answer = _safe_socratic_fallback(hint_level)
 
     payload["answer"] = answer
 
@@ -875,7 +852,6 @@ def _extract_simple_division_numbers(problem_text: str) -> tuple[float | None, f
 def _deterministic_division_answer_payload(
     current_problem: str,
     latest_student_message: str,
-    response_language: str = "English",
 ) -> dict[str, Any] | None:
     """
     Fast, reliable answer checking for simple division cases.
@@ -937,11 +913,6 @@ def _deterministic_division_answer_payload(
                 f"Can you use multiplication to verify it?"
             )
 
-    if normalize_language_preference(response_language) == "English/Chinese":
-        feedback = f"English:\n{feedback}\n\n中文:\n请用乘法检查你的答案，并说明这个数在题目情境中代表什么。"
-    elif normalize_language_preference(response_language) == "English/Spanish":
-        feedback = f"English:\n{feedback}\n\nEspañol:\nUsa la multiplicación para comprobar tu respuesta y explica qué representa ese número en la situación."
-
     return {
         "answer": feedback,
         "student_intent": "answer_attempt",
@@ -960,7 +931,7 @@ def get_tutor_response_payload_with_context(
     current_problem_text: str | None = None,
     force_answer_attempt: bool = False,
     contextualization_context: str = "",
-    response_language: str = "English",
+    response_language: str | None = None,
 ) -> tuple[dict[str, Any], dict]:
     """
     Return a structured tutor response and curriculum retrieval metadata.
@@ -997,7 +968,13 @@ def get_tutor_response_payload_with_context(
         ).strip()
 
         if not hint_text:
-            hint_text = _safe_socratic_fallback(hint_level, response_language=response_language)
+            hint_text = _safe_socratic_fallback(hint_level)
+
+        hint_text = enforce_response_language(
+            hint_text,
+            response_language,
+            context_note="support-only tutor response",
+        )
 
         retrieval = {
             "context": "",
@@ -1067,7 +1044,6 @@ def get_tutor_response_payload_with_context(
         deterministic_payload = _deterministic_division_answer_payload(
             current_problem=current_problem_for_check,
             latest_student_message=str(user_message),
-            response_language=response_language,
         )
 
         if deterministic_payload is not None:
@@ -1077,6 +1053,11 @@ def get_tutor_response_payload_with_context(
             timings["answer_evaluator_deterministic"] = 1.0
             timings["answer_evaluator_not_answer"] = 0.0
             timings["tutor_llm"] = 0.0
+            deterministic_payload["answer"] = enforce_response_language(
+                deterministic_payload.get("answer", ""),
+                response_language,
+                context_note="deterministic answer feedback",
+            )
             timings["total"] = time.perf_counter() - total_start
             deterministic_payload["_timings"] = dict(timings)
 
@@ -1124,19 +1105,18 @@ def get_tutor_response_payload_with_context(
 
             if not feedback:
                 if is_correct:
-                    feedback = _bilingual_text(
-                        "Correct. Nice work.",
-                        "正确，做得很好。",
-                        "Correcto. Buen trabajo.",
-                        response_language,
-                    )
+                    feedback = "Correct. Nice work."
                 else:
-                    feedback = _bilingual_text(
-                        "Let's check that response. What fact, model, or reasoning step could you use to verify it?",
-                        "我们检查一下这个回答。你可以用哪个事实、模型或推理步骤来验证它？",
-                        "Revisemos esa respuesta. ¿Qué hecho, modelo o paso de razonamiento podrías usar para comprobarla?",
-                        response_language,
+                    feedback = (
+                        "Let's check that response. "
+                        "What fact, model, or reasoning step could you use to verify it?"
                     )
+
+            feedback = enforce_response_language(
+                feedback,
+                response_language,
+                context_note="answer attempt feedback",
+            )
 
             response_payload = {
                 "answer": feedback,
@@ -1199,6 +1179,13 @@ def get_tutor_response_payload_with_context(
         latest_user_text=user_message,
         recent_chat=history,
         response_language=response_language,
+        contextualization_context=contextualization_context,
+    )
+
+    response_payload["answer"] = enforce_response_language(
+        response_payload.get("answer", ""),
+        response_language,
+        context_note="main tutor response",
     )
 
     response_payload.setdefault("student_intent", "math_tutoring")

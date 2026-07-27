@@ -7,7 +7,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from config import LLM_MODEL
-from ai.contextualization import build_language_instruction, normalize_language_preference
+from ai.contextualization import build_language_instruction, enforce_response_language, normalize_language_preference
 
 
 _PROMPT = """\
@@ -25,11 +25,11 @@ Important rules:
 - Do NOT give the final answer.
 - Do NOT include a solution.
 - Ask one Socratic follow-up question about how to start.
-- Follow response_language exactly:
-  * English: problem and student_prompt in English only.
-  * English/Chinese: problem and student_prompt include both English and Chinese using "English:" and "中文:" sections.
-  * English/Spanish: problem and student_prompt include both English and Spanish using "English:" and "Español:" sections.
-- Keep the English and translated versions mathematically equivalent.
+- Follow the response_language field in the input payload.
+- English means the problem and student_prompt are in English only.
+- English/Chinese means both the problem and student_prompt must include English and Chinese using English: and 中文: sections.
+- English/Spanish means both the problem and student_prompt must include English and Spanish using English: and Español: sections.
+- Keep numbers, variables, equations, fractions, and units unchanged across languages.
 - If the original problem is measurement division, keep measurement division.
 - If the original problem is equal sharing division, keep equal sharing division.
 - If the original problem is unit rate, keep unit rate.
@@ -102,21 +102,17 @@ def _looks_like_solution(text: str) -> bool:
     return any(phrase in lowered for phrase in forbidden_phrases)
 
 
-def _fallback_message(response_language: str = "English") -> dict[str, str]:
+def _fallback_message() -> dict[str, str]:
     """
     Safety fallback only. This is not the main generation path.
     """
-    language_mode = normalize_language_preference(response_language)
-    prompt = "I could not generate a new practice problem right now. Please try again."
-    if language_mode == "English/Chinese":
-        prompt = "English:\nI could not generate a new practice problem right now. Please try again.\n\n中文:\n我现在暂时生成不了新的练习题，请再试一次。"
-    elif language_mode == "English/Spanish":
-        prompt = "English:\nI could not generate a new practice problem right now. Please try again.\n\nEspañol:\nNo pude generar un nuevo problema de práctica ahora. Inténtalo de nuevo."
-
     return {
         "problem": "",
         "problem_type": "other",
-        "student_prompt": prompt,
+        "student_prompt": (
+            "I could not generate a new practice problem right now. "
+            "Please try again."
+        ),
         "reason": "Practice Problem Agent fallback.",
         "generated_by": "fallback",
     }
@@ -127,14 +123,20 @@ def generate_similar_practice_problem(
     concept: str = "",
     seen_problems: list[str] | None = None,
     max_attempts: int = 3,
-    response_language: str = "English",
+    response_language: str | None = None,
     contextualization_context: str = "",
 ) -> dict[str, str]:
     seen_problems = seen_problems or []
     language_mode = normalize_language_preference(response_language)
 
     if not os.getenv("OPENAI_API_KEY"):
-        return _fallback_message(language_mode)
+        fallback = _fallback_message()
+        fallback["student_prompt"] = enforce_response_language(
+            fallback["student_prompt"],
+            language_mode,
+            context_note="similar problem fallback",
+        )
+        return fallback
 
     llm = ChatOpenAI(
         model=LLM_MODEL,
@@ -190,6 +192,17 @@ def generate_similar_practice_problem(
             if not student_prompt:
                 student_prompt = "What expression would you write to start solving this?"
 
+            problem = enforce_response_language(
+                problem,
+                language_mode,
+                context_note="similar practice problem",
+            )
+            student_prompt = enforce_response_language(
+                student_prompt,
+                language_mode,
+                context_note="similar practice problem prompt",
+            )
+
             return {
                 "problem": problem,
                 "problem_type": problem_type,
@@ -201,4 +214,10 @@ def generate_similar_practice_problem(
         except Exception:
             continue
 
-    return _fallback_message(language_mode)
+    fallback = _fallback_message()
+    fallback["student_prompt"] = enforce_response_language(
+        fallback["student_prompt"],
+        language_mode,
+        context_note="similar problem final fallback",
+    )
+    return fallback

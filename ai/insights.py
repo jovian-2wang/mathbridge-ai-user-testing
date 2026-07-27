@@ -7,7 +7,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from config import LLM_MODEL
-from ai.contextualization import get_context_profile, build_language_instruction, language_preference_from_student, normalize_language_preference
+from ai.contextualization import build_language_instruction, enforce_response_language, get_context_profile, normalize_language_preference
 
 
 _TEACHER_PROMPT = """\
@@ -24,12 +24,12 @@ Rules:
 - Keep language professional and concise.
 - Return ONLY valid JSON.
 
-Language preference rules:
-- Read context_profile.learner.language_preference.
-- English: write all text fields in English only.
-- English/Chinese: each student-facing or report-facing text field should include both English and Chinese, using concise paired wording. Use "English:" and "中文:" sections where a field contains sentence text.
-- English/Spanish: each student-facing or report-facing text field should include both English and Spanish, using concise paired wording. Use "English:" and "Español:" sections where a field contains sentence text.
-- Keep numbers, equations, units, and math notation clear in both versions.
+Language mode rules:
+- Read context_profile.learner.language_preference from the student record.
+- English means all report-facing text is in English only.
+- English/Chinese means every report-facing text field includes English and Chinese using English: and 中文: sections.
+- English/Spanish means every report-facing text field includes English and Spanish using English: and Español: sections.
+- Keep math terms, numbers, units, and skill names clear across languages.
 
 Return this exact shape:
 {
@@ -90,13 +90,6 @@ Important rules:
 - The activity should feel like a short everyday conversation, not a worksheet.
 - Return ONLY valid JSON.
 
-Language preference rules:
-- Read context_profile.learner.language_preference.
-- English: write all parent-facing text fields in English only.
-- English/Chinese: each parent-facing text field should include both English and Chinese, using concise paired wording. Use "English:" and "中文:" sections where a field contains sentence text.
-- English/Spanish: each parent-facing text field should include both English and Spanish, using concise paired wording. Use "English:" and "Español:" sections where a field contains sentence text.
-- Keep numbers, equations, units, and math notation clear in both versions.
-
 Contextualized home-practice rules:
 - Use context_profile when available, but keep the activity natural for the current math topic.
 - Prefer family-friendly everyday contexts: food, shopping, sports, travel, classroom supplies, or the problem's own scenario.
@@ -105,6 +98,13 @@ Contextualized home-practice rules:
 - The suggested_parent_question must include numbers and a question mark.
 - The question should NOT include the answer.
 - what_to_listen_for should describe the reasoning parents should hear, not just the final answer.
+
+Language mode rules:
+- Read context_profile.learner.language_preference from the student record.
+- English means all parent-facing text is in English only.
+- English/Chinese means every parent-facing text field includes English and Chinese using English: and 中文: sections.
+- English/Spanish means every parent-facing text field includes English and Spanish using English: and Español: sections.
+- Keep math terms, numbers, units, and skill names clear across languages.
 
 Return this exact shape:
 {
@@ -185,9 +185,19 @@ def _compact_student_context(student: dict) -> dict:
     }
 
 
+def _student_language_mode(student: dict) -> str:
+    profile = get_context_profile(student)
+    learner = profile.get("learner", {}) if isinstance(profile, dict) else {}
+    return normalize_language_preference(
+        learner.get("language_preference", "English")
+    )
+
+
 def _llm_json(prompt: str, student: dict) -> dict[str, Any]:
     if not os.getenv("OPENAI_API_KEY"):
         return {}
+
+    language_mode = _student_language_mode(student)
 
     llm = ChatOpenAI(
         model=LLM_MODEL,
@@ -196,13 +206,16 @@ def _llm_json(prompt: str, student: dict) -> dict[str, Any]:
     )
 
     context = _compact_student_context(student)
-    language_mode = language_preference_from_student(student)
-    context["response_language"] = language_mode
-    context["language_instruction"] = build_language_instruction(language_mode)
 
     response = llm.invoke(
         [
-            SystemMessage(content=prompt),
+            SystemMessage(
+                content=(
+                    prompt
+                    + "\n\nStrict language instruction for this report:\n"
+                    + build_language_instruction(language_mode)
+                )
+            ),
             HumanMessage(
                 content=json.dumps(
                     context,
@@ -216,14 +229,41 @@ def _llm_json(prompt: str, student: dict) -> dict[str, Any]:
     return _parse_json(str(response.content))
 
 
-def _bilingual_text(english: str, chinese: str = "", spanish: str = "", student: dict | None = None) -> str:
-    mode = language_preference_from_student(student or {})
-    if mode == "English/Chinese":
-        return f"English:\n{english}\n\n中文:\n{chinese or english}"
-    if mode == "English/Spanish":
-        return f"English:\n{english}\n\nEspañol:\n{spanish or english}"
-    return english
 
+
+def _enforce_strings_in_payload(value: Any, language_mode: str, context_note: str) -> Any:
+    """Repair visible report text if an agent/fallback returns English in a bilingual mode."""
+    if language_mode == "English":
+        return value
+
+    if isinstance(value, dict):
+        return {
+            key: _enforce_strings_in_payload(
+                item,
+                language_mode,
+                f"{context_note}.{key}",
+            )
+            for key, item in value.items()
+        }
+
+    if isinstance(value, list):
+        return [
+            _enforce_strings_in_payload(
+                item,
+                language_mode,
+                context_note,
+            )
+            for item in value
+        ]
+
+    if isinstance(value, str) and value.strip():
+        return enforce_response_language(
+            value,
+            language_mode,
+            context_note=context_note,
+        )
+
+    return value
 
 def generate_teacher_insights(student: dict) -> dict[str, Any]:
     """
@@ -242,14 +282,22 @@ def generate_teacher_insights(student: dict) -> dict[str, Any]:
             if not normalized.get("contextualized_teaching_insight"):
                 normalized["contextualized_teaching_insight"] = _fallback_contextualized_teacher_insight(student)
             normalized["generated_by"] = "Teacher Insight Agent"
-            return normalized
+            return _enforce_strings_in_payload(
+                normalized,
+                _student_language_mode(student),
+                "teacher insight",
+            )
 
     except Exception:
         pass
 
     fallback = _fallback_teacher_insights(student)
     fallback["generated_by"] = "Fallback teacher summary"
-    return fallback
+    return _enforce_strings_in_payload(
+        fallback,
+        _student_language_mode(student),
+        "teacher fallback",
+    )
 
 
 def generate_parent_summary(student: dict, student_id: str | None = None) -> dict[str, str]:
@@ -270,14 +318,22 @@ def generate_parent_summary(student: dict, student_id: str | None = None) -> dic
                     _fallback_contextualized_home_practice(student)
                 )
             normalized["generated_by"] = "Parent Summary Agent"
-            return normalized
+            return _enforce_strings_in_payload(
+                normalized,
+                _student_language_mode(student),
+                "parent summary",
+            )
 
     except Exception:
         pass
 
     fallback = _fallback_parent_summary(student, student_id=student_id)
     fallback["generated_by"] = "Fallback parent summary"
-    return fallback
+    return _enforce_strings_in_payload(
+        fallback,
+        _student_language_mode(student),
+        "parent fallback",
+    )
 
 
 def _normalize_teacher_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -495,18 +551,11 @@ def _fallback_teacher_insights(student: dict) -> dict[str, Any]:
     )
 
     return {
-        "summary": _bilingual_text(
-            f"AI-generated teacher insights are currently unavailable. {name}'s latest recorded topic is {topic}.",
-            f"AI 教师洞察暂时不可用。{name} 最近记录的主题是 {topic}。",
-            f"Las sugerencias para el maestro generadas por IA no están disponibles ahora. El tema más reciente de {name} es {topic}.",
-            student,
+        "summary": (
+            f"AI-generated teacher insights are currently unavailable. "
+            f"{name}'s latest recorded topic is {topic}."
         ),
-        "priority": _bilingual_text(
-            "Review the latest tutoring signals manually.",
-            "请手动查看最新的辅导信号。",
-            "Revisa manualmente las señales más recientes de tutoría.",
-            student,
-        ),
+        "priority": "Review the latest tutoring signals manually.",
         "action_plan": [
             {
                 "title": "Check recent work",
@@ -607,23 +656,12 @@ def _fallback_parent_summary(
     home_practice = _fallback_contextualized_home_practice(student)
 
     return {
-        "headline": _bilingual_text(
-            f"{name} recently worked on {topic}.",
-            f"{name} 最近练习了 {topic}。",
-            f"{name} trabajó recientemente en {topic}.",
-            student,
+        "headline": f"{name} recently worked on {topic}.",
+        "focus_plain_language": (
+            f"The current focus is practicing {topic} in a way that connects to everyday reasoning."
         ),
-        "focus_plain_language": _bilingual_text(
-            f"The current focus is practicing {topic} in a way that connects to everyday reasoning.",
-            f"当前重点是用贴近日常推理的方式练习 {topic}。",
-            f"El enfoque actual es practicar {topic} conectándolo con el razonamiento cotidiano.",
-            student,
-        ),
-        "what_went_well": _bilingual_text(
-            f"{name} participated in a tutoring session and practiced explaining math steps.",
-            f"{name} 参加了一次辅导，并练习解释数学步骤。",
-            f"{name} participó en una sesión de tutoría y practicó explicar los pasos matemáticos.",
-            student,
+        "what_went_well": (
+            f"{name} participated in a tutoring session and practiced explaining math steps."
         ),
         "needs_support": (
             "The AI parent summary is currently unavailable, so this is a brief fallback "

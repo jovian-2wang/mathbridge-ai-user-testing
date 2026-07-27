@@ -3,7 +3,7 @@ import os
 import re
 from typing import Any
 from config import LLM_MODEL
-from ai.contextualization import build_language_instruction, normalize_language_preference
+from ai.contextualization import build_language_instruction, enforce_response_language, normalize_language_preference
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
@@ -43,12 +43,12 @@ If the answer is incorrect or incomplete:
 - do not reveal the final answer,
 - give one small checking question or one small next step.
 
-Language preference rules:
-- Use the provided response_language field to choose output language.
-- English: write feedback in English only.
-- English/Chinese: write feedback in both English and Chinese using "English:" and "中文:" sections.
-- English/Spanish: write feedback in both English and Spanish using "English:" and "Español:" sections.
-- Keep numbers, equations, units, and math notation clear in every language.
+Language mode rules:
+- Follow the response_language field in the input payload.
+- English means feedback in English only.
+- English/Chinese means feedback must include both English and Chinese using this exact format: English: ... then 中文: ...
+- English/Spanish means feedback must include both English and Spanish using this exact format: English: ... then Español: ...
+- Keep numbers, variables, equations, fractions, and units unchanged across languages.
 
 Return only valid JSON in this exact shape:
 
@@ -89,7 +89,7 @@ def evaluate_student_answer(
     current_problem: str,
     latest_student_message: str,
     recent_chat: list[dict[str, Any]] | None = None,
-    response_language: str = "English",
+    response_language: str | None = None,
 ) -> dict[str, Any]:
     fallback = {
         "is_answer_attempt": False,
@@ -99,10 +99,10 @@ def evaluate_student_answer(
         "should_stop_hinting": False,
     }
 
+    language_mode = normalize_language_preference(response_language)
+
     if not os.getenv("OPENAI_API_KEY"):
         return fallback
-
-    language_mode = normalize_language_preference(response_language)
 
     payload = {
         "current_problem": current_problem,
@@ -139,11 +139,18 @@ def evaluate_student_answer(
 
         data = _parse_json(str(response.content))
 
+        feedback = str(data.get("feedback", "")).strip()
+        feedback = enforce_response_language(
+            feedback,
+            language_mode,
+            context_note="answer evaluator feedback",
+        )
+
         return {
             "is_answer_attempt": bool(data.get("is_answer_attempt", False)),
             "is_correct": bool(data.get("is_correct", False)),
             "confidence": str(data.get("confidence", "low")),
-            "feedback": str(data.get("feedback", "")).strip(),
+            "feedback": feedback,
             "should_stop_hinting": bool(data.get("should_stop_hinting", False)),
         }
 

@@ -5,7 +5,7 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from config import LLM_MODEL, LLM_TEMPERATURE
-from ai.contextualization import build_language_instruction, normalize_language_preference
+from ai.contextualization import build_language_instruction, enforce_response_language, normalize_language_preference
 
 
 
@@ -57,16 +57,17 @@ Contextualization rules:
 - Do not force personalization if it would make the math unclear.
 - Keep the math structure and curriculum objective unchanged.
 
-Language preference rules:
-- Use the provided response_language field to choose output language.
-- English: write the hint in English only.
-- English/Chinese: write the hint in both English and Chinese using "English:" and "中文:" sections.
-- English/Spanish: write the hint in both English and Spanish using "English:" and "Español:" sections.
-- Keep numbers, equations, units, and math notation clear in every language.
-
 Style rules:
 - Keep the hint concise and friendly.
 - Ask exactly one follow-up question at the end.
+
+Language mode rules:
+- Follow the response_language field in the input payload.
+- English means the hint is in English only.
+- English/Chinese means the hint must include both English and Chinese using this exact format: English: ... then 中文: ...
+- English/Spanish means the hint must include both English and Spanish using this exact format: English: ... then Español: ...
+- Keep numbers, variables, equations, fractions, and units unchanged across languages.
+
 - Return ONLY valid JSON.
 
 Return this JSON shape:
@@ -149,7 +150,7 @@ def generate_socratic_hint(
     recent_chat: list[dict[str, Any]] | None = None,
     curriculum_context: str = "",
     contextualization_context: str = "",
-    response_language: str = "English",
+    response_language: str | None = None,
     **kwargs: Any,
 ) -> dict[str, Any]:
     """
@@ -185,42 +186,25 @@ def generate_socratic_hint(
     ).strip()
 
     language_mode = normalize_language_preference(
-        response_language or kwargs.get("response_language", "English")
+        response_language or kwargs.get("response_language") or "English"
     )
-
-    fallback_hint = (
-        "Think about the relationship or formula that connects the numbers in the problem. "
-        "For example, try a simpler case with smaller numbers first. "
-        "What same step could you apply to this problem?"
-    )
-    if language_mode == "English/Chinese":
-        fallback_hint = (
-            "English:\n"
-            "Think about the relationship or formula that connects the numbers in the problem. "
-            "What same step could you apply?\n\n"
-            "中文:\n"
-            "先想一想题目里的数字之间有什么关系或公式。你可以先用更小的数字试一遍，"
-            "然后把同样的步骤用到这道题上。你会先做哪一步？"
-        )
-    elif language_mode == "English/Spanish":
-        fallback_hint = (
-            "English:\n"
-            "Think about the relationship or formula that connects the numbers in the problem. "
-            "What same step could you apply?\n\n"
-            "Español:\n"
-            "Piensa en la relación o fórmula que conecta los números del problema. "
-            "¿Qué mismo paso podrías aplicar?"
-        )
 
     fallback = {
         "hint": (
-            fallback_hint
+            "Think about the relationship or formula that connects the numbers in the problem. "
+            "For example, try a simpler case with smaller numbers first. "
+            "What same step could you apply to this problem?"
         ),
         "strategy": "fallback scaffold",
         "reveals_final_answer": False,
     }
 
     if not os.getenv("OPENAI_API_KEY"):
+        fallback["hint"] = enforce_response_language(
+            fallback["hint"],
+            language_mode,
+            context_note="hint fallback",
+        )
         return fallback
 
     payload = {
@@ -267,7 +251,18 @@ def generate_socratic_hint(
         hint = str(parsed.get("hint", "")).strip()
 
         if not hint:
+            fallback["hint"] = enforce_response_language(
+                fallback["hint"],
+                language_mode,
+                context_note="hint fallback",
+            )
             return fallback
+
+        hint = enforce_response_language(
+            hint,
+            language_mode,
+            context_note="Socratic hint",
+        )
 
         return {
             "hint": hint,
@@ -277,4 +272,9 @@ def generate_socratic_hint(
 
     except Exception as exc:
         print("HINT AGENT ERROR:", repr(exc))
+        fallback["hint"] = enforce_response_language(
+            fallback["hint"],
+            language_mode,
+            context_note="hint error fallback",
+        )
         return fallback
