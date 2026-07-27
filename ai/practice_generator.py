@@ -7,6 +7,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from config import LLM_MODEL
+from ai.contextualization import build_language_instruction, normalize_language_preference
 
 
 _PROMPT = """\
@@ -24,6 +25,11 @@ Important rules:
 - Do NOT give the final answer.
 - Do NOT include a solution.
 - Ask one Socratic follow-up question about how to start.
+- Follow response_language exactly:
+  * English: problem and student_prompt in English only.
+  * English/Chinese: problem and student_prompt include both English and Chinese using "English:" and "中文:" sections.
+  * English/Spanish: problem and student_prompt include both English and Spanish using "English:" and "Español:" sections.
+- Keep the English and translated versions mathematically equivalent.
 - If the original problem is measurement division, keep measurement division.
 - If the original problem is equal sharing division, keep equal sharing division.
 - If the original problem is unit rate, keep unit rate.
@@ -96,17 +102,21 @@ def _looks_like_solution(text: str) -> bool:
     return any(phrase in lowered for phrase in forbidden_phrases)
 
 
-def _fallback_message() -> dict[str, str]:
+def _fallback_message(response_language: str = "English") -> dict[str, str]:
     """
     Safety fallback only. This is not the main generation path.
     """
+    language_mode = normalize_language_preference(response_language)
+    prompt = "I could not generate a new practice problem right now. Please try again."
+    if language_mode == "English/Chinese":
+        prompt = "English:\nI could not generate a new practice problem right now. Please try again.\n\n中文:\n我现在暂时生成不了新的练习题，请再试一次。"
+    elif language_mode == "English/Spanish":
+        prompt = "English:\nI could not generate a new practice problem right now. Please try again.\n\nEspañol:\nNo pude generar un nuevo problema de práctica ahora. Inténtalo de nuevo."
+
     return {
         "problem": "",
         "problem_type": "other",
-        "student_prompt": (
-            "I could not generate a new practice problem right now. "
-            "Please try again."
-        ),
+        "student_prompt": prompt,
         "reason": "Practice Problem Agent fallback.",
         "generated_by": "fallback",
     }
@@ -117,11 +127,14 @@ def generate_similar_practice_problem(
     concept: str = "",
     seen_problems: list[str] | None = None,
     max_attempts: int = 3,
+    response_language: str = "English",
+    contextualization_context: str = "",
 ) -> dict[str, str]:
     seen_problems = seen_problems or []
+    language_mode = normalize_language_preference(response_language)
 
     if not os.getenv("OPENAI_API_KEY"):
-        return _fallback_message()
+        return _fallback_message(language_mode)
 
     llm = ChatOpenAI(
         model=LLM_MODEL,
@@ -135,6 +148,9 @@ def generate_similar_practice_problem(
             "detected_concept": concept,
             "already_seen_problems": seen_problems[-12:],
             "attempt_number": attempt + 1,
+            "response_language": language_mode,
+            "language_instruction": build_language_instruction(language_mode),
+            "contextualization_context": str(contextualization_context or "")[:2500],
             "diversity_instruction": (
                 "Use a different object/context and different numbers from the current problem. "
                 "Examples of possible contexts include classroom supplies, snacks, books, tickets, stickers, sports, garden items, or travel."
@@ -185,4 +201,4 @@ def generate_similar_practice_problem(
         except Exception:
             continue
 
-    return _fallback_message()
+    return _fallback_message(language_mode)

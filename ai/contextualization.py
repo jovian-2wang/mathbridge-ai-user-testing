@@ -32,6 +32,82 @@ def _as_list(value: Any) -> list[str]:
     return cleaned
 
 
+SUPPORTED_LANGUAGE_PREFERENCES = [
+    "English",
+    "English/Chinese",
+    "English/Spanish",
+]
+
+
+def normalize_language_preference(value: Any) -> str:
+    """Normalize the profile language setting used by all MathBridge agents.
+
+    Current demo scope intentionally has three modes:
+    - English
+    - English/Chinese
+    - English/Spanish
+    """
+    text = str(value or "English").strip().lower()
+
+    if "bilingual" in text and ("chinese" in text or "中文" in text):
+        return "English/Chinese"
+
+    if "bilingual" in text and ("spanish" in text or "español" in text or "espanol" in text):
+        return "English/Spanish"
+
+    # Preserve old profile values safely. If a prior record says Chinese or
+    # Spanish only, map it to the closest bilingual mode for this demo.
+    if "chinese" in text or "中文" in text:
+        return "English/Chinese"
+
+    if "spanish" in text or "español" in text or "espanol" in text:
+        return "English/Spanish"
+
+    return "English"
+
+
+def build_language_instruction(language_preference: Any) -> str:
+    """Prompt-ready language rule shared by tutor, hint, practice, and reports."""
+    language = normalize_language_preference(language_preference)
+
+    if language == "English/Chinese":
+        return (
+            "Response language mode: English/Chinese.\n"
+            "For every student-facing or report-facing response, provide both languages using this exact format:\n"
+            "English:\n"
+            "...\n\n"
+            "中文:\n"
+            "...\n"
+            "Keep the English and Chinese versions concise, aligned, and mathematically equivalent. "
+            "Preserve numbers, equations, units, and math notation clearly in both versions."
+        )
+
+    if language == "English/Spanish":
+        return (
+            "Response language mode: English/Spanish.\n"
+            "For every student-facing or report-facing response, provide both languages using this exact format:\n"
+            "English:\n"
+            "...\n\n"
+            "Español:\n"
+            "...\n"
+            "Keep the English and Spanish versions concise, aligned, and mathematically equivalent. "
+            "Preserve numbers, equations, units, and math notation clearly in both versions."
+        )
+
+    return (
+        "Response language mode: English. "
+        "Write student-facing and report-facing responses in English only. "
+        "Do not add Chinese or Spanish unless the student explicitly asks for translation."
+    )
+
+
+def language_preference_from_student(student: dict | None) -> str:
+    profile = get_context_profile(student)
+    return normalize_language_preference(
+        profile.get("learner", {}).get("language_preference", "English")
+    )
+
+
 
 PROBLEM_CONTEXT_RULES = [
     {
@@ -214,7 +290,7 @@ def get_context_profile(student: dict | None) -> dict:
     return {
         "learner": {
             "grade_level": str(learner.get("grade_level") or "6"),
-            "language_preference": str(
+            "language_preference": normalize_language_preference(
                 learner.get("language_preference") or "English"
             ),
             "reading_level": str(learner.get("reading_level") or "Grade 6"),
@@ -289,6 +365,7 @@ def build_contextualization_context(
         "Contextualization profile:",
         f"- Grade / reading level: Grade {learner['grade_level']} / {learner['reading_level']}",
         f"- Language preference: {learner['language_preference']}",
+        f"- Language output rule: {build_language_instruction(learner['language_preference'])}",
         f"- Math confidence: {learner['math_confidence']}",
         f"- Learning style: {', '.join(learner['learning_style'])}",
         f"- Interests: {', '.join(profile['interests'])}",
@@ -391,7 +468,8 @@ def summarize_context_used(
     return {
         "learner_context": (
             f"Grade {learner['grade_level']}, "
-            f"{', '.join(learner['learning_style'])}"
+            f"{', '.join(learner['learning_style'])}; "
+            f"language: {learner['language_preference']}"
         ),
         "problem_context": problem_context["context_label"],
         "context_source": context_source,

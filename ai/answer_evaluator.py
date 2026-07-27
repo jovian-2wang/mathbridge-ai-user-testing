@@ -3,6 +3,7 @@ import os
 import re
 from typing import Any
 from config import LLM_MODEL
+from ai.contextualization import build_language_instruction, normalize_language_preference
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
@@ -41,6 +42,13 @@ If the answer is correct:
 If the answer is incorrect or incomplete:
 - do not reveal the final answer,
 - give one small checking question or one small next step.
+
+Language preference rules:
+- Use the provided response_language field to choose output language.
+- English: write feedback in English only.
+- English/Chinese: write feedback in both English and Chinese using "English:" and "中文:" sections.
+- English/Spanish: write feedback in both English and Spanish using "English:" and "Español:" sections.
+- Keep numbers, equations, units, and math notation clear in every language.
 
 Return only valid JSON in this exact shape:
 
@@ -81,6 +89,7 @@ def evaluate_student_answer(
     current_problem: str,
     latest_student_message: str,
     recent_chat: list[dict[str, Any]] | None = None,
+    response_language: str = "English",
 ) -> dict[str, Any]:
     fallback = {
         "is_answer_attempt": False,
@@ -93,10 +102,14 @@ def evaluate_student_answer(
     if not os.getenv("OPENAI_API_KEY"):
         return fallback
 
+    language_mode = normalize_language_preference(response_language)
+
     payload = {
         "current_problem": current_problem,
         "latest_student_message": latest_student_message,
         "recent_chat": recent_chat[-8:] if isinstance(recent_chat, list) else [],
+        "response_language": language_mode,
+        "language_instruction": build_language_instruction(language_mode),
         "instruction": (
             "Check whether the latest student message is a final answer attempt. "
             "If it is correct, confirm it and explain briefly. "

@@ -7,7 +7,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from config import LLM_MODEL
-from ai.contextualization import get_context_profile
+from ai.contextualization import get_context_profile, build_language_instruction, language_preference_from_student, normalize_language_preference
 
 
 _TEACHER_PROMPT = """\
@@ -23,6 +23,13 @@ Rules:
 - Prefer actionable instructional guidance.
 - Keep language professional and concise.
 - Return ONLY valid JSON.
+
+Language preference rules:
+- Read context_profile.learner.language_preference.
+- English: write all text fields in English only.
+- English/Chinese: each student-facing or report-facing text field should include both English and Chinese, using concise paired wording. Use "English:" and "中文:" sections where a field contains sentence text.
+- English/Spanish: each student-facing or report-facing text field should include both English and Spanish, using concise paired wording. Use "English:" and "Español:" sections where a field contains sentence text.
+- Keep numbers, equations, units, and math notation clear in both versions.
 
 Return this exact shape:
 {
@@ -82,6 +89,13 @@ Important rules:
 - After the question, add one short parent instruction such as "Ask Alex to explain what each number means before solving."
 - The activity should feel like a short everyday conversation, not a worksheet.
 - Return ONLY valid JSON.
+
+Language preference rules:
+- Read context_profile.learner.language_preference.
+- English: write all parent-facing text fields in English only.
+- English/Chinese: each parent-facing text field should include both English and Chinese, using concise paired wording. Use "English:" and "中文:" sections where a field contains sentence text.
+- English/Spanish: each parent-facing text field should include both English and Spanish, using concise paired wording. Use "English:" and "Español:" sections where a field contains sentence text.
+- Keep numbers, equations, units, and math notation clear in both versions.
 
 Contextualized home-practice rules:
 - Use context_profile when available, but keep the activity natural for the current math topic.
@@ -182,6 +196,9 @@ def _llm_json(prompt: str, student: dict) -> dict[str, Any]:
     )
 
     context = _compact_student_context(student)
+    language_mode = language_preference_from_student(student)
+    context["response_language"] = language_mode
+    context["language_instruction"] = build_language_instruction(language_mode)
 
     response = llm.invoke(
         [
@@ -197,6 +214,15 @@ def _llm_json(prompt: str, student: dict) -> dict[str, Any]:
     )
 
     return _parse_json(str(response.content))
+
+
+def _bilingual_text(english: str, chinese: str = "", spanish: str = "", student: dict | None = None) -> str:
+    mode = language_preference_from_student(student or {})
+    if mode == "English/Chinese":
+        return f"English:\n{english}\n\n中文:\n{chinese or english}"
+    if mode == "English/Spanish":
+        return f"English:\n{english}\n\nEspañol:\n{spanish or english}"
+    return english
 
 
 def generate_teacher_insights(student: dict) -> dict[str, Any]:
@@ -469,11 +495,18 @@ def _fallback_teacher_insights(student: dict) -> dict[str, Any]:
     )
 
     return {
-        "summary": (
-            f"AI-generated teacher insights are currently unavailable. "
-            f"{name}'s latest recorded topic is {topic}."
+        "summary": _bilingual_text(
+            f"AI-generated teacher insights are currently unavailable. {name}'s latest recorded topic is {topic}.",
+            f"AI 教师洞察暂时不可用。{name} 最近记录的主题是 {topic}。",
+            f"Las sugerencias para el maestro generadas por IA no están disponibles ahora. El tema más reciente de {name} es {topic}.",
+            student,
         ),
-        "priority": "Review the latest tutoring signals manually.",
+        "priority": _bilingual_text(
+            "Review the latest tutoring signals manually.",
+            "请手动查看最新的辅导信号。",
+            "Revisa manualmente las señales más recientes de tutoría.",
+            student,
+        ),
         "action_plan": [
             {
                 "title": "Check recent work",
@@ -574,12 +607,23 @@ def _fallback_parent_summary(
     home_practice = _fallback_contextualized_home_practice(student)
 
     return {
-        "headline": f"{name} recently worked on {topic}.",
-        "focus_plain_language": (
-            f"The current focus is practicing {topic} in a way that connects to everyday reasoning."
+        "headline": _bilingual_text(
+            f"{name} recently worked on {topic}.",
+            f"{name} 最近练习了 {topic}。",
+            f"{name} trabajó recientemente en {topic}.",
+            student,
         ),
-        "what_went_well": (
-            f"{name} participated in a tutoring session and practiced explaining math steps."
+        "focus_plain_language": _bilingual_text(
+            f"The current focus is practicing {topic} in a way that connects to everyday reasoning.",
+            f"当前重点是用贴近日常推理的方式练习 {topic}。",
+            f"El enfoque actual es practicar {topic} conectándolo con el razonamiento cotidiano.",
+            student,
+        ),
+        "what_went_well": _bilingual_text(
+            f"{name} participated in a tutoring session and practiced explaining math steps.",
+            f"{name} 参加了一次辅导，并练习解释数学步骤。",
+            f"{name} participó en una sesión de tutoría y practicó explicar los pasos matemáticos.",
+            student,
         ),
         "needs_support": (
             "The AI parent summary is currently unavailable, so this is a brief fallback "

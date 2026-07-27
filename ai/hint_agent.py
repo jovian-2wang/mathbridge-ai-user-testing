@@ -5,6 +5,7 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from config import LLM_MODEL, LLM_TEMPERATURE
+from ai.contextualization import build_language_instruction, normalize_language_preference
 
 
 
@@ -55,6 +56,13 @@ Contextualization rules:
 - Prefer familiar real-life contexts, interests, and learning style from the profile.
 - Do not force personalization if it would make the math unclear.
 - Keep the math structure and curriculum objective unchanged.
+
+Language preference rules:
+- Use the provided response_language field to choose output language.
+- English: write the hint in English only.
+- English/Chinese: write the hint in both English and Chinese using "English:" and "中文:" sections.
+- English/Spanish: write the hint in both English and Spanish using "English:" and "Español:" sections.
+- Keep numbers, equations, units, and math notation clear in every language.
 
 Style rules:
 - Keep the hint concise and friendly.
@@ -141,6 +149,7 @@ def generate_socratic_hint(
     recent_chat: list[dict[str, Any]] | None = None,
     curriculum_context: str = "",
     contextualization_context: str = "",
+    response_language: str = "English",
     **kwargs: Any,
 ) -> dict[str, Any]:
     """
@@ -175,11 +184,37 @@ def generate_socratic_hint(
         or ""
     ).strip()
 
+    language_mode = normalize_language_preference(
+        response_language or kwargs.get("response_language", "English")
+    )
+
+    fallback_hint = (
+        "Think about the relationship or formula that connects the numbers in the problem. "
+        "For example, try a simpler case with smaller numbers first. "
+        "What same step could you apply to this problem?"
+    )
+    if language_mode == "English/Chinese":
+        fallback_hint = (
+            "English:\n"
+            "Think about the relationship or formula that connects the numbers in the problem. "
+            "What same step could you apply?\n\n"
+            "中文:\n"
+            "先想一想题目里的数字之间有什么关系或公式。你可以先用更小的数字试一遍，"
+            "然后把同样的步骤用到这道题上。你会先做哪一步？"
+        )
+    elif language_mode == "English/Spanish":
+        fallback_hint = (
+            "English:\n"
+            "Think about the relationship or formula that connects the numbers in the problem. "
+            "What same step could you apply?\n\n"
+            "Español:\n"
+            "Piensa en la relación o fórmula que conecta los números del problema. "
+            "¿Qué mismo paso podrías aplicar?"
+        )
+
     fallback = {
         "hint": (
-            "Think about the relationship or formula that connects the numbers in the problem. "
-            "For example, try a simpler case with smaller numbers first. "
-            "What same step could you apply to this problem?"
+            fallback_hint
         ),
         "strategy": "fallback scaffold",
         "reveals_final_answer": False,
@@ -195,6 +230,8 @@ def generate_socratic_hint(
         "recent_chat": recent_chat[-6:] if isinstance(recent_chat, list) else [],
         "curriculum_context": str(curriculum_context or "")[:2000],
         "contextualization_context": contextualization_context[:2500],
+        "response_language": language_mode,
+        "language_instruction": build_language_instruction(language_mode),
         "instruction": (
             "Generate the next useful Socratic hint. "
             "Use the actual numbers and wording. "
