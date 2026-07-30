@@ -22,6 +22,7 @@ from memory.student_memory import (
     update_weekly_summary,
 )
 from ai.practice_generator import generate_similar_practice_problem
+from ai.diagnostic_agent import generate_skill_diagnosis
 from ai.contextualization import (
     LANGUAGE_MODE_OPTIONS,
     build_contextualization_context,
@@ -1367,13 +1368,35 @@ def _fast_signals_from_turn(
         or "Use the tutor's latest question as the next support step."
     )   
 
-    return {
+    result = {
         "concept": concept,
         "misconception": previous.get("misconception") or "—",
         "hints_used": f"{support_count} student help request(s)",
         "engagement": engagement,
         "next_support": next_support,
     }
+
+    try:
+        student_id = st.session_state.get("active_student_id", "alex")
+        student_record = load_student(student_id)
+        result["skill_diagnosis"] = generate_skill_diagnosis(
+            chat_history=st.session_state.get("chat_history", []),
+            current_problem=st.session_state.get("current_problem_text", "") or user_text,
+            curriculum_context=str(retrieval.get("context", "") or ""),
+            signals=result,
+            prior_signals_history=student_record.get("signals_history", []),
+            context_profile=get_context_profile(student_record),
+            response_language=_get_active_language_preference(student_id),
+        )
+        diagnostic_question = str(
+            result["skill_diagnosis"].get("next_diagnostic_question") or ""
+        ).strip()
+        if diagnostic_question:
+            result["next_support"] = diagnostic_question
+    except Exception as exc:
+        print("SKILL DIAGNOSIS FAST SIGNAL ERROR:", repr(exc))
+
+    return result
 
 
 
@@ -1899,6 +1922,8 @@ def _reply(user_text: str):
             st.session_state.chat_history,
             curriculum_context=retrieval.get("context", ""),
             prior_signals_history=student_record.get("signals_history", []),
+            current_problem=st.session_state.get("current_problem_text", "") or user_text,
+            context_profile=get_context_profile(student_record),
         )
 
     st.session_state.signals = signals
@@ -1963,6 +1988,8 @@ def _end_session():
                 "signals_history",
                 [],
             ),
+            current_problem=st.session_state.get("current_problem_text", ""),
+            context_profile=get_context_profile(student_record),
         )
 
     st.session_state.signals = signals
@@ -2099,6 +2126,44 @@ def _format_hint_usage(value) -> str:
     return f"{count} times used"
 
 
+
+def _render_skill_diagnosis(signals: dict) -> None:
+    diagnosis = signals.get("skill_diagnosis") or {}
+
+    if not isinstance(diagnosis, dict) or not diagnosis:
+        return
+
+    st.markdown("**Skill Diagnosis**")
+
+    display_rows = [
+        ("Target skill", diagnosis.get("target_skill")),
+        ("Mastery judgment", diagnosis.get("mastery_judgment")),
+        ("Confidence", diagnosis.get("confidence")),
+        ("Next diagnostic question", diagnosis.get("next_diagnostic_question")),
+        ("Teacher note", diagnosis.get("teacher_note")),
+    ]
+
+    for label, value in display_rows:
+        if value:
+            st.caption(f"{label}: {value}")
+
+    missing = diagnosis.get("missing_prerequisite_skills") or []
+    if missing:
+        st.caption("Missing prerequisite skills: " + "; ".join(str(item) for item in missing[:4]))
+
+    misconceptions = diagnosis.get("possible_misconceptions") or []
+    if misconceptions:
+        st.caption("Possible misconceptions: " + "; ".join(str(item) for item in misconceptions[:4]))
+
+    evidence = diagnosis.get("evidence") or []
+    if evidence:
+        with st.expander("Diagnosis evidence", expanded=False):
+            for item in evidence[:4]:
+                st.caption(str(item))
+
+    st.divider()
+
+
 def _render_signals():
     signals = st.session_state.get(
         "signals",
@@ -2150,6 +2215,8 @@ def _render_signals():
         st.markdown(f"**{label}**")
         st.caption(str(value))
         st.divider()
+
+    _render_skill_diagnosis(signals)
 
     _render_context_used()
 
