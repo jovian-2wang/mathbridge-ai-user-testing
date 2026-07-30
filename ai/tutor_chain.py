@@ -31,6 +31,12 @@ Core tutoring goal:
 
 Current hint level: {hint_level}
 
+Diagnostic tutoring rules:
+- When the student asks for help, do not default to a step-by-step explanation.
+- First ask one diagnostic question that reveals the missing skill or misconception.
+- The question should test what the student understands about the quantities, the relationship, the variable, the model, or how to verify the answer.
+- Use procedures only after the student's underlying thinking has been checked.
+
 Socratic rules:
 - Use a Socratic tutoring style.
 - Do NOT reveal the final numeric answer in the first response.
@@ -278,19 +284,19 @@ def _parse_json_response(
 def _safe_socratic_fallback(hint_level: int) -> str:
     if hint_level <= 0:
         return (
-            "Let's try one small step first. "
-            "What quantities do you see in the problem, and what are they asking you to find?"
+            "Let's diagnose the problem first. "
+            "What does each number or quantity represent, and what are we trying to find?"
         )
 
     if hint_level == 1:
         return (
-            "Here is one hint: think about what one group or one unit would represent. "
-            "What operation might help you compare the total amount to one unit?"
+            "Here is one diagnostic hint: identify the relationship before calculating. "
+            "What does the unknown or one group represent in this problem?"
         )
 
     return (
-        "Now choose the operation that matches the situation, but do not compute it yet. "
-        "Can you write the expression you would use?"
+        "Now connect the quantities with the right relationship, but do not just compute yet. "
+        "How could you check whether your next step matches the situation?"
     )
 
 

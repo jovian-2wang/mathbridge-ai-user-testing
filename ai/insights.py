@@ -17,6 +17,11 @@ Use the student's recent tutoring signals, mastery history, and session data to
 generate concise teacher-facing instructional insights.
 
 Rules:
+Skill diagnosis rules:
+- If current_signals.skill_diagnosis is available, use it as the main evidence for skill mastery, prerequisite gaps, misconceptions, and next instructional moves.
+- Distinguish the current target skill from possible prerequisite skills.
+- Do not overstate certainty; report the diagnosis confidence.
+
 - Be specific to the student's latest concept and mastery evidence.
 - Do not overstate certainty. These are tutoring signals, not formal assessment.
 - Do not copy old static insights if they no longer match the current topic.
@@ -65,6 +70,11 @@ Use the student's recent tutoring signals, mastery history, and session data to
 write a parent-friendly weekly learning summary.
 
 The audience is a parent or caregiver, not a math teacher.
+
+Skill diagnosis rules:
+- If current_signals.skill_diagnosis is available, translate it into parent-friendly language.
+- Do not use harsh diagnostic wording with parents.
+- Explain what the child is practicing and what kind of thinking the parent should listen for.
 
 Important rules:
 - Keep the headline and focus consistent with the most recent problem type.
@@ -176,6 +186,7 @@ def _compact_student_context(student: dict) -> dict:
         "name": student.get("name"),
         "current_topic": student.get("current_topic"),
         "current_signals": student.get("current_signals") or {},
+        "skill_diagnosis": (student.get("current_signals") or {}).get("skill_diagnosis") or {},
         "recent_signals_history": signals_history[-5:],
         "mastery": student.get("mastery") or {},
         "recent_mastery_history": mastery_history[-5:],
@@ -549,13 +560,19 @@ def _fallback_teacher_insights(student: dict) -> dict[str, Any]:
         or student.get("current_topic")
         or "the current topic"
     )
+    diagnosis = signals.get("skill_diagnosis") or {}
+    target_skill = diagnosis.get("target_skill") or topic
+    mastery_judgment = diagnosis.get("mastery_judgment") or "not yet determined"
+    diagnostic_question = diagnosis.get("next_diagnostic_question") or (
+        "Ask the student to explain what each number in the problem means before solving."
+    )
 
     return {
         "summary": (
             f"AI-generated teacher insights are currently unavailable. "
-            f"{name}'s latest recorded topic is {topic}."
+            f"{name}'s latest target skill is {target_skill}; current diagnostic judgment: {mastery_judgment}."
         ),
-        "priority": "Review the latest tutoring signals manually.",
+        "priority": "Review the skill diagnosis and ask the next diagnostic question.",
         "action_plan": [
             {
                 "title": "Check recent work",
@@ -566,10 +583,7 @@ def _fallback_teacher_insights(student: dict) -> dict[str, Any]:
             },
             {
                 "title": "Ask for explanation",
-                "body": (
-                    "Have the student explain what each number in the problem means "
-                    "before solving."
-                ),
+                "body": diagnostic_question,
             },
         ],
         "contextualized_teaching_insight": _fallback_contextualized_teacher_insight(student),

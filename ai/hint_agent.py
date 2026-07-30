@@ -22,6 +22,13 @@ Rules:
 - Do not force one fixed strategy.
 - Use the student's current problem, recent chat, and hint level.
 
+Diagnostic hinting rules:
+- A hint should first help reveal the student's underlying thinking, not just give a procedure.
+- Prefer one diagnostic question that tests the missing idea: what a quantity means, what relationship applies, what the variable represents, or how the student would check.
+- If the student says "how?", "what?", "I don't know", or asks for help, do not jump straight to a step-by-step explanation.
+- Use a short concept definition or example only as support for the diagnostic question.
+- The final sentence should be the one diagnostic question or next reasoning prompt.
+
 Concept definition rules:
 - On the first hint for a new concept, briefly define the key math idea before giving the next step.
 - The definition should be generated from the current problem, curriculum context, and recent chat.
@@ -191,11 +198,11 @@ def generate_socratic_hint(
 
     fallback = {
         "hint": (
-            "Think about the relationship or formula that connects the numbers in the problem. "
-            "For example, try a simpler case with smaller numbers first. "
-            "What same step could you apply to this problem?"
+            "Before choosing a procedure, identify what the unknown represents. "
+            "Then connect the quantities with one relationship or model. "
+            "What does the unknown in this problem stand for?"
         ),
-        "strategy": "fallback scaffold",
+        "strategy": "diagnostic fallback scaffold",
         "reveals_final_answer": False,
     }
 
@@ -217,8 +224,9 @@ def generate_socratic_hint(
         "response_language": language_mode,
         "language_instruction": build_language_instruction(language_mode),
         "instruction": (
-            "Generate the next useful Socratic hint. "
+            "Generate the next useful diagnostic Socratic hint. "
             "Use the actual numbers and wording. "
+            "Prioritize one question that reveals the student's underlying understanding before giving a procedure. "
             "If this is an early hint for the concept, include a one-sentence concept definition. "
             "When helpful, add a short 'For example' scaffold with simpler or parallel numbers. "
             "Do not solve the exact problem unless the student has already given the correct answer. "

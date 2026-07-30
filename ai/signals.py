@@ -7,6 +7,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from config import LLM_MODEL
+from ai.diagnostic_agent import generate_skill_diagnosis
 
 
 _PROMPT = """\
@@ -283,10 +284,52 @@ def _fallback_signals(
     }
 
 
+
+def _attach_skill_diagnosis(
+    signals: dict[str, Any],
+    chat_history: list[dict],
+    curriculum_context: str = "",
+    prior_signals_history: list[dict] | None = None,
+    current_problem: str = "",
+    context_profile: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Attach a skill-level diagnosis without replacing existing signals."""
+    if not isinstance(signals, dict):
+        signals = {}
+
+    try:
+        diagnosis = generate_skill_diagnosis(
+            chat_history=chat_history,
+            current_problem=current_problem,
+            curriculum_context=curriculum_context,
+            signals=signals,
+            prior_signals_history=prior_signals_history or [],
+            context_profile=context_profile or {},
+        )
+    except Exception:
+        diagnosis = {}
+
+    if diagnosis:
+        signals["skill_diagnosis"] = diagnosis
+
+        # Keep the existing next_support field, but upgrade it when the
+        # diagnostic agent produced a better next question.
+        diagnostic_question = str(
+            diagnosis.get("next_diagnostic_question") or ""
+        ).strip()
+
+        if diagnostic_question and not signals.get("next_support"):
+            signals["next_support"] = diagnostic_question
+
+    return signals
+
+
 def extract_signals(
     chat_history: list[dict],
     curriculum_context: str = "",
     prior_signals_history: list[dict] | None = None,
+    current_problem: str = "",
+    context_profile: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Extract structured learning signals from a tutoring interaction.
@@ -317,7 +360,15 @@ def extract_signals(
     }
 
     if not os.getenv("OPENAI_API_KEY"):
-        return _fallback_signals(chat_history, behavior_features)
+        fallback = _fallback_signals(chat_history, behavior_features)
+        return _attach_skill_diagnosis(
+            fallback,
+            chat_history=chat_history,
+            curriculum_context=curriculum_context,
+            prior_signals_history=prior_signals_history,
+            current_problem=current_problem,
+            context_profile=context_profile,
+        )
 
     llm = ChatOpenAI(
         model=LLM_MODEL,
