@@ -396,7 +396,22 @@ def extract_signals(
             behavior_features,
         )
 
-        return normalized
+        return _attach_skill_diagnosis(
+            normalized,
+            chat_history=chat_history,
+            curriculum_context=curriculum_context,
+            prior_signals_history=prior_signals_history,
+            current_problem=current_problem,
+            context_profile=context_profile,
+        )
 
     except Exception:
-        return _fallback_signals(chat_history, behavior_features)
+        fallback = _fallback_signals(chat_history, behavior_features)
+        return _attach_skill_diagnosis(
+            fallback,
+            chat_history=chat_history,
+            curriculum_context=curriculum_context,
+            prior_signals_history=prior_signals_history,
+            current_problem=current_problem,
+            context_profile=context_profile,
+        )
