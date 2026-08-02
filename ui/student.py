@@ -633,18 +633,17 @@ def render():
                 )
 
         st.write("")
+        st.caption(
+            "Learning signals, skill diagnosis, mastery evidence, and reports "
+            "are auto-saved after each tutoring turn."
+        )
 
-        status_text = st.session_state.get("auto_save_status")
-        if status_text:
-            st.caption(status_text)
-        else:
-            st.caption("Learning signals and reports update automatically after each tutoring turn.")
-
-        if st.button(
-            "🆕 Start New Session",
-            use_container_width=True,
-        ):
-            _start_new_session()
+        if st.session_state.get("chat_history"):
+            if st.button(
+                "🆕 Start New Session",
+                use_container_width=True,
+            ):
+                _start_new_session()
 
     with col_signals:
         _render_signals()
@@ -711,10 +710,10 @@ def _init_state():
         st.session_state.support_request_count = 0
 
     if "auto_save_status" not in st.session_state:
-        st.session_state.auto_save_status = ""
+        st.session_state.auto_save_status = "No saved tutoring turn yet."
 
-    if "last_auto_saved_signature" not in st.session_state:
-        st.session_state.last_auto_saved_signature = ""
+    if "last_auto_saved_turn_key" not in st.session_state:
+        st.session_state.last_auto_saved_turn_key = ""
 
 
 def _save_student_session_state(student_id: str):
@@ -766,8 +765,8 @@ def _save_student_session_state(student_id: str):
         "auto_save_status": str(
             st.session_state.get("auto_save_status", "")
         ),
-        "last_auto_saved_signature": str(
-            st.session_state.get("last_auto_saved_signature", "")
+        "last_auto_saved_turn_key": str(
+            st.session_state.get("last_auto_saved_turn_key", "")
         ),
     }
 
@@ -841,11 +840,10 @@ def _on_student_change():
     )
 
     st.session_state.auto_save_status = str(
-        new_state.get("auto_save_status", "")
+        new_state.get("auto_save_status", "No saved tutoring turn yet.")
     )
-
-    st.session_state.last_auto_saved_signature = str(
-        new_state.get("last_auto_saved_signature", "")
+    st.session_state.last_auto_saved_turn_key = str(
+        new_state.get("last_auto_saved_turn_key", "")
     )
 
     st.session_state.active_student_id = new_student_id
@@ -1457,83 +1455,6 @@ def _looks_like_division_problem_text(text: str) -> bool:
         )
     )
 
-def _auto_update_learning_record(student_id: str, signals: dict) -> None:
-    """Automatically persist report data after each student tutoring turn.
-
-    This replaces the old manual report-update button. It keeps the existing
-    memory/Supabase functions and adds a duplicate guard so a Streamlit rerun
-    does not save the same turn twice.
-    """
-    chat_history = st.session_state.get("chat_history", [])
-
-    if not chat_history or not signals:
-        return
-
-    latest_user = ""
-    latest_assistant = ""
-
-    for message in reversed(chat_history):
-        role = message.get("role")
-        content = str(message.get("content", ""))
-
-        if not latest_assistant and role == "assistant":
-            latest_assistant = content
-        elif not latest_user and role == "user":
-            latest_user = content
-
-        if latest_user and latest_assistant:
-            break
-
-    signature_payload = {
-        "student_id": student_id,
-        "turn_count": len(chat_history),
-        "latest_user": latest_user,
-        "latest_assistant": latest_assistant,
-        "concept": signals.get("concept"),
-        "hint_usage": signals.get("hints_used"),
-    }
-    signature = json.dumps(
-        signature_payload,
-        ensure_ascii=False,
-        sort_keys=True,
-        default=str,
-    )
-
-    if st.session_state.get("last_auto_saved_signature") == signature:
-        return
-
-    try:
-        mastery_update = update_mastery(student_id, signals)
-
-        save_session(
-            student_id,
-            {
-                "topic": signals.get("concept", "Not recorded"),
-                "engagement": signals.get("engagement", "Not recorded"),
-                "signals": signals,
-                "chat_history": chat_history[-10:],
-                "mastery_update": mastery_update,
-                "auto_saved": True,
-                "save_source": "student_turn",
-                "turn_count": len(chat_history),
-            },
-        )
-
-        update_weekly_summary(student_id)
-
-        st.session_state.session_saved = True
-        st.session_state.last_auto_saved_signature = signature
-        st.session_state.auto_save_status = (
-            "✅ Learning signals, skill diagnosis, and reports were auto-saved after this turn."
-        )
-
-    except Exception as exc:
-        st.session_state.auto_save_status = (
-            "⚠️ Auto-save did not complete. Check Streamlit Cloud logs for details."
-        )
-        print("AUTO SAVE ERROR:", repr(exc))
-
-
 def _reply(user_text: str):
     timings = {}
     total_start = time.perf_counter()
@@ -2027,7 +1948,13 @@ def _reply(user_text: str):
         st.session_state.current_topic = signals["concept"]
 
     update_signals(student_id, signals)
-    _auto_update_learning_record(student_id, signals)
+    auto_save_result = _auto_update_learning_record(
+        student_id=student_id,
+        signals=signals,
+    )
+
+    if auto_save_result.get("saved"):
+        timings["auto_save"] = float(auto_save_result.get("seconds", 0.0))
 
     timings["signal_extraction"] = time.perf_counter() - t0
 
@@ -2059,6 +1986,134 @@ def _reply(user_text: str):
     print("TIMINGS:", timings)
 
     st.rerun()
+
+
+def _clean_session_text(value: str, max_chars: int = 700) -> str:
+    text = " ".join(str(value or "").split())
+
+    if len(text) <= max_chars:
+        return text
+
+    return text[:max_chars].rstrip() + "..."
+
+
+def _recent_chat_preview(limit: int = 8) -> list[dict]:
+    preview = []
+
+    for message in st.session_state.get("chat_history", [])[-limit:]:
+        preview.append(
+            {
+                "role": str(message.get("role", "")),
+                "content": _clean_session_text(message.get("content", "")),
+            }
+        )
+
+    return preview
+
+
+def _structured_learning_signal(signals: dict) -> dict:
+    signals = signals or {}
+    diagnosis = signals.get("skill_diagnosis") or {}
+
+    return {
+        "concept": signals.get("concept") or "Not recorded",
+        "engagement": signals.get("engagement") or "Not recorded",
+        "hint_usage": _format_hint_usage(signals.get("hints_used", "0")),
+        "possible_misconception": signals.get("misconception") or None,
+        "next_support": signals.get("next_support") or None,
+        "target_skill": diagnosis.get("target_skill") if isinstance(diagnosis, dict) else None,
+        "mastery_judgment": diagnosis.get("mastery_judgment") if isinstance(diagnosis, dict) else None,
+        "next_diagnostic_question": diagnosis.get("next_diagnostic_question") if isinstance(diagnosis, dict) else None,
+    }
+
+
+def _auto_save_turn_key(student_id: str, signals: dict) -> str:
+    latest_user = ""
+    latest_assistant = ""
+
+    for message in reversed(st.session_state.get("chat_history", [])):
+        role = message.get("role")
+
+        if role == "assistant" and not latest_assistant:
+            latest_assistant = str(message.get("content", ""))[:260]
+        elif role == "user" and not latest_user:
+            latest_user = str(message.get("content", ""))[:260]
+
+        if latest_user and latest_assistant:
+            break
+
+    payload = {
+        "student_id": student_id,
+        "turn_count": len(st.session_state.get("chat_history", [])),
+        "current_problem": st.session_state.get("current_problem_text", ""),
+        "latest_user": latest_user,
+        "latest_assistant": latest_assistant,
+        "concept": (signals or {}).get("concept", ""),
+    }
+
+    return json.dumps(payload, sort_keys=True, ensure_ascii=False)
+
+
+def _auto_update_learning_record(student_id: str, signals: dict) -> dict:
+    """Persist a structured learning record after each completed tutor turn.
+
+    This replaces the old teacher-facing dependency on a manual End Session
+    button. The old _end_session function is kept as a backup, but normal
+    user testing should update reports automatically.
+    """
+    started = time.perf_counter()
+    chat_history = st.session_state.get("chat_history", [])
+
+    if not chat_history or not signals:
+        st.session_state.auto_save_status = "Waiting for a completed tutoring turn."
+        return {"saved": False, "reason": "missing_chat_or_signals"}
+
+    turn_key = _auto_save_turn_key(student_id, signals)
+
+    if st.session_state.get("last_auto_saved_turn_key") == turn_key:
+        return {"saved": False, "reason": "duplicate_turn"}
+
+    try:
+        mastery_update = update_mastery(student_id, signals)
+
+        session_snapshot = {
+            "auto_saved": True,
+            "save_source": "student_turn",
+            "student_id": student_id,
+            "topic": signals.get("concept", "Not recorded"),
+            "engagement": signals.get("engagement", "Not recorded"),
+            "learning_signal": _structured_learning_signal(signals),
+            "skill_diagnosis": signals.get("skill_diagnosis") or {},
+            "signals": signals,
+            "chat_history": _recent_chat_preview(limit=8),
+            "mastery_update": mastery_update,
+        }
+
+        save_session(student_id, session_snapshot)
+        update_weekly_summary(student_id)
+
+        st.session_state.session_saved = True
+        st.session_state.last_auto_saved_turn_key = turn_key
+        st.session_state.auto_save_status = (
+            "Saved automatically to student memory and student_sessions."
+        )
+
+        return {
+            "saved": True,
+            "seconds": round(time.perf_counter() - started, 3),
+        }
+
+    except Exception as exc:
+        print("AUTO SAVE ERROR:", repr(exc))
+        st.session_state.auto_save_status = (
+            "Auto-save failed. Check Streamlit Cloud logs and Supabase table permissions."
+        )
+        return {
+            "saved": False,
+            "reason": "exception",
+            "error": repr(exc),
+            "seconds": round(time.perf_counter() - started, 3),
+        }
 
 def _end_session():
     student_id = st.session_state.active_student_id
@@ -2165,8 +2220,8 @@ def _start_new_session():
     st.session_state.problem_solved = False
     st.session_state.context_used = {}
     st.session_state.support_request_count = 0
-    st.session_state.auto_save_status = ""
-    st.session_state.last_auto_saved_signature = ""
+    st.session_state.auto_save_status = "No saved tutoring turn yet."
+    st.session_state.last_auto_saved_turn_key = ""
     _save_student_session_state(student_id)
 
     st.rerun()
@@ -2273,10 +2328,6 @@ def _render_signals():
         "Signals captured from the session:"
     )
 
-    auto_save_status = st.session_state.get("auto_save_status")
-    if auto_save_status:
-        st.success(auto_save_status)
-
     rows = [
         (
             "Concept",
@@ -2320,6 +2371,10 @@ def _render_signals():
 
     _render_skill_diagnosis(signals)
 
+    st.markdown("**Auto-save status**")
+    st.caption(st.session_state.get("auto_save_status", "No saved tutoring turn yet."))
+    st.divider()
+
     _render_context_used()
 
     if os.getenv("DEBUG_TIMING", "0") == "1":
@@ -2343,6 +2398,7 @@ def _render_signals():
                 "visual_plan",
                 "visual_validate",
                 "signal_extraction",
+                "auto_save",
                 "save_state",
                 "preprocess",
                 "unaccounted",
