@@ -99,6 +99,73 @@ def _render_delta_badge(delta_text: str, delta_value) -> None:
         st.info(delta_text)
 
 
+
+def _render_skill_diagnosis_card(signals: dict) -> None:
+    diagnosis = signals.get("skill_diagnosis") or {}
+
+    st.subheader("Skill Diagnosis")
+    st.caption(
+        "Skill-level evidence inferred from the latest tutoring interaction. These are tutoring signals, not a formal assessment."
+    )
+
+    if not isinstance(diagnosis, dict) or not diagnosis:
+        st.info("No skill diagnosis has been recorded yet. Ask the student to complete one tutoring interaction first.")
+        return
+
+    top1, top2, top3 = st.columns(3)
+
+    with top1:
+        with st.container(border=True):
+            st.caption("Target Skill")
+            st.markdown(f"### {diagnosis.get('target_skill') or '—'}")
+
+    with top2:
+        with st.container(border=True):
+            st.caption("Mastery Judgment")
+            st.markdown(f"### {diagnosis.get('mastery_judgment') or '—'}")
+
+    with top3:
+        with st.container(border=True):
+            st.caption("Confidence")
+            st.markdown(f"### {diagnosis.get('confidence') or '—'}")
+
+    with st.container(border=True):
+        st.markdown("#### Next Diagnostic Question")
+        st.write(diagnosis.get("next_diagnostic_question") or "—")
+
+    detail1, detail2 = st.columns(2)
+
+    with detail1:
+        with st.container(border=True):
+            st.markdown("#### Missing Prerequisite Skills")
+            missing = diagnosis.get("missing_prerequisite_skills") or []
+            if missing:
+                for item in missing[:5]:
+                    st.markdown(f"- {item}")
+            else:
+                st.write("No prerequisite gap recorded yet.")
+
+    with detail2:
+        with st.container(border=True):
+            st.markdown("#### Possible Misconceptions")
+            misconceptions = diagnosis.get("possible_misconceptions") or []
+            if misconceptions:
+                for item in misconceptions[:5]:
+                    st.markdown(f"- {item}")
+            else:
+                st.write("No clear misconception recorded yet.")
+
+    evidence = diagnosis.get("evidence") or []
+    if evidence:
+        with st.expander("Evidence used", expanded=False):
+            for item in evidence[:5]:
+                st.markdown(f"- {item}")
+
+    teacher_note = diagnosis.get("teacher_note")
+    if teacher_note:
+        st.info(teacher_note)
+
+
 def _render_contextualized_teaching_insight(
     student: dict,
     teacher_insights: dict,
@@ -309,6 +376,10 @@ def render():
             "No learning signals have been recorded yet. "
             "Ask the student to complete a tutoring interaction first."
         )
+
+    st.divider()
+
+    _render_skill_diagnosis_card(signals)
 
     st.divider()
 

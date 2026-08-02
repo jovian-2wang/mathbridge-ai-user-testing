@@ -633,15 +633,15 @@ def render():
                 )
 
         st.write("")
+        st.caption(
+            "Learning signals, skill diagnosis, mastery evidence, and reports update automatically after each tutor response."
+        )
 
-        if st.button(
-            "✅ End Session & Update Reports",
-            use_container_width=True,
-            type="primary",
-        ):
-            _end_session()
+        auto_save_status = st.session_state.get("auto_save_status", "")
+        if auto_save_status:
+            st.caption(auto_save_status)
 
-        if st.session_state.get("session_saved"):
+        if st.session_state.get("chat_history"):
             if st.button(
                 "🆕 Start New Session",
                 use_container_width=True,
@@ -712,6 +712,12 @@ def _init_state():
     if "support_request_count" not in st.session_state:
         st.session_state.support_request_count = 0
 
+    if "last_auto_save_signature" not in st.session_state:
+        st.session_state.last_auto_save_signature = ""
+
+    if "auto_save_status" not in st.session_state:
+        st.session_state.auto_save_status = ""
+
 
 def _save_student_session_state(student_id: str):
     """Save the selected student's temporary browser state."""
@@ -758,6 +764,12 @@ def _save_student_session_state(student_id: str):
         ),
         "support_request_count": int(
             st.session_state.get("support_request_count", 0)
+        ),
+        "last_auto_save_signature": str(
+            st.session_state.get("last_auto_save_signature", "")
+        ),
+        "auto_save_status": str(
+            st.session_state.get("auto_save_status", "")
         ),
     }
 
@@ -828,6 +840,13 @@ def _on_student_change():
 
     st.session_state.support_request_count = int(
         new_state.get("support_request_count", 0)
+    )
+
+    st.session_state.last_auto_save_signature = str(
+        new_state.get("last_auto_save_signature", "")
+    )
+    st.session_state.auto_save_status = str(
+        new_state.get("auto_save_status", "")
     )
 
     st.session_state.active_student_id = new_student_id
@@ -1371,7 +1390,7 @@ def _fast_signals_from_turn(
     result = {
         "concept": concept,
         "misconception": previous.get("misconception") or "—",
-        "hints_used": f"{support_count} student help request(s)",
+        "hints_used": "1 time used" if support_count == 1 else f"{support_count} times used",
         "engagement": engagement,
         "next_support": next_support,
     }
@@ -1932,6 +1951,11 @@ def _reply(user_text: str):
         st.session_state.current_topic = signals["concept"]
 
     update_signals(student_id, signals)
+    _auto_update_learning_record(
+        student_id=student_id,
+        signals=signals,
+        retrieval=retrieval,
+    )
 
     timings["signal_extraction"] = time.perf_counter() - t0
 
@@ -1963,6 +1987,75 @@ def _reply(user_text: str):
     print("TIMINGS:", timings)
 
     st.rerun()
+
+def _auto_update_learning_record(
+    student_id: str,
+    signals: dict,
+    retrieval: dict | None = None,
+) -> None:
+    """Persist learning evidence automatically after each tutor turn.
+
+    This replaces the old manual "End Session & Update Reports" workflow for
+    normal testing. It keeps the existing database structure: current_signals is
+    updated through update_signals, and a compact auto-saved session snapshot is
+    saved through save_session.
+    """
+    chat_history = st.session_state.get("chat_history", []) or []
+
+    if not chat_history or not isinstance(signals, dict) or not signals:
+        return
+
+    latest_message = chat_history[-1] if chat_history else {}
+    signature_payload = {
+        "student_id": student_id,
+        "turn_count": len(chat_history),
+        "latest_role": latest_message.get("role"),
+        "latest_content": str(latest_message.get("content", ""))[:500],
+        "concept": signals.get("concept"),
+        "hints_used": signals.get("hints_used"),
+        "skill_diagnosis": signals.get("skill_diagnosis") or {},
+    }
+    signature = json.dumps(
+        signature_payload,
+        sort_keys=True,
+        ensure_ascii=False,
+        default=str,
+    )
+
+    if st.session_state.get("last_auto_save_signature") == signature:
+        return
+
+    try:
+        mastery_update = update_mastery(student_id, signals)
+
+        save_session(
+            student_id,
+            {
+                "topic": signals.get("concept", "Not recorded"),
+                "engagement": signals.get("engagement", "Not recorded"),
+                "signals": signals,
+                "chat_history": chat_history[-10:],
+                "mastery_update": mastery_update,
+                "current_problem": st.session_state.get("current_problem_text", ""),
+                "curriculum_evidence": st.session_state.get("curriculum_evidence", {}) or {},
+                "retrieval_method": (retrieval or {}).get("retrieval_method") if isinstance(retrieval, dict) else None,
+                "auto_saved": True,
+                "save_trigger": "after_tutor_turn",
+            },
+        )
+
+        update_weekly_summary(student_id)
+
+        st.session_state.session_saved = True
+        st.session_state.last_auto_save_signature = signature
+        st.session_state.auto_save_status = "Auto-saved latest learning evidence to reports."
+
+    except Exception as exc:
+        st.session_state.auto_save_status = (
+            "Auto-save could not complete; live signals are still shown for this session."
+        )
+        print("AUTO SAVE LEARNING RECORD ERROR:", repr(exc))
+
 
 def _end_session():
     student_id = st.session_state.active_student_id
@@ -2069,6 +2162,8 @@ def _start_new_session():
     st.session_state.problem_solved = False
     st.session_state.context_used = {}
     st.session_state.support_request_count = 0
+    st.session_state.last_auto_save_signature = ""
+    st.session_state.auto_save_status = ""
     _save_student_session_state(student_id)
 
     st.rerun()
@@ -2175,6 +2270,12 @@ def _render_signals():
         "Signals captured from the session:"
     )
 
+    auto_save_status = st.session_state.get("auto_save_status", "")
+    if auto_save_status:
+        with st.container(border=True):
+            st.markdown("**Auto-save status**")
+            st.caption(auto_save_status)
+
     rows = [
         (
             "Concept",
@@ -2223,41 +2324,41 @@ def _render_signals():
     if os.getenv("DEBUG_TIMING", "0") == "1":
         st.markdown("**DEBUG timing**")
 
-    timings = st.session_state.get("last_timings", {})
+        timings = st.session_state.get("last_timings", {})
 
-    if not timings:
-        st.caption("No timing data yet. Send one student message first.")
-    else:
-        ordered_names = [
-            "total",
-            "tutor_chain",
-            "tutor_total",
-            "tutor_retrieval",
-            "tutor_answer_evaluator",
-            "tutor_answer_evaluator_skipped",
-            "tutor_answer_evaluator_llm_fallback",
-            "tutor_hint_agent",
-            "tutor_tutor_llm",
-            "visual_plan",
-            "visual_validate",
-            "signal_extraction",
-            "save_state",
-            "preprocess",
-            "unaccounted",
-            "similar_problem",
-            "solved_guard",
-            "is_answer_attempt",
-            "is_correct_answer",
-            "tutor_has_current_problem",
-            "tutor_force_answer_attempt",
-            "tutor_answer_evaluator_not_answer",
-        ]
+        if not timings:
+            st.caption("No timing data yet. Send one student message first.")
+        else:
+            ordered_names = [
+                "total",
+                "tutor_chain",
+                "tutor_total",
+                "tutor_retrieval",
+                "tutor_answer_evaluator",
+                "tutor_answer_evaluator_skipped",
+                "tutor_answer_evaluator_llm_fallback",
+                "tutor_hint_agent",
+                "tutor_tutor_llm",
+                "visual_plan",
+                "visual_validate",
+                "signal_extraction",
+                "save_state",
+                "preprocess",
+                "unaccounted",
+                "similar_problem",
+                "solved_guard",
+                "is_answer_attempt",
+                "is_correct_answer",
+                "tutor_has_current_problem",
+                "tutor_force_answer_attempt",
+                "tutor_answer_evaluator_not_answer",
+            ]
 
-        for name in ordered_names:
-            if name in timings:
-                st.caption(f"{name}: {timings[name]:.2f}s")
+            for name in ordered_names:
+                if name in timings:
+                    st.caption(f"{name}: {timings[name]:.2f}s")
 
-    st.divider()
+        st.divider()
 
 def _shorten_text(text: str, max_chars: int = 260) -> str:
     text = " ".join(str(text or "").split())

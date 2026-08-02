@@ -85,6 +85,79 @@ def _student_json_for_agent(student: dict) -> str:
     )
 
 
+
+def _render_learning_signal_snapshot(student: dict) -> None:
+    signals = student.get("current_signals") or {}
+    diagnosis = signals.get("skill_diagnosis") or {}
+
+    if not signals and not diagnosis:
+        return
+
+    st.write("")
+    st.subheader("Learning Signal Snapshot")
+    st.caption(
+        "A simple parent-facing view of the latest tutoring signal. The database can store detailed JSON, but this page shows a clean summary."
+    )
+
+    target_skill = diagnosis.get("target_skill") or signals.get("concept") or "Current math skill"
+    mastery = diagnosis.get("mastery_judgment") or "needs more evidence"
+    next_question = diagnosis.get("next_diagnostic_question") or signals.get("next_support") or "Ask your child to explain what each number means before solving."
+    missing = diagnosis.get("missing_prerequisite_skills") or []
+    misconceptions = diagnosis.get("possible_misconceptions") or []
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        st.markdown(
+            _BOX.format(
+                bg="#f0fdf4",
+                header="Current skill",
+                body=_clean_text(target_skill),
+            ),
+            unsafe_allow_html=True,
+        )
+
+    with col2:
+        st.markdown(
+            _BOX.format(
+                bg="#fef9c3",
+                header="Still practicing",
+                body=_clean_text(mastery),
+            ),
+            unsafe_allow_html=True,
+        )
+
+    with col3:
+        st.markdown(
+            _BOX.format(
+                bg="#eef2ff",
+                header="Helpful next question",
+                body=_clean_text(next_question),
+            ),
+            unsafe_allow_html=True,
+        )
+
+    detail1, detail2 = st.columns(2)
+
+    with detail1:
+        with st.container(border=True):
+            st.markdown("**Skills to review**")
+            if missing:
+                for item in missing[:4]:
+                    st.markdown(f"- {_clean_text(item)}")
+            else:
+                st.write("No specific prerequisite skill has been flagged yet.")
+
+    with detail2:
+        with st.container(border=True):
+            st.markdown("**What to watch for**")
+            if misconceptions:
+                for item in misconceptions[:4]:
+                    st.markdown(f"- {_clean_text(item)}")
+            else:
+                st.write("No clear misunderstanding has been recorded yet.")
+
+
 def render():
     student_ids = _get_linked_child_ids()
 
@@ -185,6 +258,8 @@ def render():
             unsafe_allow_html=True,
         )
 
+
+    _render_learning_signal_snapshot(student)
 
     home_practice = report.get("contextualized_home_practice") or {}
 
