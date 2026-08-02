@@ -633,20 +633,18 @@ def render():
                 )
 
         st.write("")
-        st.caption(
-            "Learning signals, skill diagnosis, mastery evidence, and reports update automatically after each tutor response."
-        )
 
-        auto_save_status = st.session_state.get("auto_save_status", "")
-        if auto_save_status:
-            st.caption(auto_save_status)
+        status_text = st.session_state.get("auto_save_status")
+        if status_text:
+            st.caption(status_text)
+        else:
+            st.caption("Learning signals and reports update automatically after each tutoring turn.")
 
-        if st.session_state.get("chat_history"):
-            if st.button(
-                "🆕 Start New Session",
-                use_container_width=True,
-            ):
-                _start_new_session()
+        if st.button(
+            "🆕 Start New Session",
+            use_container_width=True,
+        ):
+            _start_new_session()
 
     with col_signals:
         _render_signals()
@@ -712,11 +710,11 @@ def _init_state():
     if "support_request_count" not in st.session_state:
         st.session_state.support_request_count = 0
 
-    if "last_auto_save_signature" not in st.session_state:
-        st.session_state.last_auto_save_signature = ""
-
     if "auto_save_status" not in st.session_state:
         st.session_state.auto_save_status = ""
+
+    if "last_auto_saved_signature" not in st.session_state:
+        st.session_state.last_auto_saved_signature = ""
 
 
 def _save_student_session_state(student_id: str):
@@ -765,11 +763,11 @@ def _save_student_session_state(student_id: str):
         "support_request_count": int(
             st.session_state.get("support_request_count", 0)
         ),
-        "last_auto_save_signature": str(
-            st.session_state.get("last_auto_save_signature", "")
-        ),
         "auto_save_status": str(
             st.session_state.get("auto_save_status", "")
+        ),
+        "last_auto_saved_signature": str(
+            st.session_state.get("last_auto_saved_signature", "")
         ),
     }
 
@@ -842,11 +840,12 @@ def _on_student_change():
         new_state.get("support_request_count", 0)
     )
 
-    st.session_state.last_auto_save_signature = str(
-        new_state.get("last_auto_save_signature", "")
-    )
     st.session_state.auto_save_status = str(
         new_state.get("auto_save_status", "")
+    )
+
+    st.session_state.last_auto_saved_signature = str(
+        new_state.get("last_auto_saved_signature", "")
     )
 
     st.session_state.active_student_id = new_student_id
@@ -1390,7 +1389,7 @@ def _fast_signals_from_turn(
     result = {
         "concept": concept,
         "misconception": previous.get("misconception") or "—",
-        "hints_used": "1 time used" if support_count == 1 else f"{support_count} times used",
+        "hints_used": f"{support_count} student help request(s)",
         "engagement": engagement,
         "next_support": next_support,
     }
@@ -1457,6 +1456,83 @@ def _looks_like_division_problem_text(text: str) -> bool:
             text,
         )
     )
+
+def _auto_update_learning_record(student_id: str, signals: dict) -> None:
+    """Automatically persist report data after each student tutoring turn.
+
+    This replaces the old manual report-update button. It keeps the existing
+    memory/Supabase functions and adds a duplicate guard so a Streamlit rerun
+    does not save the same turn twice.
+    """
+    chat_history = st.session_state.get("chat_history", [])
+
+    if not chat_history or not signals:
+        return
+
+    latest_user = ""
+    latest_assistant = ""
+
+    for message in reversed(chat_history):
+        role = message.get("role")
+        content = str(message.get("content", ""))
+
+        if not latest_assistant and role == "assistant":
+            latest_assistant = content
+        elif not latest_user and role == "user":
+            latest_user = content
+
+        if latest_user and latest_assistant:
+            break
+
+    signature_payload = {
+        "student_id": student_id,
+        "turn_count": len(chat_history),
+        "latest_user": latest_user,
+        "latest_assistant": latest_assistant,
+        "concept": signals.get("concept"),
+        "hint_usage": signals.get("hints_used"),
+    }
+    signature = json.dumps(
+        signature_payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        default=str,
+    )
+
+    if st.session_state.get("last_auto_saved_signature") == signature:
+        return
+
+    try:
+        mastery_update = update_mastery(student_id, signals)
+
+        save_session(
+            student_id,
+            {
+                "topic": signals.get("concept", "Not recorded"),
+                "engagement": signals.get("engagement", "Not recorded"),
+                "signals": signals,
+                "chat_history": chat_history[-10:],
+                "mastery_update": mastery_update,
+                "auto_saved": True,
+                "save_source": "student_turn",
+                "turn_count": len(chat_history),
+            },
+        )
+
+        update_weekly_summary(student_id)
+
+        st.session_state.session_saved = True
+        st.session_state.last_auto_saved_signature = signature
+        st.session_state.auto_save_status = (
+            "✅ Learning signals, skill diagnosis, and reports were auto-saved after this turn."
+        )
+
+    except Exception as exc:
+        st.session_state.auto_save_status = (
+            "⚠️ Auto-save did not complete. Check Streamlit Cloud logs for details."
+        )
+        print("AUTO SAVE ERROR:", repr(exc))
+
 
 def _reply(user_text: str):
     timings = {}
@@ -1951,11 +2027,7 @@ def _reply(user_text: str):
         st.session_state.current_topic = signals["concept"]
 
     update_signals(student_id, signals)
-    _auto_update_learning_record(
-        student_id=student_id,
-        signals=signals,
-        retrieval=retrieval,
-    )
+    _auto_update_learning_record(student_id, signals)
 
     timings["signal_extraction"] = time.perf_counter() - t0
 
@@ -1987,75 +2059,6 @@ def _reply(user_text: str):
     print("TIMINGS:", timings)
 
     st.rerun()
-
-def _auto_update_learning_record(
-    student_id: str,
-    signals: dict,
-    retrieval: dict | None = None,
-) -> None:
-    """Persist learning evidence automatically after each tutor turn.
-
-    This replaces the old manual "End Session & Update Reports" workflow for
-    normal testing. It keeps the existing database structure: current_signals is
-    updated through update_signals, and a compact auto-saved session snapshot is
-    saved through save_session.
-    """
-    chat_history = st.session_state.get("chat_history", []) or []
-
-    if not chat_history or not isinstance(signals, dict) or not signals:
-        return
-
-    latest_message = chat_history[-1] if chat_history else {}
-    signature_payload = {
-        "student_id": student_id,
-        "turn_count": len(chat_history),
-        "latest_role": latest_message.get("role"),
-        "latest_content": str(latest_message.get("content", ""))[:500],
-        "concept": signals.get("concept"),
-        "hints_used": signals.get("hints_used"),
-        "skill_diagnosis": signals.get("skill_diagnosis") or {},
-    }
-    signature = json.dumps(
-        signature_payload,
-        sort_keys=True,
-        ensure_ascii=False,
-        default=str,
-    )
-
-    if st.session_state.get("last_auto_save_signature") == signature:
-        return
-
-    try:
-        mastery_update = update_mastery(student_id, signals)
-
-        save_session(
-            student_id,
-            {
-                "topic": signals.get("concept", "Not recorded"),
-                "engagement": signals.get("engagement", "Not recorded"),
-                "signals": signals,
-                "chat_history": chat_history[-10:],
-                "mastery_update": mastery_update,
-                "current_problem": st.session_state.get("current_problem_text", ""),
-                "curriculum_evidence": st.session_state.get("curriculum_evidence", {}) or {},
-                "retrieval_method": (retrieval or {}).get("retrieval_method") if isinstance(retrieval, dict) else None,
-                "auto_saved": True,
-                "save_trigger": "after_tutor_turn",
-            },
-        )
-
-        update_weekly_summary(student_id)
-
-        st.session_state.session_saved = True
-        st.session_state.last_auto_save_signature = signature
-        st.session_state.auto_save_status = "Auto-saved latest learning evidence to reports."
-
-    except Exception as exc:
-        st.session_state.auto_save_status = (
-            "Auto-save could not complete; live signals are still shown for this session."
-        )
-        print("AUTO SAVE LEARNING RECORD ERROR:", repr(exc))
-
 
 def _end_session():
     student_id = st.session_state.active_student_id
@@ -2162,8 +2165,8 @@ def _start_new_session():
     st.session_state.problem_solved = False
     st.session_state.context_used = {}
     st.session_state.support_request_count = 0
-    st.session_state.last_auto_save_signature = ""
     st.session_state.auto_save_status = ""
+    st.session_state.last_auto_saved_signature = ""
     _save_student_session_state(student_id)
 
     st.rerun()
@@ -2270,11 +2273,9 @@ def _render_signals():
         "Signals captured from the session:"
     )
 
-    auto_save_status = st.session_state.get("auto_save_status", "")
+    auto_save_status = st.session_state.get("auto_save_status")
     if auto_save_status:
-        with st.container(border=True):
-            st.markdown("**Auto-save status**")
-            st.caption(auto_save_status)
+        st.success(auto_save_status)
 
     rows = [
         (
