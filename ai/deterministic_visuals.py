@@ -159,8 +159,12 @@ def _extract_ratio_labels(text: str) -> tuple[str, str]:
                 return first, second
 
     lowered = raw.lower()
+    if _ratio_request_mentions_total(raw):
+        if "students" in lowered and "walk" in lowered:
+            return "Students who walk", "Total students"
+        return "Selected part", "Total"
     if "students" in lowered and "walk" in lowered:
-        return "Students who walk", "Total students"
+        return "Students who walk", "Students who take the bus"
     if "red ball" in lowered and "blue ball" in lowered:
         return "Red balls", "Blue balls"
     if "boys" in lowered and "girls" in lowered:
@@ -427,10 +431,49 @@ def _looks_like_ratio(text: str) -> bool:
     )
 
 
+
+def _ratio_request_mentions_total(text: str) -> bool:
+    lowered = str(text or "").lower()
+    return bool(
+        re.search(r"\bto\s+(?:the\s+)?total\b", lowered)
+        or re.search(r"\bout\s+of\s+(?:the\s+)?(?:total|all)\b", lowered)
+        or re.search(r"\bcompared\s+(?:with|to)\s+(?:the\s+)?total\b", lowered)
+        or re.search(r"\bof\s+(?:the\s+)?total\b", lowered)
+    )
+
+
+def _extract_ratio_to_total(text: str) -> tuple[int, int] | None:
+    """Return part:total for generic part-to-total ratio questions."""
+    if not _ratio_request_mentions_total(text):
+        return None
+
+    nums = [n for n in _numbers(text) if "/" not in n]
+    values = []
+    for value in nums:
+        try:
+            number = int(float(value))
+        except ValueError:
+            continue
+        if number > 0:
+            values.append(number)
+
+    if len(values) < 2:
+        return None
+
+    part = values[0]
+    total = sum(values[:2])
+    if total <= part:
+        return None
+    return part, total
+
 def _extract_ratio(text: str) -> tuple[int, int] | None:
     match = re.search(r"\b(\d+)\s*:\s*(\d+)\b", text)
     if match:
         return int(match.group(1)), int(match.group(2))
+
+    ratio_to_total = _extract_ratio_to_total(text)
+    if ratio_to_total is not None:
+        return ratio_to_total
 
     match = re.search(r"\b(\d+)\s+[A-Za-z]+s?\s+for every\s+(\d+)", text, flags=re.IGNORECASE)
     if match:

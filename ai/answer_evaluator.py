@@ -3,9 +3,9 @@ import os
 import re
 from typing import Any
 from config import LLM_MODEL
-from ai.contextualization import build_language_instruction, enforce_response_language, normalize_language_preference
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
+from ai.contextualization import build_language_instruction, enforce_response_language, normalize_language_preference
 
 
 ANSWER_EVALUATOR_PROMPT = """
@@ -27,6 +27,16 @@ Accept mathematically equivalent forms when the meaning matches the problem.
 
 Use the current problem and recent chat history to infer what quantity the student is trying to answer.
 Do not require the same wording as the expected solution.
+Use the current_problem as the source of truth. Recent chat history, assistant visuals, or earlier tutor guesses may contain mistakes; do not let them override the exact wording of current_problem.
+
+Ratio-specific rules:
+- First identify the requested comparison in the problem, not just the first two numbers mentioned.
+- Distinguish part-to-part ratios from part-to-whole ratios.
+- If the problem asks for "A to total", "A to all", "A out of all", or "A compared with the total", the second quantity is the total of the relevant categories in the problem.
+- Example pattern: if 10 students walk and 15 students take the bus, and the question asks for walk-to-total, then the compared quantities are 10 and 25, so 10:25 and 2:5 are correct.
+- If the student gives an equivalent ratio, fraction, or decimal for the requested comparison, mark it correct.
+- If the student gives a ratio for a different comparison, mark it incorrect or incomplete and ask which two quantities are being compared.
+
 Unit tolerance rules:
 - If the student's numeric value is correct but the unit is missing, incomplete, or slightly imprecise, still mark the answer as correct.
 - In the feedback, restate the full correct unit.
@@ -42,13 +52,6 @@ If the answer is correct:
 If the answer is incorrect or incomplete:
 - do not reveal the final answer,
 - give one small checking question or one small next step.
-
-Language mode rules:
-- Follow the response_language field in the input payload.
-- English means feedback in English only.
-- English/Chinese means feedback must include both English and Chinese using this exact format: English: ... then 中文: ...
-- English/Spanish means feedback must include both English and Spanish using this exact format: English: ... then Español: ...
-- Keep numbers, variables, equations, fractions, and units unchanged across languages.
 
 Return only valid JSON in this exact shape:
 
@@ -99,7 +102,7 @@ def evaluate_student_answer(
         "should_stop_hinting": False,
     }
 
-    language_mode = normalize_language_preference(response_language)
+    language_mode = normalize_language_preference(response_language or "English")
 
     if not os.getenv("OPENAI_API_KEY"):
         return fallback
@@ -126,7 +129,13 @@ def evaluate_student_answer(
 
         response = llm.invoke(
             [
-                SystemMessage(content=ANSWER_EVALUATOR_PROMPT),
+                SystemMessage(
+                    content=(
+                        ANSWER_EVALUATOR_PROMPT
+                        + "\n\nFollow this response-language instruction for the feedback field:\n"
+                        + build_language_instruction(language_mode)
+                    )
+                ),
                 HumanMessage(
                     content=json.dumps(
                         payload,
@@ -139,18 +148,15 @@ def evaluate_student_answer(
 
         data = _parse_json(str(response.content))
 
-        feedback = str(data.get("feedback", "")).strip()
-        feedback = enforce_response_language(
-            feedback,
-            language_mode,
-            context_note="answer evaluator feedback",
-        )
-
         return {
             "is_answer_attempt": bool(data.get("is_answer_attempt", False)),
             "is_correct": bool(data.get("is_correct", False)),
             "confidence": str(data.get("confidence", "low")),
-            "feedback": feedback,
+            "feedback": enforce_response_language(
+                str(data.get("feedback", "")).strip(),
+                language_mode,
+                context_note="answer evaluator feedback",
+            ),
             "should_stop_hinting": bool(data.get("should_stop_hinting", False)),
         }
 
