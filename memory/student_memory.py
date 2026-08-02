@@ -874,19 +874,100 @@ def list_student_ids():
     )
 
 
+def _compact_session_summary(session_record: dict) -> dict:
+    """Return a small teacher/report-friendly summary for student_memory.
+
+    Full turn evidence belongs in public.student_sessions. student_memory keeps
+    only the latest/current state so teacher and parent views can load quickly
+    without duplicating every chat transcript.
+    """
+    if not isinstance(session_record, dict):
+        session_record = {}
+
+    signals = session_record.get("learning_signal")
+    if not isinstance(signals, dict):
+        signals = session_record.get("signals")
+    if not isinstance(signals, dict):
+        signals = {}
+
+    skill_diagnosis = session_record.get("skill_diagnosis")
+    if not isinstance(skill_diagnosis, dict):
+        skill_diagnosis = signals.get("skill_diagnosis")
+    if not isinstance(skill_diagnosis, dict):
+        skill_diagnosis = {}
+
+    mastery_update = session_record.get("mastery_update")
+    if not isinstance(mastery_update, dict):
+        mastery_update = {}
+
+    return {
+        "date": session_record.get("date"),
+        "topic": session_record.get("topic") or signals.get("concept"),
+        "concept": signals.get("concept"),
+        "engagement": session_record.get("engagement") or signals.get("engagement"),
+        "hint_usage": signals.get("hints_used"),
+        "possible_misconception": signals.get("misconception"),
+        "next_support": signals.get("next_support"),
+        "target_skill": skill_diagnosis.get("target_skill"),
+        "mastery_judgment": skill_diagnosis.get("mastery_judgment"),
+        "next_diagnostic_question": skill_diagnosis.get("next_diagnostic_question"),
+        "mastery_updated": bool(mastery_update.get("updated")),
+        "mastery_skill": mastery_update.get("skill"),
+        "mastery_delta": mastery_update.get("delta"),
+        "auto_saved": bool(session_record.get("auto_saved", False)),
+        "save_source": session_record.get("save_source"),
+        "saved_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def _append_recent_session_summary(student: dict, summary: dict, limit: int = 10) -> None:
+    """Keep only compact recent summaries in student_memory.
+
+    This preserves backward compatibility with teacher/parent code that expects a
+    sessions-like list, but avoids storing full duplicated session logs in
+    student_memory when Supabase has a dedicated student_sessions table.
+    """
+    existing = student.get("recent_session_summaries")
+
+    if not isinstance(existing, list):
+        existing = []
+
+    existing.append(summary)
+    student["recent_session_summaries"] = existing[-limit:]
+    student["latest_session_summary"] = summary
+
+    # Backward-compatible lightweight sessions list. Full evidence is in
+    # public.student_sessions.session_data.
+    student["sessions"] = list(student["recent_session_summaries"])
+
+
 def save_session(student_id: str, session_data: dict):
+    """Save a tutoring interaction without duplicating full logs.
+
+    Supabase mode:
+    - Full session evidence is inserted into public.student_sessions.
+    - student_memory keeps only latest_session_summary and compact recent
+      summaries for fast teacher/parent display.
+
+    Local JSON fallback:
+    - Full session records are still appended to student["sessions"] because
+      there is no separate student_sessions table.
+    """
     student = load_student(student_id)
 
     session_record = {
         "date": str(date.today()),
         **session_data,
     }
-
-    sessions = student.setdefault("sessions", [])
-    sessions.append(session_record)
+    compact_summary = _compact_session_summary(session_record)
 
     if _use_supabase_backend():
         _supabase_insert_session(student_id, session_record)
+        _append_recent_session_summary(student, compact_summary)
+    else:
+        sessions = student.setdefault("sessions", [])
+        sessions.append(session_record)
+        student["latest_session_summary"] = compact_summary
 
     _write(student_id, student)
 
