@@ -112,7 +112,7 @@ def _render_skill_diagnosis_card(signals: dict) -> None:
         st.info("No skill diagnosis has been recorded yet. Ask the student to complete one tutoring interaction first.")
         return
 
-    top1, top2, top3 = st.columns(3)
+    top1, top2, top3, top4 = st.columns(4)
 
     with top1:
         with st.container(border=True):
@@ -126,12 +126,38 @@ def _render_skill_diagnosis_card(signals: dict) -> None:
 
     with top3:
         with st.container(border=True):
+            st.caption("Likely Gap Level")
+            st.markdown(f"### {diagnosis.get('grade_level_of_gap') or '—'}")
+
+    with top4:
+        with st.container(border=True):
             st.caption("Confidence")
             st.markdown(f"### {diagnosis.get('confidence') or '—'}")
 
-    with st.container(border=True):
-        st.markdown("#### Next Diagnostic Question")
-        st.write(diagnosis.get("next_diagnostic_question") or "—")
+    focus = diagnosis.get("diagnostic_focus")
+    if focus:
+        st.caption(f"Diagnostic focus: {focus}")
+
+    q_col, action_col = st.columns([1, 1])
+    with q_col:
+        with st.container(border=True):
+            st.markdown("#### Next Diagnostic Question")
+            st.write(diagnosis.get("next_diagnostic_question") or "—")
+
+    with action_col:
+        with st.container(border=True):
+            st.markdown("#### Specific Teacher Action")
+            st.write(
+                diagnosis.get("specific_teacher_action")
+                or diagnosis.get("teacher_note")
+                or "Ask the diagnostic question before giving a procedure."
+            )
+
+    practice_task = diagnosis.get("practice_task")
+    if practice_task:
+        with st.container(border=True):
+            st.markdown("#### Mini Practice Task")
+            st.write(practice_task)
 
     detail1, detail2 = st.columns(2)
 
@@ -164,6 +190,7 @@ def _render_skill_diagnosis_card(signals: dict) -> None:
     teacher_note = diagnosis.get("teacher_note")
     if teacher_note:
         st.info(teacher_note)
+
 
 
 def _render_contextualized_teaching_insight(
@@ -415,7 +442,7 @@ def render():
             st.info("No mastery scores are available.")
 
     with right:
-        st.subheader("AI Teacher Insights")
+        st.subheader("Specific Teacher Suggestions")
 
         generated_by = teacher_insights.get(
             "generated_by",
@@ -489,6 +516,17 @@ def render():
                     f"**Next support:** "
                     f"{record.get('next_support') or 'Not recorded'}"
                 )
+
+                history_diagnosis = record.get("skill_diagnosis") or {}
+                if isinstance(history_diagnosis, dict) and history_diagnosis:
+                    st.markdown(
+                        f"**Diagnosed skill:** "
+                        f"{history_diagnosis.get('target_skill') or 'Not recorded'}"
+                    )
+                    st.markdown(
+                        f"**Diagnostic question:** "
+                        f"{history_diagnosis.get('next_diagnostic_question') or 'Not recorded'}"
+                    )
     else:
         st.caption("No historical signals have been saved yet.")
 
