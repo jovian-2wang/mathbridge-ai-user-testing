@@ -24,6 +24,8 @@ Rules:
 
 Diagnostic hinting rules:
 - A hint should first help reveal the student's underlying thinking, not just give a procedure.
+- If the input payload includes skill_diagnosis.next_diagnostic_question, use that question as the main hint unless the student has already answered it.
+- If the input payload includes skill_diagnosis.specific_teacher_action or practice_task, use it only to choose the hint strategy; do not expose teacher-facing wording to the student.
 - Prefer one diagnostic question that tests the missing idea: what a quantity means, what relationship applies, what the variable represents, or how the student would check.
 - If the student says "how?", "what?", "I don't know", or asks for help, do not jump straight to a step-by-step explanation.
 - Use a short concept definition or example only as support for the diagnostic question.
@@ -192,15 +194,26 @@ def generate_socratic_hint(
         or ""
     ).strip()
 
+    skill_diagnosis = kwargs.get("skill_diagnosis") or {}
+    if not isinstance(skill_diagnosis, dict):
+        skill_diagnosis = {}
+
+    diagnostic_question = str(
+        skill_diagnosis.get("next_diagnostic_question") or ""
+    ).strip()
+
     language_mode = normalize_language_preference(
         response_language or kwargs.get("response_language") or "English"
     )
 
     fallback = {
         "hint": (
-            "Before choosing a procedure, identify what the unknown represents. "
-            "Then connect the quantities with one relationship or model. "
-            "What does the unknown in this problem stand for?"
+            diagnostic_question
+            or (
+                "Before choosing a procedure, identify what the unknown represents. "
+                "Then connect the quantities with one relationship or model. "
+                "What does the unknown in this problem stand for?"
+            )
         ),
         "strategy": "diagnostic fallback scaffold",
         "reveals_final_answer": False,
@@ -223,6 +236,7 @@ def generate_socratic_hint(
         "contextualization_context": contextualization_context[:2500],
         "response_language": language_mode,
         "language_instruction": build_language_instruction(language_mode),
+        "skill_diagnosis": skill_diagnosis,
         "instruction": (
             "Generate the next useful diagnostic Socratic hint. "
             "Use the actual numbers and wording. "

@@ -26,6 +26,9 @@ Skill diagnosis rules:
 - Do not overstate certainty. These are tutoring signals, not formal assessment.
 - Do not copy old static insights if they no longer match the current topic.
 - Prefer actionable instructional guidance.
+- Avoid generic advice such as "review the topic", "provide more practice", or "use visuals" unless you specify exactly what the teacher should ask, draw, compare, or practice.
+- Each action_plan item must include a concrete classroom/tutoring move grounded in evidence from the latest signal or skill diagnosis.
+- When possible, include the wording of the next teacher question, a short mini-activity, or a pair of contrast problems.
 - Keep language professional and concise.
 - Return ONLY valid JSON.
 
@@ -41,9 +44,9 @@ Return this exact shape:
   "summary": "one sentence summary of the current learning pattern",
   "priority": "one short priority area",
   "action_plan": [
-    {"title": "short title", "body": "actionable teacher step"},
-    {"title": "short title", "body": "actionable teacher step"},
-    {"title": "short title", "body": "actionable teacher step"}
+    {"title": "Evidence-based teacher move", "body": "specific action the teacher should take next, including what to ask or what representation to use"},
+    {"title": "Diagnostic question", "body": "exact question the teacher can ask to reveal the missing skill or misconception"},
+    {"title": "Mini practice task", "body": "one short practice activity or paired problem that targets the prerequisite gap"}
   ],
   "contextualized_teaching_insight": {
     "summary": "one sentence explaining how the learner context should shape instruction",
@@ -60,6 +63,7 @@ Contextualization rules:
 - Connect instructional recommendations to learner style, interests, real-world contexts, and learning needs.
 - Do not force a hobby/context when it would distract from the math.
 - Keep recommendations teacher-actionable, not generic personalization language.
+- Tie each recommendation to the diagnosed skill gap, not only to the broad topic.
 """
 
 
@@ -566,35 +570,56 @@ def _fallback_teacher_insights(student: dict) -> dict[str, Any]:
     diagnostic_question = diagnosis.get("next_diagnostic_question") or (
         "Ask the student to explain what each number in the problem means before solving."
     )
+    teacher_action = diagnosis.get("specific_teacher_action") or (
+        "Have the student label the quantities in the problem before choosing a procedure."
+    )
+    practice_task = diagnosis.get("practice_task") or (
+        "Give one parallel problem and ask the student to explain the quantities before calculating."
+    )
+    missing_prereqs = diagnosis.get("missing_prerequisite_skills") or []
+    misconceptions = diagnosis.get("possible_misconceptions") or []
+    grade_gap = diagnosis.get("grade_level_of_gap") or "needs more evidence"
+    confidence = diagnosis.get("confidence") or "low"
+
+    if isinstance(missing_prereqs, list) and missing_prereqs:
+        prereq_text = "; ".join(str(item) for item in missing_prereqs[:3])
+    else:
+        prereq_text = "No prerequisite gap has enough evidence yet."
+
+    if isinstance(misconceptions, list) and misconceptions:
+        watch_text = "; ".join(str(item) for item in misconceptions[:3])
+    else:
+        watch_text = "Watch whether the student can explain the relationship before computing."
 
     return {
         "summary": (
-            f"AI-generated teacher insights are currently unavailable. "
-            f"{name}'s latest target skill is {target_skill}; current diagnostic judgment: {mastery_judgment}."
+            f"{name}'s latest target skill is {target_skill}; current diagnostic judgment: "
+            f"{mastery_judgment} with {confidence} confidence."
         ),
-        "priority": "Review the skill diagnosis and ask the next diagnostic question.",
+        "priority": (
+            f"Focus on {target_skill}. Possible gap level: {grade_gap}. "
+            f"Prerequisite to check: {prereq_text}"
+        ),
         "action_plan": [
             {
-                "title": "Check recent work",
-                "body": (
-                    "Review the student's latest tutoring interaction, hint usage, "
-                    "and saved misconception notes before deciding next instruction."
-                ),
+                "title": "Evidence-based teacher move",
+                "body": teacher_action,
             },
             {
-                "title": "Ask for explanation",
+                "title": "Diagnostic question",
                 "body": diagnostic_question,
+            },
+            {
+                "title": "Mini practice task",
+                "body": practice_task,
             },
         ],
         "contextualized_teaching_insight": _fallback_contextualized_teacher_insight(student),
         "small_grouping": (
-            "Use teacher judgment to group this student with peers working on a similar concept."
+            f"Group {name} with students who need to verbalize the same underlying skill before calculation: {target_skill}."
         ),
-        "watch_for": (
-            "Watch whether the student can start the next problem independently."
-        ),
+        "watch_for": watch_text,
     }
-
 
 
 

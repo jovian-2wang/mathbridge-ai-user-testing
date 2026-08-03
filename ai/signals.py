@@ -32,8 +32,9 @@ Signal extraction rules:
   - Low: the student gives very short replies, repeats the same request, or does not attempt a step.
   - Needs scaffold: the student says they do not understand, asks for the answer, gives up, or shows repeated confusion.
 - "next_support" should be the next pedagogical move for the teacher/tutor.
-  It should match the concept and the student's latest state.
+  It should match the concept and the student's latest state and should be phrased as a diagnostic move when possible.
 - "evidence" should briefly cite the interaction pattern used to infer the signal.
+- Use current_problem when available so the signal reflects the exact task, not only the topic words in the chat.
 
 Return this exact JSON shape:
 {
@@ -353,10 +354,12 @@ def extract_signals(
     behavior_features = _build_behavior_features(chat_history)
 
     diagnostic_input = {
+        "current_problem": current_problem or "No current problem recorded.",
         "conversation": conversation,
         "curriculum_context": curriculum_context or "No curriculum context provided.",
         "prior_signals": recent_prior_signals,
         "behavior_features": behavior_features,
+        "context_profile": context_profile or {},
     }
 
     if not os.getenv("OPENAI_API_KEY"):
