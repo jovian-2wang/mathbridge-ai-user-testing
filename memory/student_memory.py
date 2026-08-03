@@ -414,6 +414,13 @@ def _normalize_student_record(student_id: str, data: dict | None) -> dict:
 
     normalized["context_profile"] = get_context_profile(normalized)
 
+    # Supabase session rows are now the only place for lightweight session/login logs.
+    # Keep student_memory focused on the current learning state and signal history.
+    # These keys were introduced by an earlier round and made memory look like
+    # another session log, so remove them during normalization.
+    normalized.pop("latest_session_summary", None)
+    normalized.pop("recent_session_summaries", None)
+
     return normalized
 
 ENGAGEMENT_WEIGHTS = {
@@ -934,14 +941,9 @@ def save_session(student_id: str, session_data: dict):
 
         _supabase_insert_session(student_id, compact_record)
 
-        student["latest_session_summary"] = compact_record
-        recent = student.setdefault("recent_session_summaries", [])
-        recent.append(compact_record)
-        student["recent_session_summaries"] = recent[-10:]
-
-        # Do not duplicate full session content inside student_memory.memory.sessions
-        # when Supabase student_sessions is available.
-        _write(student_id, student)
+        # In Supabase mode, student_sessions is the session/login log.
+        # Do not write session summaries back into student_memory; memory should
+        # keep the current learning state, signals_history, mastery, and summary.
         return
 
     sessions = student.setdefault("sessions", [])
@@ -1742,6 +1744,12 @@ def _write(student_id: str, data: dict):
     data = _normalize_student_record(student_id, data)
 
     if _use_supabase_backend():
+        # Keep Supabase student_memory as the current student state only.
+        # Detailed session/login logs belong in public.student_sessions.
+        data.pop("latest_session_summary", None)
+        data.pop("recent_session_summaries", None)
+        data["sessions"] = []
+
         if _supabase_write_student(student_id, data):
             _clear_memory_caches()
             return
