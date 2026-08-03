@@ -3,6 +3,7 @@ import re
 import os
 import time
 import json
+from datetime import datetime, timezone
 from ai.grounding_agent import generate_grounding_panel
 import streamlit as st
 import streamlit.components.v1 as components
@@ -521,6 +522,7 @@ def render():
 
 
     student_id = st.session_state.active_student_id
+    _record_student_page_session_start(student_id)
     student = load_student(student_id)
     if st.session_state.get("student_runtime_owner") != student_id:
         st.session_state.chat_history = []
@@ -634,11 +636,7 @@ def render():
 
         st.write("")
 
-        auto_save_status = st.session_state.get("last_auto_save_status")
-        if auto_save_status:
-            st.caption(auto_save_status)
-
-        if st.session_state.get("chat_history"):
+        if st.session_state.get("session_saved"):
             if st.button(
                 "🆕 Start New Session",
                 use_container_width=True,
@@ -708,12 +706,6 @@ def _init_state():
 
     if "support_request_count" not in st.session_state:
         st.session_state.support_request_count = 0
-
-    if "last_auto_save_status" not in st.session_state:
-        st.session_state.last_auto_save_status = ""
-
-    if "last_auto_saved_turn_key" not in st.session_state:
-        st.session_state.last_auto_saved_turn_key = ""
 
 
 def _save_student_session_state(student_id: str):
@@ -1442,106 +1434,6 @@ def _looks_like_division_problem_text(text: str) -> bool:
         )
     )
 
-
-def _clean_session_text(value: str, max_chars: int = 480) -> str:
-    text = " ".join(str(value or "").split())
-    if len(text) <= max_chars:
-        return text
-    return text[:max_chars].rstrip() + "..."
-
-
-def _compact_learning_signal(signals: dict) -> dict:
-    diagnosis = signals.get("skill_diagnosis") or {}
-    return {
-        "concept": signals.get("concept"),
-        "engagement": signals.get("engagement"),
-        "hint_usage": _format_hint_usage(signals.get("hints_used", "0")),
-        "possible_misconception": signals.get("misconception"),
-        "next_support": signals.get("next_support"),
-        "target_skill": diagnosis.get("target_skill"),
-        "mastery_judgment": diagnosis.get("mastery_judgment"),
-        "next_diagnostic_question": diagnosis.get("next_diagnostic_question"),
-    }
-
-
-def _recent_chat_preview(chat_history: list[dict], limit: int = 8) -> list[dict]:
-    preview = []
-    for message in chat_history[-limit:]:
-        preview.append(
-            {
-                "role": message.get("role", ""),
-                "content": _clean_session_text(message.get("content", "")),
-            }
-        )
-    return preview
-
-
-def _auto_update_learning_record(student_id: str, signals: dict) -> None:
-    """Automatically persist a structured learning record after each tutor turn."""
-    chat_history = st.session_state.get("chat_history", []) or []
-
-    if len(chat_history) < 2 or not isinstance(signals, dict) or not signals:
-        return
-
-    latest_user = next(
-        (message for message in reversed(chat_history) if message.get("role") == "user"),
-        {},
-    )
-    latest_assistant = next(
-        (message for message in reversed(chat_history) if message.get("role") == "assistant"),
-        {},
-    )
-
-    turn_key = json.dumps(
-        {
-            "student_id": student_id,
-            "turn_count": len(chat_history),
-            "latest_user": latest_user.get("content", ""),
-            "latest_assistant": latest_assistant.get("content", ""),
-            "concept": signals.get("concept"),
-            "hints_used": signals.get("hints_used"),
-        },
-        sort_keys=True,
-        ensure_ascii=False,
-    )
-
-    if st.session_state.get("last_auto_saved_turn_key") == turn_key:
-        return
-
-    try:
-        mastery_update = update_mastery(student_id, signals)
-        diagnosis = signals.get("skill_diagnosis") or {}
-        learning_signal = _compact_learning_signal(signals)
-
-        save_session(
-            student_id,
-            {
-                "topic": signals.get("concept", "Not recorded"),
-                "engagement": signals.get("engagement", "Not recorded"),
-                "signals": signals,
-                "chat_history": chat_history[-8:],
-                "mastery_update": mastery_update,
-                "auto_saved": True,
-                "save_source": "student_turn",
-                "learning_signal": learning_signal,
-                "skill_diagnosis": diagnosis,
-                "recent_chat_preview": _recent_chat_preview(chat_history),
-            },
-        )
-        update_weekly_summary(student_id)
-
-        st.session_state.session_saved = True
-        st.session_state.last_auto_saved_turn_key = turn_key
-        st.session_state.last_auto_save_status = (
-            f"Auto-saved learning signal for {student_id.capitalize()}."
-        )
-    except Exception as exc:
-        st.session_state.last_auto_save_status = (
-            f"Auto-save failed: {type(exc).__name__}: {exc}"
-        )
-        print("AUTO_SAVE_ERROR:", repr(exc), flush=True)
-
-
 def _reply(user_text: str):
     timings = {}
     total_start = time.perf_counter()
@@ -2068,6 +1960,77 @@ def _reply(user_text: str):
 
     st.rerun()
 
+
+def _stable_turn_fingerprint(student_id: str, signals: dict) -> str:
+    payload = {
+        "student_id": student_id,
+        "chat_tail": st.session_state.get("chat_history", [])[-4:],
+        "signals": signals or {},
+        "current_problem_text": st.session_state.get("current_problem_text", ""),
+    }
+    return json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str)
+
+
+def _auto_update_learning_record(student_id: str, signals: dict) -> None:
+    """Update learning reports after each tutor turn without writing chat content to student_sessions.
+
+    Current design:
+    - student_memory keeps the current learning state: signals, mastery, weekly summary.
+    - student_sessions is reserved for lightweight session/login records only.
+    """
+    chat_history = st.session_state.get("chat_history", []) or []
+
+    if not chat_history or not isinstance(signals, dict) or not signals:
+        return
+
+    fingerprint = _stable_turn_fingerprint(student_id, signals)
+    if st.session_state.get("last_auto_saved_fingerprint") == fingerprint:
+        return
+
+    try:
+        update_mastery(student_id, signals)
+        update_weekly_summary(student_id)
+
+        st.session_state.session_saved = True
+        st.session_state.last_auto_saved_fingerprint = fingerprint
+        st.session_state.autosave_status = ""
+        st.session_state.autosave_error = ""
+
+    except Exception as exc:
+        st.session_state.autosave_status = ""
+        st.session_state.autosave_error = repr(exc)
+        print("LEARNING STATE UPDATE ERROR:", repr(exc), flush=True)
+
+
+def _record_student_page_session_start(student_id: str) -> None:
+    """Record one lightweight session/login event per browser session.
+
+    This intentionally does not store chat history, signals, answers, or tutor content.
+    For exact authentication-login logging, move this call into ui/login.py later.
+    """
+    sid = str(student_id or "").strip()
+    if not sid:
+        return
+
+    key = f"student_login_event_recorded::{sid}"
+    if st.session_state.get(key):
+        return
+
+    try:
+        save_session(
+            sid,
+            {
+                "event_type": "student_login",
+                "login_time_utc": datetime.now(timezone.utc).isoformat(),
+                "role": st.session_state.get("role", "Student"),
+                "username": st.session_state.get("username") or sid,
+                "source": "student_page",
+            },
+        )
+        st.session_state[key] = True
+    except Exception as exc:
+        print("SESSION LOGIN LOG ERROR:", repr(exc), flush=True)
+
 def _end_session():
     student_id = st.session_state.active_student_id
 
@@ -2173,8 +2136,6 @@ def _start_new_session():
     st.session_state.problem_solved = False
     st.session_state.context_used = {}
     st.session_state.support_request_count = 0
-    st.session_state.last_auto_save_status = ""
-    st.session_state.last_auto_saved_turn_key = ""
     _save_student_session_state(student_id)
 
     st.rerun()
@@ -2324,10 +2285,10 @@ def _render_signals():
 
     _render_skill_diagnosis(signals)
 
+
     _render_context_used()
 
     if os.getenv("DEBUG_TIMING", "0") == "1":
-        st.markdown("**DEBUG timing**")
 
         timings = st.session_state.get("last_timings", {})
 
@@ -2364,7 +2325,6 @@ def _render_signals():
                     st.caption(f"{name}: {timings[name]:.2f}s")
 
         st.divider()
-
 def _shorten_text(text: str, max_chars: int = 260) -> str:
     text = " ".join(str(text or "").split())
 
