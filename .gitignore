@@ -29,3 +29,14 @@ __pycache__/
 # Large or temporary files
 *.log
 *.tmp
+
+
+# Private curriculum sources and review data
+data/curriculum_sources/
+data/curriculum_runtime/candidate_data/
+data/curriculum_runtime/teacher_review/
+deliverables/
+*.zip
+
+# Generated curriculum cache
+data/.cache/
