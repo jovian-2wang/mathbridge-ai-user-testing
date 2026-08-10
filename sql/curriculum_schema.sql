@@ -28,3 +28,42 @@ create table if not exists learning_evidence_events (
 
 -- Add project-specific RLS policies before deployment.
 -- Service-role keys must never be shipped to clients.
+
+-- Protect curriculum tables from public client access.
+
+alter table public.curriculum_sources enable row level security;
+alter table public.curriculum_teks enable row level security;
+alter table public.curriculum_lessons enable row level security;
+alter table public.curriculum_micro_skills enable row level security;
+alter table public.curriculum_prerequisites enable row level security;
+alter table public.curriculum_vocabulary enable row level security;
+alter table public.curriculum_visuals enable row level security;
+alter table public.curriculum_misconceptions enable row level security;
+alter table public.curriculum_hint_ladders enable row level security;
+alter table public.learning_evidence_events enable row level security;
+
+revoke all on table
+    public.curriculum_sources,
+    public.curriculum_teks,
+    public.curriculum_lessons,
+    public.curriculum_micro_skills,
+    public.curriculum_prerequisites,
+    public.curriculum_vocabulary,
+    public.curriculum_visuals,
+    public.curriculum_misconceptions,
+    public.curriculum_hint_ladders,
+    public.learning_evidence_events
+from anon, authenticated;
+
+grant select, insert, update, delete on table
+    public.curriculum_sources,
+    public.curriculum_teks,
+    public.curriculum_lessons,
+    public.curriculum_micro_skills,
+    public.curriculum_prerequisites,
+    public.curriculum_vocabulary,
+    public.curriculum_visuals,
+    public.curriculum_misconceptions,
+    public.curriculum_hint_ladders,
+    public.learning_evidence_events
+to service_role;
