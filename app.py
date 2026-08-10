@@ -8,6 +8,7 @@ import streamlit as st
 from config import APP_TITLE, APP_SUBTITLE
 from ui import (
     class_overview,
+    curriculum_check,
     landing,
     login,
     parent,
@@ -21,6 +22,7 @@ VIEW_LABELS = {
     "student": "Student Chat",
     "teacher": "Teacher Dashboard",
     "class_overview": "Class Overview",
+    "curriculum_check": "Curriculum Check",
     "parent": "Parent Summary",
 }
 
@@ -96,6 +98,7 @@ ROLE_VIEWS = {
         "landing",
         "teacher",
         "class_overview",
+        "curriculum_check",
     ],
     "Parent": [
         "landing",
@@ -146,5 +149,7 @@ elif view == "teacher":
     teacher.render()
 elif view == "class_overview":
     class_overview.render()
+elif view == "curriculum_check":
+    curriculum_check.render()
 elif view == "parent":
     parent.render()

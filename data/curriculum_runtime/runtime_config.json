@@ -1,0 +1,7 @@
+{
+  "package_version": "1.0.0",
+  "production_requires_teacher_approval": true,
+  "allow_draft_curriculum_default": false,
+  "candidate_mode_available_for_internal_testing": true,
+  "raw_documents_used_as_general_rag": false
+}

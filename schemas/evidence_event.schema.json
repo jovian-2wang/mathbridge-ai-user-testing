@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mathbridge.local/schemas/evidence_event.schema.json",
+  "title": "MathBridge Learning Evidence Event",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "student_id",
+    "micro_skill_id",
+    "correctness",
+    "hint_level"
+  ],
+  "properties": {
+    "event_id": {"type": ["string", "null"]},
+    "student_id": {"type": "string", "minLength": 1},
+    "micro_skill_id": {"type": "string", "minLength": 1},
+    "correctness": {"type": "boolean"},
+    "strategy": {"type": ["string", "null"]},
+    "explanation_quality": {
+      "type": ["string", "null"],
+      "enum": ["none", "partial", "adequate", null]
+    },
+    "misconception_id": {"type": ["string", "null"]},
+    "hint_level": {"type": "integer", "minimum": 0, "maximum": 5},
+    "vocabulary_support_needed": {"type": "boolean"},
+    "similar_problem_success": {"type": ["boolean", "null"]},
+    "transfer_success": {"type": ["boolean", "null"]},
+    "timestamp": {"type": ["string", "null"]},
+    "created_at": {"type": ["string", "null"]}
+  },
+  "anyOf": [
+    {"required": ["timestamp"]},
+    {"required": ["created_at"]}
+  ]
+}
+
