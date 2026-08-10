@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mathbridge.local/schemas/prerequisite.schema.json",
+  "title": "MathBridge Prerequisite Link Record",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "prerequisite_id",
+    "micro_skill_id",
+    "target_teks",
+    "prerequisite_teks",
+    "teacher_review_status",
+    "runtime_enabled"
+  ],
+  "properties": {
+    "prerequisite_id": {"type": "string", "minLength": 1},
+    "micro_skill_id": {"type": "string", "minLength": 1},
+    "target_teks": {"type": "string", "minLength": 1},
+    "prerequisite_teks": {"type": "string", "minLength": 1},
+    "relation_type": {"type": ["string", "null"]},
+    "lesson_candidates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "lesson_id": {"type": "string"},
+          "objective": {"type": "string"},
+          "source_file": {"type": "string"},
+          "source_pdf_page": {"type": ["integer", "null"], "minimum": 1}
+        }
+      }
+    },
+    "resolution_status": {"type": ["string", "null"]},
+    "source_file": {"type": ["string", "null"]},
+    "source_sheet": {"type": ["string", "null"]},
+    "teacher_review_status": {
+      "enum": ["pending", "approved", "revised", "rejected"]
+    },
+    "runtime_enabled": {"type": "boolean"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"runtime_enabled": {"const": true}}},
+      "then": {"properties": {"teacher_review_status": {"const": "approved"}}}
+    }
+  ]
+}
+

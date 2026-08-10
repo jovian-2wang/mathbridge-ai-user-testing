@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mathbridge.local/schemas/hint_ladder.schema.json",
+  "title": "MathBridge Hint Ladder Record",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "hint_id",
+    "micro_skill_id",
+    "teks_codes",
+    "level",
+    "purpose",
+    "hint_template",
+    "teacher_review_status",
+    "runtime_enabled"
+  ],
+  "properties": {
+    "hint_id": {"type": "string", "minLength": 1},
+    "micro_skill_id": {"type": "string", "minLength": 1},
+    "teks_codes": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "uniqueItems": true,
+      "minItems": 1
+    },
+    "level": {"type": "integer", "minimum": 1, "maximum": 5},
+    "purpose": {"type": "string", "minLength": 1},
+    "hint_template": {"type": "string", "minLength": 1},
+    "approved_visual_ids": {"type": "array", "items": {"type": "string"}},
+    "vocabulary_check_before_procedural_help": {"type": "boolean"},
+    "teacher_review_status": {
+      "enum": ["pending", "approved", "revised", "rejected"]
+    },
+    "runtime_enabled": {"type": "boolean"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"runtime_enabled": {"const": true}}},
+      "then": {"properties": {"teacher_review_status": {"const": "approved"}}}
+    }
+  ]
+}
+
