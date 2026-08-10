@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mathbridge.local/schemas/micro_skill.schema.json",
+  "title": "MathBridge Micro-skill Record",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "micro_skill_id",
+    "lesson_id",
+    "teks_codes",
+    "micro_skill_label",
+    "teacher_review_status",
+    "runtime_enabled"
+  ],
+  "properties": {
+    "micro_skill_id": {"type": "string", "minLength": 1},
+    "lesson_id": {"type": "string", "minLength": 1},
+    "module_number": {"type": ["integer", "null"]},
+    "topic_number": {"type": ["integer", "null"]},
+    "topic_title": {"type": ["string", "null"]},
+    "lesson_title": {"type": ["string", "null"]},
+    "teks_codes": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "uniqueItems": true,
+      "minItems": 1
+    },
+    "candidate_type": {"type": ["string", "null"]},
+    "micro_skill_label": {"type": "string", "minLength": 1},
+    "learning_target_draft": {"type": ["string", "null"]},
+    "success_criteria_draft": {
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "source_file": {"type": ["string", "null"]},
+    "source_page": {"type": ["integer", "number", "null"], "minimum": 1},
+    "source_review_status": {"type": ["string", "null"]},
+    "teacher_review_status": {
+      "enum": ["pending", "approved", "revised", "rejected"]
+    },
+    "runtime_enabled": {"type": "boolean"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"runtime_enabled": {"const": true}}},
+      "then": {"properties": {"teacher_review_status": {"const": "approved"}}}
+    }
+  ]
+}
+
