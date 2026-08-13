@@ -150,6 +150,14 @@ class SourceTaskRuntimeTests(unittest.TestCase):
         for name in retired:
             self.assertNotIn(name, source + tutor)
 
+    def test_similar_problem_control_uses_only_approved_source_tasks(self):
+        source = (
+            Path(__file__).resolve().parents[1] / "ui" / "student.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn("_activate_approved_similar_task", source)
+        self.assertIn("get_runtime_source_task_graph", source)
+        self.assertNotIn("generate_similar_practice_problem", source)
+
 
 if __name__ == "__main__":
     unittest.main()
