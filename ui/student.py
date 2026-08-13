@@ -2,8 +2,9 @@
 
 The student page has no course-topic router, generic problem generator, RAG
 grounding panel, generic visual planner, or heuristic answer evaluator. A turn
-must be owned by an approved source task, and all instructional records shown
-here come from that same task graph in Supabase.
+must be owned by an approved textbook source task or approved original
+practice template, and all instructional records shown here come from the same
+Supabase curriculum graph.
 """
 
 from __future__ import annotations
@@ -18,12 +19,16 @@ from ai.contextualization import (
     normalize_language_preference,
 )
 from ai.source_task_repository import (
-    get_runtime_source_task_catalog,
-    get_runtime_source_task_graph,
+    get_runtime_task_catalog,
+    get_runtime_task_graph,
     get_source_task_runtime_context,
     get_source_task_visual_plan,
     record_source_task_answer_evidence,
     resolve_runtime_source_task,
+)
+from ai.practice_template_runtime import (
+    is_practice_template_task,
+    record_practice_template_attempt,
 )
 from ai.tutor_chain import get_tutor_response_payload_with_context
 from ai.visual_renderer import create_visual
@@ -39,7 +44,9 @@ from memory.student_memory import (
 
 def _source_task_label(row: dict[str, Any]) -> str:
     title = str(row.get("canonical_title") or row.get("source_task_id") or "")
-    kind = "Primary" if row.get("is_primary") else "Extension"
+    kind = "Class task" if row.get("is_primary") else (
+        "Practice" if row.get("task_kind") == "practice_template" else "Extension"
+    )
     return f"{kind}: {title}"
 
 
@@ -71,6 +78,15 @@ def _source_task_student_prompt(task: dict[str, Any]) -> str:
     actions = spec.get("required_actions")
     if isinstance(actions, list) and actions:
         lines.append("Your task: " + " ".join(str(item) for item in actions))
+    options = spec.get("options")
+    if isinstance(options, list) and options:
+        rendered_options = [
+            str(item.get("label") or item.get("option_id") or "").strip()
+            for item in options
+            if isinstance(item, dict) and str(item.get("label") or item.get("option_id") or "").strip()
+        ]
+        if rendered_options:
+            lines.append("Choices: " + " | ".join(rendered_options))
     return "\n".join(lines)
 
 
@@ -79,11 +95,14 @@ def _active_source_task() -> dict[str, Any] | None:
     micro_skill_id = str(st.session_state.get("active_source_task_micro_skill_id") or "")
     if not task_id or not micro_skill_id:
         return None
+    snapshot = st.session_state.get("active_task_snapshot")
+    if isinstance(snapshot, dict) and snapshot.get("source_task_id") == task_id:
+        return snapshot
     try:
         return next(
             (
                 task
-                for task in get_runtime_source_task_graph(micro_skill_id)
+                for task in get_runtime_task_graph(micro_skill_id)
                 if task.get("source_task_id") == task_id
             ),
             None,
@@ -100,10 +119,15 @@ def _activate_source_task(task: dict[str, Any]) -> bool:
         return False
     st.session_state.active_source_task_id = task_id
     st.session_state.active_source_task_micro_skill_id = micro_skill_id
+    st.session_state.active_task_snapshot = task
     st.session_state.current_problem_text = _source_task_student_prompt(task)
     st.session_state.problem_solved = False
     st.session_state.hint_level = 0
-    plan = get_source_task_visual_plan(task)
+    plan = get_source_task_visual_plan(task, hint_level=0)
+    shown_visual_ids = set()
+    if plan.get("needs_visual") and plan.get("visual_id"):
+        shown_visual_ids.add(str(plan["visual_id"]))
+    st.session_state.shown_visual_ids = shown_visual_ids
     st.session_state.chat_history = [{
         "role": "assistant",
         "content": _source_task_student_prompt(task),
@@ -132,7 +156,7 @@ def _activate_approved_similar_task() -> None:
         st.info("Choose a teacher-approved class task before starting similar practice.")
         return
     try:
-        tasks = get_runtime_source_task_graph(
+        tasks = get_runtime_task_graph(
             str(active.get("micro_skill_id") or "")
         )
     except Exception as exc:
@@ -157,7 +181,7 @@ def _activate_approved_similar_task() -> None:
 
 def _render_source_task_picker() -> dict[str, Any] | None:
     try:
-        catalog = get_runtime_source_task_catalog()
+        catalog = get_runtime_task_catalog()
     except Exception as exc:
         print("SOURCE TASK CATALOG ERROR:", repr(exc), flush=True)
         st.warning("Approved class tasks could not be loaded.")
@@ -181,7 +205,7 @@ def _render_source_task_picker() -> dict[str, Any] | None:
         return active
     selected = by_id[selected_id]
     try:
-        graph = get_runtime_source_task_graph(str(selected.get("micro_skill_id") or ""))
+        graph = get_runtime_task_graph(str(selected.get("micro_skill_id") or ""))
         task = next((item for item in graph if item.get("source_task_id") == selected_id), None)
     except Exception as exc:
         print("SOURCE TASK GRAPH ERROR:", repr(exc), flush=True)
@@ -333,29 +357,48 @@ def _record_turn(user_text: str) -> None:
     if source_task:
         st.session_state.hint_level = min(hint_level + 1, 5)
     if source_task and is_answer_attempt:
-        record_source_task_answer_evidence(
-            student_id=student_id,
-            source_task=source_task,
-            is_correct=task_complete,
-            evidence_is_correct=bool(response_payload.get("evidence_is_correct")),
-            hint_level=hint_level,
-            strategy=str(response_payload.get("student_intent") or "answer_attempt"),
-            answer_status=str(response_payload.get("answer_status") or "not_yet_validated"),
-            matched_relationship_ids=response_payload.get("matched_relationship_ids", []),
-            explanation_quality=str(response_payload.get("explanation_quality") or "not_yet_validated"),
-        )
+        if is_practice_template_task(source_task):
+            record_practice_template_attempt(
+                student_id=student_id,
+                task=source_task,
+                response=user_text,
+                validation=response_payload.get("practice_template_validation") or {},
+                hint_level=hint_level,
+            )
+        else:
+            record_source_task_answer_evidence(
+                student_id=student_id,
+                source_task=source_task,
+                is_correct=task_complete,
+                evidence_is_correct=bool(response_payload.get("evidence_is_correct")),
+                hint_level=hint_level,
+                strategy=str(response_payload.get("student_intent") or "answer_attempt"),
+                answer_status=str(response_payload.get("answer_status") or "not_yet_validated"),
+                matched_relationship_ids=response_payload.get("matched_relationship_ids", []),
+                explanation_quality=str(response_payload.get("explanation_quality") or "not_yet_validated"),
+            )
     if source_task and not is_answer_attempt:
         st.session_state.support_request_count = int(st.session_state.get("support_request_count", 0)) + 1
 
-    visual_plan = get_source_task_visual_plan(source_task) if source_task else {}
-    # The source-task visual is shown with the task introduction. Later turns
-    # cannot ask a planner to invent or replace it.
+    visual_plan = get_source_task_visual_plan(
+        source_task, hint_level=st.session_state.get("hint_level", 0)
+    ) if source_task else {}
+    visual_id = str(visual_plan.get("visual_id") or "")
+    shown_visual_ids = set(st.session_state.get("shown_visual_ids") or [])
+    if visual_id and visual_id in shown_visual_ids:
+        visual_plan = {"needs_visual": False, "visual_type": "none", "visual_data": {}, "reason": "Approved visual already shown for this task."}
+    elif visual_plan.get("needs_visual") and visual_id:
+        shown_visual_ids.add(visual_id)
+        st.session_state.shown_visual_ids = shown_visual_ids
+    # A database visual is shown once at the author-specified point in the
+    # hint ladder. It is never selected or redrawn by an LLM.
     assistant = {
         "role": "assistant",
         "content": str(response_payload.get("answer") or ""),
-        "needs_visual": False,
-        "visual_type": "none",
-        "visual_data": {},
+        "needs_visual": bool(visual_plan.get("needs_visual")),
+        "visual_type": str(visual_plan.get("visual_type") or "none"),
+        "visual_data": visual_plan.get("visual_data") if isinstance(visual_plan.get("visual_data"), dict) else {},
+        "image_caption": str(visual_plan.get("image_caption") or "Approved task visual"),
         "reason": str(visual_plan.get("reason") or ""),
     }
     st.session_state.chat_history.append(assistant)
@@ -494,6 +537,8 @@ def _init_state() -> None:
         "support_request_count": 0,
         "active_source_task_id": "",
         "active_source_task_micro_skill_id": "",
+        "active_task_snapshot": {},
+        "shown_visual_ids": set(),
     }
     for key, value in defaults.items():
         if key not in st.session_state:
@@ -523,6 +568,8 @@ def _start_new_session() -> None:
     st.session_state.support_request_count = 0
     st.session_state.active_source_task_id = ""
     st.session_state.active_source_task_micro_skill_id = ""
+    st.session_state.active_task_snapshot = {}
+    st.session_state.shown_visual_ids = set()
     st.session_state.source_task_picker = ""
     st.rerun()
 
