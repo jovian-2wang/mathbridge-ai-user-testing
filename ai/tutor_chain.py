@@ -21,6 +21,10 @@ from ai.contextualization import (
 )
 from ai.source_task_repository import get_runtime_micro_skill
 from ai.source_task_validator import evaluate_source_task_answer
+from ai.practice_template_runtime import (
+    evaluate_practice_template_answer,
+    is_practice_template_task,
+)
 from config import LLM_MODEL, LLM_TEMPERATURE
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
@@ -290,10 +294,54 @@ def get_tutor_response_payload_with_context(
     }
 
     validator_started = time.perf_counter()
-    check = evaluate_source_task_answer(
-        source_task=source_task, latest_student_message=str(user_message)
-    )
+    practice_validation = None
+    if is_practice_template_task(source_task):
+        practice_validation = evaluate_practice_template_answer(source_task, str(user_message))
+        check = {"handled": bool(practice_validation.get("handled"))}
+    else:
+        check = evaluate_source_task_answer(
+            source_task=source_task, latest_student_message=str(user_message)
+        )
     validator_seconds = time.perf_counter() - validator_started
+    if practice_validation and check.get("handled"):
+        correct = bool(practice_validation.get("correct"))
+        misconception = practice_validation.get("misconception")
+        misconception = misconception if isinstance(misconception, dict) else {}
+        answer = (
+            "Correct. Your answer matches this approved practice instance."
+            if correct
+            else "That answer does not match this approved practice instance. Try the next approved hint."
+        )
+        if not correct and misconception.get("confirm_question"):
+            answer += "\n\n" + str(misconception["confirm_question"])
+        payload = {
+            "answer": enforce_response_language(answer, response_language, context_note="practice-template validation"),
+            "student_intent": "answer_attempt",
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+            "is_answer_attempt": True,
+            "is_correct_answer": correct,
+            "evidence_is_correct": correct,
+            "answer_status": "complete_correct" if correct else "incorrect",
+            "matched_relationship_ids": [],
+            "explanation_quality": "deterministic_practice_validation",
+            "misconception_id": misconception.get("misconception_id"),
+            "misconception_check": misconception,
+            "source_task_evaluation": True,
+            "practice_template_validation": practice_validation,
+            "should_stop_hinting": correct,
+            "_timings": {
+                "practice_template_validator": validator_seconds,
+                "tutor_llm": 0.0,
+                "total": time.perf_counter() - started,
+            },
+        }
+        retrieval.update({
+            "retrieval_method": "approved_practice_template_validator",
+            "answer_status": payload["answer_status"],
+        })
+        return payload, retrieval
     if check.get("handled"):
         task_check = (
             _misconception_check(source_task)

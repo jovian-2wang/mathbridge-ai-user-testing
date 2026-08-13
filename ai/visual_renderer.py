@@ -42,18 +42,24 @@ def create_visual(
     visual_data: dict[str, Any],
 ) -> Image.Image | None:
     """Render one approved visual type; reject every legacy or invented type."""
-    if visual_type != "source_task_count_model" or not isinstance(visual_data, dict):
+    if not isinstance(visual_data, dict):
         return None
     try:
-        return _create_source_task_count_model(
-            title=str(visual_data.get("title") or "Reviewed class-task model"),
-            caption=str(visual_data.get("caption") or ""),
-            instruction=str(visual_data.get("instruction") or ""),
-            item_shape=str(visual_data.get("item_shape") or ""),
-            groups=visual_data.get("groups"),
-            object_singular=str(visual_data.get("object_singular") or "object"),
-            object_plural=str(visual_data.get("object_plural") or "objects"),
-        )
+        if visual_type == "source_task_count_model":
+            return _create_source_task_count_model(
+                title=str(visual_data.get("title") or "Reviewed class-task model"),
+                caption=str(visual_data.get("caption") or ""),
+                instruction=str(visual_data.get("instruction") or ""),
+                item_shape=str(visual_data.get("item_shape") or ""),
+                groups=visual_data.get("groups"),
+                object_singular=str(visual_data.get("object_singular") or "object"),
+                object_plural=str(visual_data.get("object_plural") or "objects"),
+            )
+        if visual_type == "source_task_ratio_table":
+            return _create_ratio_table(visual_data)
+        if visual_type == "source_task_double_number_line":
+            return _create_double_number_line(visual_data)
+        return None
     except (TypeError, ValueError):
         return None
 
@@ -164,4 +170,91 @@ def _create_source_task_count_model(
 
     if caption:
         draw.text((margin_x, height - 58), caption, fill="#4B5563", font=body_font)
+    return image
+
+
+def _create_ratio_table(specification: dict[str, Any]) -> Image.Image | None:
+    """Draw only labels and values explicitly supplied by the visual record."""
+    parameters = specification.get("parameters")
+    if not isinstance(parameters, dict):
+        return None
+    top_label = str(parameters.get("top_label") or "").strip()
+    bottom_label = str(parameters.get("bottom_label") or "").strip()
+    columns = parameters.get("columns")
+    if not isinstance(columns, list):
+        top_values = parameters.get("top_values") or []
+        bottom_values = parameters.get("bottom_values") or []
+        if not isinstance(top_values, list) or not isinstance(bottom_values, list) or len(top_values) != len(bottom_values):
+            return None
+        columns = [{"label": "", "top": top, "bottom": bottom} for top, bottom in zip(top_values, bottom_values)]
+    if not top_label or not bottom_label or not columns or len(columns) > 4:
+        return None
+    width, height = 1200, 350
+    image = Image.new("RGB", (width, height), "white")
+    draw = ImageDraw.Draw(image)
+    title_font, label_font, body_font = _font(32, True), _font(24, True), _font(24)
+    draw.text((65, 32), str(specification.get("title") or "Approved ratio table"), fill="#1F2937", font=title_font)
+    x, y, label_width, cell_width, cell_height = 65, 105, 250, 200, 72
+    for row_index, label in enumerate((top_label, bottom_label)):
+        row_y = y + row_index * cell_height
+        draw.rounded_rectangle([x, row_y, x + label_width, row_y + cell_height], radius=8, fill="#EAF2FF", outline="#64748B", width=2)
+        draw.text((x + 18, row_y + 22), label, fill="#111827", font=label_font)
+    for index, column in enumerate(columns):
+        if not isinstance(column, dict):
+            return None
+        col_x = x + label_width + index * cell_width
+        column_label = str(column.get("label") or "").strip()
+        if column_label:
+            draw.text((col_x + 12, y - 32), column_label, fill="#374151", font=body_font)
+        for row_index, value in enumerate((column.get("top"), column.get("bottom"))):
+            row_y = y + row_index * cell_height
+            draw.rounded_rectangle([col_x, row_y, col_x + cell_width, row_y + cell_height], radius=8, fill="#FFFFFF", outline="#64748B", width=2)
+            draw.text((col_x + 78, row_y + 22), str(value), fill="#111827", font=label_font)
+    caption = str(specification.get("caption") or "")
+    if caption:
+        draw.text((65, 295), caption, fill="#4B5563", font=body_font)
+    return image
+
+
+def _create_double_number_line(specification: dict[str, Any]) -> Image.Image | None:
+    """Render the database's paired values; no numbers are inferred in code."""
+    parameters = specification.get("parameters")
+    if not isinstance(parameters, dict):
+        return None
+    raw_series = parameters.get("series")
+    if isinstance(raw_series, list):
+        series = raw_series
+    else:
+        series = [{
+            "label": "", "top_label": parameters.get("top_label"), "bottom_label": parameters.get("bottom_label"),
+            "top_values": parameters.get("top_values"), "bottom_values": parameters.get("bottom_values"),
+        }]
+    if not series or len(series) > 3:
+        return None
+    width, height = 1200, 190 + len(series) * 175
+    image = Image.new("RGB", (width, height), "white")
+    draw = ImageDraw.Draw(image)
+    title_font, label_font, body_font = _font(32, True), _font(23, True), _font(21)
+    draw.text((65, 32), str(specification.get("title") or "Approved double number line"), fill="#1F2937", font=title_font)
+    for series_index, item in enumerate(series):
+        if not isinstance(item, dict):
+            return None
+        top_values, bottom_values = item.get("top_values"), item.get("bottom_values")
+        if not isinstance(top_values, list) or not isinstance(bottom_values, list) or len(top_values) != len(bottom_values) or not top_values or len(top_values) > 5:
+            return None
+        y = 115 + series_index * 175
+        label = str(item.get("label") or "").strip()
+        if label:
+            draw.text((65, y - 28), label, fill="#374151", font=label_font)
+        for row_offset, label_key, values, color in ((0, "top_label", top_values, "#2563EB"), (68, "bottom_label", bottom_values, "#D97706")):
+            draw.text((65, y + row_offset), str(item.get(label_key) or ""), fill="#111827", font=body_font)
+            x0, x1 = 290, 1020
+            draw.line((x0, y + row_offset + 15, x1, y + row_offset + 15), fill=color, width=4)
+            for index, value in enumerate(values):
+                x = x0 + index * ((x1 - x0) // max(len(values) - 1, 1))
+                draw.ellipse([x - 7, y + row_offset + 8, x + 7, y + row_offset + 22], fill=color)
+                draw.text((x - 20, y + row_offset + 32), str(value), fill="#111827", font=body_font)
+    caption = str(specification.get("caption") or "")
+    if caption:
+        draw.text((65, height - 45), caption, fill="#4B5563", font=body_font)
     return image

@@ -250,6 +250,29 @@ def get_runtime_source_task_catalog() -> list[dict[str, Any]]:
     return catalog
 
 
+def get_runtime_task_catalog() -> list[dict[str, Any]]:
+    """Return every approved student task from the one curriculum database.
+
+    A textbook anchor and an original practice template have different source
+    provenance, but both are database records subject to the same approval
+    gate.  This is intentionally a union at the repository boundary, not a
+    local question list or an LLM-generated ``similar`` problem.
+    """
+    from ai.practice_template_runtime import get_runtime_practice_catalog
+
+    return get_runtime_source_task_catalog() + get_runtime_practice_catalog()
+
+
+def get_runtime_task_graph(micro_skill_id: str) -> list[dict[str, Any]]:
+    """Return the approved textbook anchors and practice templates for a skill."""
+    from ai.practice_template_runtime import get_runtime_practice_task_graph
+
+    normalized = str(micro_skill_id or "").strip()
+    if not normalized:
+        return []
+    return _runtime_graph(normalized) + get_runtime_practice_task_graph(normalized)
+
+
 def get_runtime_micro_skill(micro_skill_id: str) -> dict[str, Any]:
     """Read the approved micro-skill record that owns a reviewed task.
 
@@ -375,7 +398,9 @@ def resolve_runtime_source_task(student_message: str) -> dict[str, Any] | None:
     )
 
 
-def get_source_task_visual_plan(source_task: dict[str, Any]) -> dict[str, Any]:
+def get_source_task_visual_plan(
+    source_task: dict[str, Any], *, hint_level: int = 0
+) -> dict[str, Any]:
     """Return an executable, database-authored visual plan for one task.
 
     The plan intentionally fails closed.  If a reviewed task has only a visual
@@ -409,7 +434,15 @@ def get_source_task_visual_plan(source_task: dict[str, Any]) -> dict[str, Any]:
         }
 
     renderer = str(visual_spec.get("renderer") or "").strip()
-    if renderer != "named_count_model":
+    show = str(visual_spec.get("show") or "always")
+    if show == "on_hint_level_3_or_request" and int(hint_level) < 3:
+        return {
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+            "reason": "The approved visual is scheduled for the third hint or a direct request.",
+        }
+    if renderer not in {"named_count_model", "ratio_table", "double_number_line"}:
         return {
             "needs_visual": False,
             "visual_type": "none",
@@ -417,8 +450,9 @@ def get_source_task_visual_plan(source_task: dict[str, Any]) -> dict[str, Any]:
             "reason": f"Unsupported reviewed-task renderer: {renderer or 'missing'}.",
         }
 
-    groups = visual_spec.get("groups")
-    if not isinstance(groups, list) or not groups:
+    if renderer == "named_count_model" and (
+        not isinstance(visual_spec.get("groups"), list) or not visual_spec.get("groups")
+    ):
         return {
             "needs_visual": False,
             "visual_type": "none",
@@ -428,7 +462,11 @@ def get_source_task_visual_plan(source_task: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "needs_visual": True,
-        "visual_type": "source_task_count_model",
+        "visual_type": {
+            "named_count_model": "source_task_count_model",
+            "ratio_table": "source_task_ratio_table",
+            "double_number_line": "source_task_double_number_line",
+        }[renderer],
         "visual_data": deepcopy(visual_spec),
         "image_caption": str(
             visual_spec.get("caption")
@@ -516,6 +554,8 @@ def get_source_task_review_graph(micro_skill_id: str) -> list[dict[str, Any]]:
 
 
 __all__ = [
+    "get_runtime_task_catalog",
+    "get_runtime_task_graph",
     "get_runtime_source_task_catalog",
     "get_runtime_source_task_graph",
     "get_runtime_micro_skill",
