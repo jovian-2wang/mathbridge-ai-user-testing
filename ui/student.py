@@ -120,6 +120,41 @@ def _activate_source_task(task: dict[str, Any]) -> bool:
     return True
 
 
+def _activate_approved_similar_task() -> None:
+    """Move to another released task in the same database micro-skill.
+
+    This replaces the old arbitrary practice generator. A similarly targeted
+    task must already have its own approved vocabulary, hints, visual, and
+    evidence rule; otherwise the button explains that no valid variant exists.
+    """
+    active = _active_source_task()
+    if not active:
+        st.info("Choose a teacher-approved class task before starting similar practice.")
+        return
+    try:
+        tasks = get_runtime_source_task_graph(
+            str(active.get("micro_skill_id") or "")
+        )
+    except Exception as exc:
+        print("SIMILAR TASK READ ERROR:", repr(exc), flush=True)
+        st.warning("Approved similar tasks could not be loaded.")
+        return
+    alternatives = [
+        task
+        for task in tasks
+        if str(task.get("source_task_id") or "")
+        != str(active.get("source_task_id") or "")
+    ]
+    if not alternatives:
+        st.info(
+            "No other teacher-approved similar task has been released for this "
+            "micro-skill yet. Add an approved practice task to enable this button."
+        )
+        return
+    _activate_source_task(alternatives[0])
+    st.rerun()
+
+
 def _render_source_task_picker() -> dict[str, Any] | None:
     try:
         catalog = get_runtime_source_task_catalog()
@@ -206,26 +241,38 @@ def _build_signals(
         ),
         "",
     )
-    misconceptions = [
-        item for item in runtime.get("misconceptions") or [] if isinstance(item, dict)
-    ]
-    incorrect = str(response_payload.get("answer_status") or "") == "incorrect"
-    possible = [
-        str(item.get("error_pattern"))
-        for item in misconceptions
-        if incorrect and str(item.get("error_pattern") or "").strip()
-    ]
-    confirmation = next(
-        (
-            str(item.get("confirm_question") or "").strip()
-            for item in misconceptions
-            if str(item.get("confirm_question") or "").strip()
-        ),
-        "",
+    task_check = response_payload.get("misconception_check")
+    task_check = task_check if isinstance(task_check, dict) else {}
+    selected_misconception_id = str(
+        task_check.get("misconception_id")
+        or response_payload.get("misconception_id")
+        or ""
     )
+    selected_misconception = next(
+        (
+            item
+            for item in runtime.get("misconceptions") or []
+            if isinstance(item, dict)
+            and str(item.get("misconception_id") or "") == selected_misconception_id
+        ),
+        {},
+    )
+    error_pattern = str(
+        task_check.get("error_pattern")
+        or selected_misconception.get("error_pattern")
+        or ""
+    ).strip()
+    confirmation = str(
+        task_check.get("confirm_question")
+        or selected_misconception.get("confirm_question")
+        or ""
+    ).strip()
+    possible = [error_pattern] if error_pattern else []
     next_support = next_hint or confirmation or "Use the next approved task hint."
     return {
         "concept": target_skill,
+        # This is an approved task check triggered by validator evidence, not
+        # a generic model guess based on conversation keywords.
         "misconception": possible[0] if possible else "—",
         "hints_used": f"{support_count} student help request(s)",
         "engagement": engagement,
@@ -522,6 +569,8 @@ def render() -> None:
         _render_messages()
         if st.session_state.get("problem_solved"):
             st.success("The approved validator marked this task complete.")
+        if st.button("🔄 Similar problem", use_container_width=True):
+            _activate_approved_similar_task()
         if st.session_state.get("session_saved"):
             if st.button("Start New Session", use_container_width=True):
                 _start_new_session()
@@ -533,6 +582,3 @@ def render() -> None:
 
     if prompt := st.chat_input("Type your answer or question here..."):
         _record_turn(prompt)
-        
-
-
