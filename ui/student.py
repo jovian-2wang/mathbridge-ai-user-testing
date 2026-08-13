@@ -48,6 +48,27 @@ def _source_task_student_prompt(task: dict) -> str:
     lines = [str(task.get("canonical_title") or "Reviewed class task")]
     if spec.get("context"):
         lines.append(str(spec["context"]))
+    structured_sets = (
+        spec.get("givens")
+        or spec.get("base_pair")
+        or spec.get("given_statements")
+        or spec.get("subtasks")
+        or spec.get("graph_sets")
+    )
+    if structured_sets:
+        facts = structured_sets if isinstance(structured_sets, list) else [structured_sets]
+        rendered = []
+        for fact in facts:
+            if isinstance(fact, dict):
+                rendered.append(
+                    "; ".join(
+                        f"{str(key).replace('_', ' ')}: {value}"
+                        for key, value in fact.items()
+                    )
+                )
+            else:
+                rendered.append(str(fact))
+        lines.append("Given information: " + " | ".join(rendered))
     actions = spec.get("required_actions") or []
     if actions:
         lines.append("Your task: " + " ".join(str(action) for action in actions))
@@ -103,7 +124,13 @@ def _render_source_task_picker() -> dict | None:
         st.session_state.current_problem_text = _source_task_student_prompt(active)
         st.session_state.problem_solved = False
         st.session_state.hint_level = 0
-        st.session_state.chat_history = []
+        st.session_state.chat_history = [{
+            "role": "assistant",
+            "content": _source_task_student_prompt(active),
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+        }]
         st.session_state.curriculum_evidence = {"source_task": active}
 
     st.caption(f"Using reviewed task: {active.get('canonical_title')}")
