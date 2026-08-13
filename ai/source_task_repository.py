@@ -232,6 +232,72 @@ def get_runtime_source_task_graph(micro_skill_id: str) -> list[dict[str, Any]]:
     return _runtime_graph(normalized)
 
 
+def get_runtime_source_task_catalog() -> list[dict[str, Any]]:
+    """Return the small, approval-gated task picker used by the student view."""
+    rows = _read_rows(
+        "curriculum_runtime_source_tasks",
+        "source_task_id,micro_skill_id,is_primary,sequence_in_skill,canonical_title,task_summary,student_page_start,student_page_end",
+        runtime=True,
+    )
+    seen: set[str] = set()
+    catalog: list[dict[str, Any]] = []
+    for row in rows:
+        task_id = str(row.get("source_task_id") or "")
+        if task_id and task_id not in seen:
+            seen.add(task_id)
+            catalog.append(row)
+    return catalog
+
+
+def record_source_task_answer_evidence(
+    *,
+    student_id: str,
+    source_task: dict[str, Any],
+    is_correct: bool,
+    hint_level: int,
+    strategy: str,
+    explanation_quality: str = "not_yet_validated",
+) -> bool:
+    """Persist an auditable answer attempt without assigning mastery.
+
+    A later deterministic validator/teacher review decides whether a set of
+    events satisfies the linked evidence rule.  This function deliberately
+    never derives mastery from an LLM response.
+    """
+    rules = source_task.get("evidence_rules") or []
+    hints = source_task.get("hints") or []
+    visuals = source_task.get("visuals") or []
+    rule = rules[0] if isinstance(rules, list) and rules else {}
+    visible_hint = next(
+        (hint for hint in hints if int(hint.get("level") or 0) == min(max(int(hint_level), 0) + 1, 5)),
+        None,
+    )
+    required_visual = next(
+        (visual for visual in visuals if visual.get("visual_role") == "required"),
+        None,
+    )
+    row = {
+        "student_id": str(student_id),
+        "micro_skill_id": str(source_task.get("micro_skill_id") or ""),
+        "correctness": bool(is_correct),
+        "strategy": str(strategy or "student_answer_attempt"),
+        "explanation_quality": explanation_quality,
+        "hint_level": min(max(int(hint_level), 0), 5),
+        "vocabulary_support_needed": bool(hint_level >= 1),
+        "source_task_id": str(source_task.get("source_task_id") or ""),
+        "evidence_rule_id": rule.get("evidence_rule_id"),
+        "source_task_hint_id": visible_hint.get("hint_id") if isinstance(visible_hint, dict) else None,
+        "visual_id": required_visual.get("visual_id") if isinstance(required_visual, dict) else None,
+    }
+    if not row["student_id"] or not row["micro_skill_id"] or not row["source_task_id"]:
+        return False
+    try:
+        _client().table("learning_evidence_events").insert(row).execute()
+        return True
+    except Exception:
+        return False
+
+
 def get_source_task_review_graph(micro_skill_id: str) -> list[dict[str, Any]]:
     """Return the full structured graph for teacher review, including pending nodes."""
     normalized = str(micro_skill_id or "").strip()
@@ -240,4 +306,9 @@ def get_source_task_review_graph(micro_skill_id: str) -> list[dict[str, Any]]:
     return _review_graph(normalized)
 
 
-__all__ = ["get_runtime_source_task_graph", "get_source_task_review_graph"]
+__all__ = [
+    "get_runtime_source_task_catalog",
+    "get_runtime_source_task_graph",
+    "get_source_task_review_graph",
+    "record_source_task_answer_evidence",
+]
