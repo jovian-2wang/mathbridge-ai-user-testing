@@ -44,38 +44,131 @@ def _rows(response: Any) -> list[dict[str, Any]]:
 
 
 def _read_templates(micro_skill_id: str | None = None) -> list[dict[str, Any]]:
+    """Read the released practice graph from its canonical tables.
+
+    The previous implementation read two newly-created PostgREST *views*.
+    The database could correctly contain the 16 released templates while an
+    already-running API schema cache did not yet expose those views.  That
+    made the Similar problem button see an empty graph.  These are the same
+    approval gates, evaluated from the existing canonical tables, so there is
+    still one database truth but no dependency on an extra REST-view refresh.
+    """
     try:
-        query = _client().table("curriculum_runtime_question_templates").select(
-            "question_template_id,micro_skill_id,payload"
+        query = (
+            _client()
+            .table("curriculum_question_templates")
+            .select("question_template_id,micro_skill_id,payload")
+            .eq("teacher_review_status", "approved")
+            .eq("runtime_enabled", True)
         )
         if micro_skill_id:
             query = query.eq("micro_skill_id", str(micro_skill_id).strip())
-        return _rows(query.order("question_template_id").execute())
+        candidates = _rows(query.order("question_template_id").execute())
+        if not candidates:
+            return []
+
+        skill_ids = sorted({
+            str(row.get("micro_skill_id") or "").strip()
+            for row in candidates
+            if str(row.get("micro_skill_id") or "").strip()
+        })
+        validator_ids = sorted({
+            str(((row.get("payload") or {}).get("answer_spec") or {}).get("validator_rule_id") or "").strip()
+            for row in candidates
+            if isinstance(row.get("payload"), dict)
+        })
+        if not skill_ids or not validator_ids:
+            return []
+
+        enabled_skills = {
+            str(row.get("micro_skill_id") or "")
+            for row in _rows(
+                _client()
+                .table("curriculum_micro_skills")
+                .select("micro_skill_id")
+                .in_("micro_skill_id", skill_ids)
+                .eq("teacher_review_status", "approved")
+                .eq("runtime_enabled", True)
+                .execute()
+            )
+        }
+        enabled_validators = {
+            str(row.get("validator_rule_id") or "")
+            for row in _rows(
+                _client()
+                .table("curriculum_question_validator_rules")
+                .select("validator_rule_id")
+                .in_("validator_rule_id", validator_ids)
+                .eq("teacher_review_status", "approved")
+                .eq("runtime_enabled", True)
+                .execute()
+            )
+        }
+        return [
+            row
+            for row in candidates
+            if str(row.get("micro_skill_id") or "") in enabled_skills
+            and str(((row.get("payload") or {}).get("answer_spec") or {}).get("validator_rule_id") or "")
+            in enabled_validators
+        ]
     except Exception as exc:
+        # Keep the original database/API error visible in Streamlit logs.  It
+        # must not be replaced by an unhelpful generic message during a future
+        # schema or permission issue.
+        print("PRACTICE TEMPLATE TABLE READ ERROR:", repr(exc), flush=True)
         raise CurriculumRepositoryError(
             "Could not read approved practice templates from the curriculum database."
         ) from exc
 
 
 def _approved_vocabulary(question_template_id: str) -> list[dict[str, Any]]:
-    """Read the template→canonical-vocabulary links from the runtime view."""
+    """Read canonical vocabulary linked to one released template.
+
+    This follows the same direct-table strategy as ``_read_templates``: the
+    link and vocabulary records are the source of truth, and both are checked
+    for the student-runtime approval gate.
+    """
     if not question_template_id:
         return []
     try:
-        rows = _rows(
+        links = _rows(
             _client()
-            .table("curriculum_runtime_question_template_vocabulary")
-            .select("vocabulary_id,is_required_before_procedural_hint,vocabulary_payload")
+            .table("curriculum_question_template_vocabulary")
+            .select("vocabulary_id,is_required_before_procedural_hint")
             .eq("question_template_id", question_template_id)
             .execute()
         )
+        vocabulary_ids = [
+            str(row.get("vocabulary_id") or "")
+            for row in links
+            if str(row.get("vocabulary_id") or "")
+        ]
+        if not vocabulary_ids:
+            return []
+        vocabulary_rows = _rows(
+            _client()
+            .table("curriculum_vocabulary")
+            .select("vocabulary_id,payload")
+            .in_("vocabulary_id", vocabulary_ids)
+            .eq("teacher_review_status", "approved")
+            .eq("runtime_enabled", True)
+            .execute()
+        )
     except Exception as exc:
+        print("PRACTICE VOCABULARY TABLE READ ERROR:", repr(exc), flush=True)
         raise CurriculumRepositoryError(
             "Could not read approved vocabulary from the curriculum database."
         ) from exc
+    payload_by_id = {
+        str(row.get("vocabulary_id") or ""): row.get("payload")
+        for row in vocabulary_rows
+        if isinstance(row.get("payload"), dict)
+    }
     vocabulary: list[dict[str, Any]] = []
-    for row in rows:
-        payload = row.get("vocabulary_payload") if isinstance(row.get("vocabulary_payload"), dict) else {}
+    for row in links:
+        payload = payload_by_id.get(str(row.get("vocabulary_id") or ""))
+        if not isinstance(payload, dict):
+            continue
         vocabulary.append(
             {
                 "vocabulary_id": row.get("vocabulary_id"),
