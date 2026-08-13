@@ -9,6 +9,7 @@ that enforce the existing ``approved`` + ``runtime_enabled`` gate.
 from __future__ import annotations
 
 from collections import defaultdict
+from copy import deepcopy
 from typing import Any, Iterable
 
 from ai.curriculum_repository import CurriculumRepositoryError, _client
@@ -249,6 +250,197 @@ def get_runtime_source_task_catalog() -> list[dict[str, Any]]:
     return catalog
 
 
+def get_runtime_micro_skill(micro_skill_id: str) -> dict[str, Any]:
+    """Read the approved micro-skill record that owns a reviewed task.
+
+    The micro-skill label, target, criteria, and standards must come from the
+    same curriculum record as its vocabulary, misconceptions, and task links.
+    No concept label is inferred from words in a student message.
+    """
+    normalized = str(micro_skill_id or "").strip()
+    if not normalized:
+        return {}
+    try:
+        query = (
+            _client()
+            .table("curriculum_micro_skills")
+            .select("micro_skill_id,payload,teacher_review_status,runtime_enabled")
+            .eq("micro_skill_id", normalized)
+            .eq("teacher_review_status", "approved")
+            .eq("runtime_enabled", True)
+        )
+        rows = _rows(query.execute())
+    except Exception as exc:
+        raise CurriculumRepositoryError(
+            "Could not read the approved micro-skill curriculum record."
+        ) from exc
+    if not rows:
+        return {}
+    row = rows[0]
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    return {"micro_skill_id": normalized, **payload}
+
+
+def get_source_task_runtime_context(source_task: dict[str, Any]) -> dict[str, Any]:
+    """Build the student-facing curriculum context from one approved graph.
+
+    This is deliberately a formatter, not a second curriculum model.  It
+    exposes only connected database records for the selected source task.
+    """
+    task = dict(source_task or {})
+    if not task.get("source_task_id"):
+        return {}
+    micro_skill = get_runtime_micro_skill(str(task.get("micro_skill_id") or ""))
+    vocabulary = [
+        {
+            "vocabulary_id": item.get("vocabulary_id"),
+            "term": item.get("canonical_term") or item.get("term"),
+            "definition": (
+                item.get("student_friendly_definition_en")
+                or item.get("definition")
+            ),
+            "required_before_procedural_hint": bool(
+                item.get("is_required_before_procedural_hint")
+            ),
+        }
+        for item in task.get("vocabulary") or []
+        if isinstance(item, dict)
+    ]
+    misconceptions = [
+        {
+            "misconception_id": item.get("misconception_id"),
+            "error_pattern": item.get("error_pattern"),
+            "confirm_question": item.get("confirm_question"),
+            "confirmation_required": bool(item.get("confirmation_required")),
+        }
+        for item in task.get("misconceptions") or []
+        if isinstance(item, dict)
+    ]
+    prerequisites = [
+        item.get("prerequisite_label") or item.get("label")
+        for item in task.get("prerequisites") or []
+        if isinstance(item, dict)
+        and (item.get("prerequisite_label") or item.get("label"))
+    ]
+    return {
+        "source_task_id": task.get("source_task_id"),
+        "canonical_title": task.get("canonical_title"),
+        "task_summary": task.get("task_summary"),
+        "task_spec": task.get("task_spec") or {},
+        "micro_skill": micro_skill,
+        "vocabulary": vocabulary,
+        "misconceptions": misconceptions,
+        "prerequisites": prerequisites,
+        "hints": list(task.get("hints") or []),
+        "visuals": list(task.get("visuals") or []),
+        "evidence_rules": list(task.get("evidence_rules") or []),
+    }
+
+
+def resolve_runtime_source_task(student_message: str) -> dict[str, Any] | None:
+    """Optionally route a new message using only task-authored routing terms.
+
+    Future source-task records can add ``task_spec.routing_terms``.  The code
+    never maintains a ratio/division/fraction keyword map.  A tie or no match
+    returns ``None`` so the UI asks the learner to choose an approved task.
+    """
+    text = str(student_message or "").casefold().strip()
+    if not text:
+        return None
+    candidates = _read_rows(
+        "curriculum_runtime_source_tasks",
+        "source_task_id,lesson_id,activity_code,canonical_title,student_page_start,student_page_end,task_summary,task_spec,micro_skill_id,is_primary,sequence_in_skill",
+        runtime=True,
+    )
+    scored: list[tuple[int, dict[str, Any]]] = []
+    for task in candidates:
+        task_spec = task.get("task_spec") or {}
+        terms = task_spec.get("routing_terms") if isinstance(task_spec, dict) else []
+        if not isinstance(terms, list):
+            continue
+        normalized_terms = [str(term).casefold().strip() for term in terms if str(term).strip()]
+        score = sum(1 for term in normalized_terms if term in text)
+        if score:
+            scored.append((score, task))
+    if not scored:
+        return None
+    scored.sort(key=lambda item: (-item[0], int(item[1].get("sequence_in_skill") or 0)))
+    if len(scored) > 1 and scored[0][0] == scored[1][0]:
+        return None
+    selected = scored[0][1]
+    graph = _runtime_graph(str(selected.get("micro_skill_id") or ""))
+    return next(
+        (item for item in graph if item.get("source_task_id") == selected.get("source_task_id")),
+        None,
+    )
+
+
+def get_source_task_visual_plan(source_task: dict[str, Any]) -> dict[str, Any]:
+    """Return an executable, database-authored visual plan for one task.
+
+    The plan intentionally fails closed.  If a reviewed task has only a visual
+    *name* but no renderer specification, the UI shows no visual rather than
+    letting an LLM invent colors, quantities, or objects.
+    """
+    visuals = source_task.get("visuals") or []
+    required_visual = next(
+        (
+            visual
+            for visual in visuals
+            if isinstance(visual, dict) and visual.get("visual_role") == "required"
+        ),
+        None,
+    )
+    if not isinstance(required_visual, dict):
+        return {
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+            "reason": "The reviewed task has no required visual record.",
+        }
+
+    visual_spec = required_visual.get("visual_spec")
+    if not isinstance(visual_spec, dict):
+        return {
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+            "reason": "The required visual has no approved renderer specification.",
+        }
+
+    renderer = str(visual_spec.get("renderer") or "").strip()
+    if renderer != "named_count_model":
+        return {
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+            "reason": f"Unsupported reviewed-task renderer: {renderer or 'missing'}.",
+        }
+
+    groups = visual_spec.get("groups")
+    if not isinstance(groups, list) or not groups:
+        return {
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+            "reason": "The approved count-model visual has no groups.",
+        }
+
+    return {
+        "needs_visual": True,
+        "visual_type": "source_task_count_model",
+        "visual_data": deepcopy(visual_spec),
+        "image_caption": str(
+            visual_spec.get("caption")
+            or required_visual.get("canonical_name")
+            or "Reviewed class-task visual"
+        ),
+        "reason": "Database-authored reviewed source-task visual.",
+        "generated_by": "Reviewed source-task renderer",
+        "visual_id": required_visual.get("visual_id"),
+    }
+
+
 def record_source_task_answer_evidence(
     *,
     student_id: str,
@@ -256,6 +448,9 @@ def record_source_task_answer_evidence(
     is_correct: bool,
     hint_level: int,
     strategy: str,
+    evidence_is_correct: bool | None = None,
+    answer_status: str = "not_yet_validated",
+    matched_relationship_ids: Iterable[str] | None = None,
     explanation_quality: str = "not_yet_validated",
 ) -> bool:
     """Persist an auditable answer attempt without assigning mastery.
@@ -279,8 +474,21 @@ def record_source_task_answer_evidence(
     row = {
         "student_id": str(student_id),
         "micro_skill_id": str(source_task.get("micro_skill_id") or ""),
-        "correctness": bool(is_correct),
-        "strategy": str(strategy or "student_answer_attempt"),
+        "correctness": bool(is_correct if evidence_is_correct is None else evidence_is_correct),
+        "strategy": " | ".join(
+            item
+            for item in (
+                str(strategy or "student_answer_attempt"),
+                f"source_task_status={str(answer_status or 'not_yet_validated')}",
+                (
+                    "relationships=" + ",".join(
+                        str(value) for value in (matched_relationship_ids or []) if str(value)
+                    )
+                    if matched_relationship_ids else ""
+                ),
+            )
+            if item
+        ),
         "explanation_quality": explanation_quality,
         "hint_level": min(max(int(hint_level), 0), 5),
         "vocabulary_support_needed": bool(hint_level >= 1),
@@ -294,7 +502,8 @@ def record_source_task_answer_evidence(
     try:
         _client().table("learning_evidence_events").insert(row).execute()
         return True
-    except Exception:
+    except Exception as exc:
+        print("SOURCE TASK EVIDENCE WRITE ERROR:", repr(exc), flush=True)
         return False
 
 
@@ -309,6 +518,10 @@ def get_source_task_review_graph(micro_skill_id: str) -> list[dict[str, Any]]:
 __all__ = [
     "get_runtime_source_task_catalog",
     "get_runtime_source_task_graph",
+    "get_runtime_micro_skill",
+    "get_source_task_runtime_context",
+    "resolve_runtime_source_task",
+    "get_source_task_visual_plan",
     "get_source_task_review_graph",
     "record_source_task_answer_evidence",
 ]
