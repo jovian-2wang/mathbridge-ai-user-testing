@@ -258,19 +258,31 @@ def get_runtime_task_catalog() -> list[dict[str, Any]]:
     gate.  This is intentionally a union at the repository boundary, not a
     local question list or an LLM-generated ``similar`` problem.
     """
-    from ai.practice_template_runtime import get_runtime_practice_catalog
+    source_tasks = get_runtime_source_task_catalog()
+    try:
+        from ai.practice_template_runtime import get_runtime_practice_catalog
 
-    return get_runtime_source_task_catalog() + get_runtime_practice_catalog()
+        return source_tasks + get_runtime_practice_catalog()
+    except Exception as exc:
+        # A missing practice-table migration or an incomplete Python deploy must
+        # never hide an already approved textbook class task such as R1A.
+        print("PRACTICE CATALOG UNAVAILABLE:", repr(exc), flush=True)
+        return source_tasks
 
 
 def get_runtime_task_graph(micro_skill_id: str) -> list[dict[str, Any]]:
     """Return the approved textbook anchors and practice templates for a skill."""
-    from ai.practice_template_runtime import get_runtime_practice_task_graph
-
     normalized = str(micro_skill_id or "").strip()
     if not normalized:
         return []
-    return _runtime_graph(normalized) + get_runtime_practice_task_graph(normalized)
+    source_tasks = _runtime_graph(normalized)
+    try:
+        from ai.practice_template_runtime import get_runtime_practice_task_graph
+
+        return source_tasks + get_runtime_practice_task_graph(normalized)
+    except Exception as exc:
+        print("PRACTICE TASK GRAPH UNAVAILABLE:", repr(exc), flush=True)
+        return source_tasks
 
 
 def get_runtime_micro_skill(micro_skill_id: str) -> dict[str, Any]:
