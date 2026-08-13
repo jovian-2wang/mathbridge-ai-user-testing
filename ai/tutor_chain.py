@@ -19,6 +19,7 @@ from ai.contextualization import (
     enforce_response_language,
     normalize_language_preference,
 )
+from ai.source_task_repository import get_runtime_micro_skill
 from ai.source_task_validator import evaluate_source_task_answer
 from config import LLM_MODEL, LLM_TEMPERATURE
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
@@ -89,9 +90,17 @@ def _source_task_tutor_context(
         ),
         None,
     )
+    try:
+        micro_skill = get_runtime_micro_skill(
+            str(source_task.get("micro_skill_id") or "")
+        )
+    except Exception as exc:
+        print("MICRO-SKILL READ ERROR:", repr(exc), flush=True)
+        micro_skill = {}
     graph = {
         "source_task_id": source_task.get("source_task_id"),
         "micro_skill_id": source_task.get("micro_skill_id"),
+        "micro_skill": micro_skill,
         "title": source_task.get("canonical_title"),
         "summary": source_task.get("task_summary"),
         "task_spec": source_task.get("task_spec") or {},
@@ -108,6 +117,79 @@ def _source_task_tutor_context(
         "teacher-approved task record does not provide it.",
         active_hint if isinstance(active_hint, dict) else None,
     )
+
+
+def _required_vocabulary_item(source_task: dict[str, Any]) -> dict[str, Any] | None:
+    """Read the task's own pre-procedural vocabulary link, if it has one."""
+    for item in source_task.get("vocabulary") or []:
+        if not isinstance(item, dict):
+            continue
+        if not item.get("is_required_before_procedural_hint"):
+            continue
+        term = str(item.get("canonical_term") or item.get("term") or "").strip()
+        definition = str(
+            item.get("student_friendly_definition_en") or item.get("definition") or ""
+        ).strip()
+        if term and definition:
+            return {"vocabulary_id": item.get("vocabulary_id"), "term": term, "definition": definition}
+    return None
+
+
+def _vocabulary_gate_payload(
+    *, source_task: dict[str, Any], hint_level: int, response_language: str | None
+) -> dict[str, Any] | None:
+    """Use the database vocabulary before a first procedural hint.
+
+    This does not score whether a child has "learned" the word. It simply
+    prevents the tutor from jumping past a vocabulary record that the teacher
+    explicitly marked as required before procedural support.
+    """
+    if int(hint_level) != 0:
+        return None
+    vocabulary = _required_vocabulary_item(source_task)
+    if not vocabulary:
+        return None
+    answer = (
+        f"Before the next task hint, use this approved task word: "
+        f"{vocabulary['term']}. {vocabulary['definition']} "
+        "Which quantities in this task does that word help you compare?"
+    )
+    return {
+        "answer": enforce_response_language(
+            answer, response_language, context_note="source-task vocabulary support"
+        ),
+        "student_intent": "vocabulary_support",
+        "needs_visual": False,
+        "visual_type": "none",
+        "visual_data": {},
+        "is_answer_attempt": False,
+        "is_correct_answer": False,
+        "evidence_is_correct": False,
+        "answer_status": "vocabulary_support",
+        "matched_relationship_ids": [],
+        "explanation_quality": "not_yet_validated",
+        "vocabulary_id": vocabulary.get("vocabulary_id"),
+        "should_stop_hinting": False,
+    }
+
+
+def _misconception_check(source_task: dict[str, Any]) -> dict[str, str] | None:
+    """Return an authored diagnostic check, never an LLM-inferred label."""
+    candidates = [
+        item
+        for item in source_task.get("misconceptions") or []
+        if isinstance(item, dict) and str(item.get("confirm_question") or "").strip()
+    ]
+    if not candidates:
+        return None
+    selected = next(
+        (item for item in candidates if item.get("confirmation_required")), candidates[0]
+    )
+    return {
+        "misconception_id": str(selected.get("misconception_id") or ""),
+        "error_pattern": str(selected.get("error_pattern") or "").strip(),
+        "confirm_question": str(selected.get("confirm_question") or "").strip(),
+    }
 
 
 def _build_messages(
@@ -213,9 +295,17 @@ def get_tutor_response_payload_with_context(
     )
     validator_seconds = time.perf_counter() - validator_started
     if check.get("handled"):
+        task_check = (
+            _misconception_check(source_task)
+            if str(check.get("answer_status") or "") == "incorrect"
+            else None
+        )
+        feedback = str(check.get("feedback") or "")
+        if task_check and task_check.get("confirm_question"):
+            feedback += "\n\n" + task_check["confirm_question"]
         payload = {
             "answer": enforce_response_language(
-                str(check.get("feedback") or ""),
+                feedback,
                 response_language,
                 context_note="source-task validation",
             ),
@@ -229,6 +319,8 @@ def get_tutor_response_payload_with_context(
             "answer_status": str(check.get("answer_status") or "not_yet_validated"),
             "matched_relationship_ids": list(check.get("matched_relationship_ids") or []),
             "explanation_quality": str(check.get("explanation_quality") or "not_yet_validated"),
+            "misconception_id": task_check.get("misconception_id") if task_check else None,
+            "misconception_check": task_check or {},
             "source_task_evaluation": True,
             "should_stop_hinting": bool(check.get("task_complete")),
             "_timings": {
@@ -240,6 +332,22 @@ def get_tutor_response_payload_with_context(
         retrieval["retrieval_method"] = "reviewed_source_task_validator"
         retrieval["answer_status"] = payload["answer_status"]
         return payload, retrieval
+
+    vocabulary_payload = _vocabulary_gate_payload(
+        source_task=source_task,
+        hint_level=level,
+        response_language=response_language,
+    )
+    if vocabulary_payload:
+        vocabulary_payload["_timings"] = {
+            "source_task_validator": validator_seconds,
+            "source_task_vocabulary": 1.0,
+            "tutor_llm": 0.0,
+            "total": time.perf_counter() - started,
+        }
+        retrieval["retrieval_method"] = "approved_source_task_vocabulary"
+        retrieval["vocabulary_id"] = vocabulary_payload.get("vocabulary_id")
+        return vocabulary_payload, retrieval
 
     llm_started = time.perf_counter()
     llm = ChatOpenAI(
