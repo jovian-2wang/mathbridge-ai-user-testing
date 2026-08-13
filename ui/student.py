@@ -163,6 +163,10 @@ def _activate_approved_similar_task() -> None:
         print("SIMILAR TASK READ ERROR:", repr(exc), flush=True)
         st.warning("Approved similar tasks could not be loaded.")
         return
+    # ``get_runtime_task_graph`` is the union of the approved textbook anchor
+    # and released original practice templates.  Prefer a template when the
+    # current task is a textbook anchor, so Similar problem does what its
+    # label promises instead of jumping to a different class anchor first.
     alternatives = [
         task
         for task in tasks
@@ -175,7 +179,14 @@ def _activate_approved_similar_task() -> None:
             "micro-skill yet. Add an approved practice task to enable this button."
         )
         return
-    _activate_source_task(alternatives[0])
+    preferred = next(
+        (
+            task for task in alternatives
+            if str(task.get("task_kind") or "") == "practice_template"
+        ),
+        alternatives[0],
+    )
+    _activate_source_task(preferred)
     st.rerun()
 
 
