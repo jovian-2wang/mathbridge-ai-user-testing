@@ -7,6 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ai.source_task_validator import evaluate_source_task_answer
+from ai.practice_template_runtime import evaluate_practice_template_answer
 from ai.visual_renderer import create_visual
 
 
@@ -68,6 +69,26 @@ R1A = {
             }
         }
     ],
+}
+
+PRACTICE_RATIO = {
+    "task_kind": "practice_template",
+    "question_template_id": "G6M2R1.Q01",
+    "practice_template": {
+        "answer_spec": {
+            "validator_rule_id": "VR_ORDERED_RATIO",
+            "numerator_param": "blue",
+            "denominator_param": "yellow",
+        },
+    },
+    "practice_instance": {
+        "parameters": {"blue": 2, "yellow": 5},
+        "options": [],
+        "misconception_signals": [{
+            "misconception_id": "G6.M2.MIS.RATIO_ORDER",
+            "confirm_question": "Which named quantity belongs first?",
+        }],
+    },
 }
 
 
@@ -133,6 +154,29 @@ class SourceTaskRuntimeTests(unittest.TestCase):
             "Check 3:7 against the named quantities in this task.",
         )
 
+    def test_practice_template_uses_its_database_validator_for_equivalence(self):
+        self.assertTrue(
+            evaluate_practice_template_answer(PRACTICE_RATIO, "4:10")["correct"]
+        )
+        self.assertFalse(
+            evaluate_practice_template_answer(PRACTICE_RATIO, "3:7")["correct"]
+        )
+
+    def test_practice_ratio_table_uses_database_labels_and_values(self):
+        image = create_visual(
+            "source_task_ratio_table",
+            {
+                "title": "Approved ratio table",
+                "parameters": {
+                    "top_label": "blue beads",
+                    "bottom_label": "red beads",
+                    "top_values": ["12"],
+                    "bottom_values": ["8"],
+                },
+            },
+        )
+        self.assertIsNotNone(image)
+
     def test_runtime_modules_do_not_import_retired_course_engines(self):
         root = Path(__file__).resolve().parents[1]
         source = (root / "ui" / "student.py").read_text(encoding="utf-8")
@@ -150,12 +194,12 @@ class SourceTaskRuntimeTests(unittest.TestCase):
         for name in retired:
             self.assertNotIn(name, source + tutor)
 
-    def test_similar_problem_control_uses_only_approved_source_tasks(self):
+    def test_similar_problem_control_uses_only_approved_database_tasks(self):
         source = (
             Path(__file__).resolve().parents[1] / "ui" / "student.py"
         ).read_text(encoding="utf-8")
         self.assertIn("_activate_approved_similar_task", source)
-        self.assertIn("get_runtime_source_task_graph", source)
+        self.assertIn("get_runtime_task_graph", source)
         self.assertNotIn("generate_similar_practice_problem", source)
 
 
