@@ -25,7 +25,6 @@ from memory.student_memory import (
 from ai.practice_generator import generate_similar_practice_problem
 from ai.diagnostic_agent import generate_skill_diagnosis
 from ai.contextualization import (
-    LANGUAGE_MODE_OPTIONS,
     build_contextualization_context,
     normalize_language_preference,
     summarize_context_used,
@@ -35,6 +34,18 @@ from ai.source_task_repository import (
     get_runtime_source_task_graph,
     record_source_task_answer_evidence,
 )
+
+
+# Keep the student-facing language selector explicit in this file.  The tutor
+# receives the normalized selected value and is still responsible for producing
+# English, Spanish, Chinese, or the requested bilingual answer.
+STUDENT_LANGUAGE_MODE_OPTIONS = [
+    "English",
+    "Spanish",
+    "Chinese",
+    "English/Spanish",
+    "English/Chinese",
+]
 
 
 def _source_task_label(row: dict) -> str:
@@ -149,6 +160,54 @@ def _render_source_task_picker() -> dict | None:
 
     st.caption(f"Using reviewed task: {active.get('canonical_title')}")
     return active
+
+
+def _source_task_vocabulary_context(source_task: dict | None) -> str:
+    """Give the existing LLM the approved vocabulary meaning, not a quiz.
+
+    Vocabulary stays invisible unless the learner asks about a term or the
+    tutor needs to distinguish a language barrier from a math error.  The
+    model must accept semantically equivalent learner wording; merely omitting
+    the canonical word is never a reason to mark the math incorrect.
+    """
+    if not isinstance(source_task, dict):
+        return ""
+
+    records = source_task.get("vocabulary") or []
+    entries: list[str] = []
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        term = str(
+            record.get("canonical_term")
+            or record.get("term")
+            or record.get("word")
+            or ""
+        ).strip()
+        definition = str(
+            record.get("definition")
+            or record.get("student_friendly_definition_en")
+            or record.get("definition_en")
+            or record.get("meaning")
+            or ""
+        ).strip()
+        if term and definition:
+            entries.append(f"- {term}: {definition}")
+
+    if not entries:
+        return ""
+
+    return (
+        "Approved curriculum vocabulary for internal grounding only:\n"
+        + "\n".join(entries)
+        + "\n\nUse these definitions to interpret the learner's meaning. "
+        "Accept different words or phrases when their mathematical meaning is "
+        "equivalent to the approved definition in this task. Do not show a "
+        "glossary, ask a vocabulary quiz, or mark a mathematical response "
+        "incorrect merely because the learner did not repeat the canonical term. "
+        "Only explain a term naturally when that explanation is needed for the "
+        "student's question or their language access."
+    )
 
 def _is_similar_problem_request(user_text: str) -> bool:
     text = str(user_text or "").lower()
@@ -301,7 +360,7 @@ def _render_contextualization_setup(student_id: str, student: dict) -> dict:
             "instructional strategy used by the contextualization layer."
         )
 
-        language_options = list(LANGUAGE_MODE_OPTIONS)
+        language_options = list(STUDENT_LANGUAGE_MODE_OPTIONS)
         current_language = normalize_language_preference(
             learner.get("language_preference", "English")
         )
@@ -311,8 +370,8 @@ def _render_contextualization_setup(student_id: str, student: dict) -> dict:
             index=language_options.index(current_language),
             key=f"context_language_mode_{student_id}",
             help=(
-                "Choose one source-of-truth learner language mode: English, Spanish, Chinese, "
-                "English/Chinese, or English/Spanish."
+                "Choose exactly one: English, Spanish, Chinese, English/Spanish, "
+                "or English/Chinese. This controls student chat, hints, and similar problems."
             ),
         )
 
@@ -1742,6 +1801,10 @@ def _reply(user_text: str):
 
     else:
         agent_user_text = user_text
+
+    vocabulary_context = _source_task_vocabulary_context(active_source_task)
+    if vocabulary_context:
+        agent_user_text = f"{agent_user_text}\n\n{vocabulary_context}"
 
     st.session_state.session_saved = False
 
