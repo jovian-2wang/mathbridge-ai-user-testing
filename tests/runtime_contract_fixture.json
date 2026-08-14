@@ -1,0 +1,95 @@
+{
+  "source_task": {
+    "source_task_id": "TEST.SOURCE.RELATIONSHIPS",
+    "evidence_rules": [
+      {
+        "rule_spec": {
+          "validation_contract": {
+            "input_kind": "ratio_pairs",
+            "relationships": [
+              {"evidence_id": "first_to_second", "student_label": "first collection to second collection", "expected": {"left": 2, "right": 5}},
+              {"evidence_id": "second_to_first", "student_label": "second collection to first collection", "expected": {"left": 5, "right": 2}},
+              {"evidence_id": "first_to_total", "student_label": "first collection to total", "expected": {"left": 2, "right": 7}},
+              {"evidence_id": "second_to_total", "student_label": "second collection to total", "expected": {"left": 5, "right": 7}}
+            ],
+            "completion": {
+              "required_evidence_ids": ["first_to_second", "second_to_first", "first_to_total", "second_to_total"],
+              "required_terms": ["first", "second", "total", "part-to-part", "part-to-whole"],
+              "allow_single_response": false
+            },
+            "feedback": {
+              "incorrect": "Check {submitted} against the declared quantities.",
+              "complete": "All required relationships and labels are present.",
+              "correct_partial": "Accepted {submitted} for {relationship_label}. Continue with the remaining evidence."
+            }
+          }
+        }
+      }
+    ]
+  },
+  "practice_task": {
+    "task_kind": "practice_template",
+    "question_template_id": "TEST.TEMPLATE.ORDERED_PAIR",
+    "practice_template": {
+      "answer_spec": {
+        "validation_contract": {
+          "input_kind": "ratio_pairs",
+          "relationships": [
+            {"evidence_id": "requested_pair", "expected": {"left": {"parameter": "first"}, "right": {"parameter": "second"}}}
+          ],
+          "completion": {"allow_single_response": true},
+          "feedback": {"complete": "Approved relationship matched.", "incorrect": "Approved relationship did not match."}
+        }
+      }
+    },
+    "practice_instance": {
+      "parameters": {"first": 2, "second": 5},
+      "options": [],
+      "misconception_signals": []
+    }
+  },
+  "count_model": {
+    "title": "Count model",
+    "instruction": "Read each declared group before comparing.",
+    "item_shape": "circle",
+    "groups": [
+      {"label": "first collection", "count": 2, "color": "#2F80ED"},
+      {"label": "second collection", "count": 5, "color": "#F2C94C"}
+    ]
+  },
+  "workflow": {
+    "workflow_id": "TEST.WORKFLOW",
+    "steps": [
+      {"step_id": "attempt", "sequence": 10, "step_kind": "attempt", "transitions": [
+        {"when": "answer_incorrect", "next_step_id": "vocabulary"},
+        {"when": "answer_complete", "next_step_id": "similar"}
+      ]},
+      {"step_id": "vocabulary", "sequence": 20, "step_kind": "vocabulary_check", "transitions": [
+        {"when": "vocabulary_support_needed", "next_step_id": "rephrased"},
+        {"when": "vocabulary_access_clear", "next_step_id": "representation"}
+      ]},
+      {"step_id": "rephrased", "sequence": 30, "step_kind": "rephrased_attempt", "transitions": [
+        {"when": "answer_complete", "next_step_id": "similar"}
+      ]},
+      {"step_id": "representation", "sequence": 40, "step_kind": "representation", "transitions": []},
+      {"step_id": "similar", "sequence": 50, "step_kind": "similar", "success_outcome": "similar_success", "transitions": [
+        {"when": "similar_success", "next_step_id": "transfer"}
+      ]},
+      {"step_id": "transfer", "sequence": 60, "step_kind": "transfer", "success_outcome": "transfer_success", "transitions": []}
+    ]
+  },
+  "vocabulary_task": {
+    "vocabulary": [
+      {
+        "vocabulary_id": "TEST.VOC.COMPARE",
+        "canonical_term": "compare",
+        "student_friendly_definition_en": "look at two named collections together",
+        "aliases": ["look at both", "compare"],
+        "access_checks": [
+          {"prompt": "Which two collections will you look at together?", "accepted_aliases": ["first collection", "second collection"], "minimum_matches": 2}
+        ],
+        "rephrased_task_prompt": "Look at the first collection and the second collection together before writing the relationship."
+      }
+    ]
+  }
+}
