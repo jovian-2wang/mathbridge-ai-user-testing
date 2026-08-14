@@ -11,8 +11,9 @@ import ast
 import copy
 import random
 import re
-from fractions import Fraction
 from typing import Any
+
+from ai.evidence_contract import evaluate_validation_contract
 
 try:  # The production repository supplies this shared Supabase client.
     from ai.curriculum_repository import CurriculumRepositoryError, _client
@@ -44,137 +45,65 @@ def _rows(response: Any) -> list[dict[str, Any]]:
 
 
 def _read_templates(micro_skill_id: str | None = None) -> list[dict[str, Any]]:
-    """Read the released practice graph from its canonical tables.
-
-    The previous implementation read two newly-created PostgREST *views*.
-    The database could correctly contain the 16 released templates while an
-    already-running API schema cache did not yet expose those views.  That
-    made the Similar problem button see an empty graph.  These are the same
-    approval gates, evaluated from the existing canonical tables, so there is
-    still one database truth but no dependency on an extra REST-view refresh.
-    """
     try:
-        query = (
-            _client()
-            .table("curriculum_question_templates")
-            .select("question_template_id,micro_skill_id,payload")
-            .eq("teacher_review_status", "approved")
-            .eq("runtime_enabled", True)
+        query = _client().table("curriculum_runtime_question_templates").select(
+            "question_template_id,micro_skill_id,payload"
         )
         if micro_skill_id:
             query = query.eq("micro_skill_id", str(micro_skill_id).strip())
-        candidates = _rows(query.order("question_template_id").execute())
-        if not candidates:
-            return []
-
-        skill_ids = sorted({
-            str(row.get("micro_skill_id") or "").strip()
-            for row in candidates
-            if str(row.get("micro_skill_id") or "").strip()
-        })
-        validator_ids = sorted({
-            str(((row.get("payload") or {}).get("answer_spec") or {}).get("validator_rule_id") or "").strip()
-            for row in candidates
-            if isinstance(row.get("payload"), dict)
-        })
-        if not skill_ids or not validator_ids:
-            return []
-
-        enabled_skills = {
-            str(row.get("micro_skill_id") or "")
-            for row in _rows(
-                _client()
-                .table("curriculum_micro_skills")
-                .select("micro_skill_id")
-                .in_("micro_skill_id", skill_ids)
-                .eq("teacher_review_status", "approved")
-                .eq("runtime_enabled", True)
-                .execute()
-            )
-        }
-        enabled_validators = {
-            str(row.get("validator_rule_id") or "")
-            for row in _rows(
-                _client()
-                .table("curriculum_question_validator_rules")
-                .select("validator_rule_id")
-                .in_("validator_rule_id", validator_ids)
-                .eq("teacher_review_status", "approved")
-                .eq("runtime_enabled", True)
-                .execute()
-            )
-        }
-        return [
-            row
-            for row in candidates
-            if str(row.get("micro_skill_id") or "") in enabled_skills
-            and str(((row.get("payload") or {}).get("answer_spec") or {}).get("validator_rule_id") or "")
-            in enabled_validators
-        ]
+        return _rows(query.order("question_template_id").execute())
     except Exception as exc:
-        # Keep the original database/API error visible in Streamlit logs.  It
-        # must not be replaced by an unhelpful generic message during a future
-        # schema or permission issue.
-        print("PRACTICE TEMPLATE TABLE READ ERROR:", repr(exc), flush=True)
         raise CurriculumRepositoryError(
             "Could not read approved practice templates from the curriculum database."
         ) from exc
 
 
 def _approved_vocabulary(question_template_id: str) -> list[dict[str, Any]]:
-    """Read canonical vocabulary linked to one released template.
-
-    This follows the same direct-table strategy as ``_read_templates``: the
-    link and vocabulary records are the source of truth, and both are checked
-    for the student-runtime approval gate.
-    """
+    """Read the template→canonical-vocabulary links from the runtime view."""
     if not question_template_id:
         return []
     try:
-        links = _rows(
+        rows = _rows(
             _client()
-            .table("curriculum_question_template_vocabulary")
-            .select("vocabulary_id,is_required_before_procedural_hint")
+            .table("curriculum_runtime_question_template_vocabulary")
+            .select("vocabulary_id,is_required_before_procedural_hint,vocabulary_payload")
             .eq("question_template_id", question_template_id)
             .execute()
         )
-        vocabulary_ids = [
-            str(row.get("vocabulary_id") or "")
-            for row in links
-            if str(row.get("vocabulary_id") or "")
-        ]
-        if not vocabulary_ids:
-            return []
-        vocabulary_rows = _rows(
-            _client()
-            .table("curriculum_vocabulary")
-            .select("vocabulary_id,payload")
-            .in_("vocabulary_id", vocabulary_ids)
-            .eq("teacher_review_status", "approved")
-            .eq("runtime_enabled", True)
-            .execute()
-        )
     except Exception as exc:
-        print("PRACTICE VOCABULARY TABLE READ ERROR:", repr(exc), flush=True)
         raise CurriculumRepositoryError(
             "Could not read approved vocabulary from the curriculum database."
         ) from exc
-    payload_by_id = {
-        str(row.get("vocabulary_id") or ""): row.get("payload")
-        for row in vocabulary_rows
-        if isinstance(row.get("payload"), dict)
+    try:
+        support_rows = _rows(
+            _client()
+            .table("curriculum_runtime_question_template_vocabulary_support")
+            .select("question_template_id,vocabulary_id,rephrased_task_prompt,priority,access_check_payload,aliases")
+            .eq("question_template_id", question_template_id)
+            .execute()
+        )
+    except Exception as exc:
+        print("PRACTICE VOCABULARY SUPPORT VIEW UNAVAILABLE:", repr(exc), flush=True)
+        support_rows = []
+    support_by_vocabulary = {
+        str(row.get("vocabulary_id") or ""): row
+        for row in support_rows if row.get("vocabulary_id")
     }
     vocabulary: list[dict[str, Any]] = []
-    for row in links:
-        payload = payload_by_id.get(str(row.get("vocabulary_id") or ""))
-        if not isinstance(payload, dict):
-            continue
+    for row in rows:
+        payload = row.get("vocabulary_payload") if isinstance(row.get("vocabulary_payload"), dict) else {}
+        support = support_by_vocabulary.get(str(row.get("vocabulary_id") or ""), {})
+        access_check = support.get("access_check_payload") if isinstance(support.get("access_check_payload"), dict) else {}
         vocabulary.append(
             {
                 "vocabulary_id": row.get("vocabulary_id"),
                 "canonical_term": payload.get("canonical_term"),
                 "student_friendly_definition_en": payload.get("student_friendly_definition_en"),
                 "is_required_before_procedural_hint": bool(row.get("is_required_before_procedural_hint")),
+                "aliases": list(support.get("aliases") or []),
+                "access_checks": ([access_check] if access_check else []),
+                "rephrased_task_prompt": support.get("rephrased_task_prompt"),
+                "priority": support.get("priority"),
             }
         )
     return vocabulary
@@ -298,7 +227,7 @@ def _to_runtime_task(row: dict[str, Any], rng: random.Random | None = None) -> d
         "prerequisites": [],
         "hints": hints,
         "evidence_rules": [{
-            "evidence_rule_id": (template.get("answer_spec") or {}).get("validator_rule_id"),
+            "evidence_rule_id": str(template.get("evidence_rule_id") or f"{template_id}.VALIDATION"),
             "rule_spec": template.get("evidence_rule") or {},
         }],
         "practice_template": copy.deepcopy(template),
@@ -314,104 +243,39 @@ def get_runtime_practice_catalog() -> list[dict[str, Any]]:
     return [_to_runtime_task(row) for row in _read_templates()]
 
 
-def _ratio(text: Any) -> tuple[Fraction, Fraction] | None:
-    match = re.search(r"([-+]?\d+(?:\.\d+)?)\s*(?::|/|to)\s*([-+]?\d+(?:\.\d+)?)", str(text or ""), re.I)
-    if not match:
-        return None
-    try:
-        left, right = Fraction(match.group(1)), Fraction(match.group(2))
-    except (ValueError, ZeroDivisionError):
-        return None
-    return (left, right) if right else None
-
-
-def _number(value: Any) -> Fraction | None:
-    match = re.search(r"[-+]?\d+(?:\.\d+)?(?:\s*/\s*\d+(?:\.\d+)?)?", str(value or "").replace("$", ""))
-    if not match:
-        return None
-    try:
-        return Fraction(match.group(0).replace(" ", ""))
-    except (ValueError, ZeroDivisionError):
-        return None
-
-
-def _formula(specification: dict[str, Any], values: dict[str, Any]) -> Fraction:
-    def resolve(value: Any) -> Fraction:
-        if isinstance(value, dict):
-            return _formula(value, values)
-        return Fraction(str(values[value])) if isinstance(value, str) and value in values else Fraction(str(value))
-    left, right = resolve(specification["left"]), resolve(specification["right"])
-    operations = {"multiply": left * right, "divide": left / right, "add": left + right, "subtract": left - right}
-    return operations[str(specification["op"])]
-
-
-def _signal(task: dict[str, Any], response: str) -> dict[str, Any] | None:
-    for item in (task.get("practice_instance") or {}).get("misconception_signals") or []:
-        if not isinstance(item, dict):
-            continue
-        if str(response).strip() == str(item.get("option_id") or "").strip():
-            return item
-    return None
-
-
 def evaluate_practice_template_answer(task: dict[str, Any], response: str) -> dict[str, Any]:
-    """Validate an approved, generated instance without an LLM."""
+    """Validate an instance through its own data contract, without an LLM.
+
+    ``answer_spec.validation_contract`` is authored with the template.  The
+    runtime does not know a grade, TEKS, template ID, or legacy validator rule
+    name.  A future course uses the same engine by storing another approved
+    contract.
+    """
     template = task.get("practice_template") if isinstance(task.get("practice_template"), dict) else {}
     instance = task.get("practice_instance") if isinstance(task.get("practice_instance"), dict) else {}
     answer_spec = template.get("answer_spec") if isinstance(template.get("answer_spec"), dict) else {}
-    rule_id = str(answer_spec.get("validator_rule_id") or "")
-    received = str(response or "").strip()
-    result = {"handled": bool(rule_id), "correct": False, "validator_rule_id": rule_id, "misconception": None}
-    if rule_id == "VR_CHOICE":
-        option_id = received
-        matched_option = False
-        for option in instance.get("options") or []:
-            if not isinstance(option, dict):
-                continue
-            if received == str(option.get("option_id") or ""):
-                matched_option = True
-                option_id = received
-                break
-            if received.casefold() == str(option.get("label") or "").casefold():
-                matched_option = True
-                option_id = str(option.get("option_id") or received)
-                break
-        if not matched_option:
-            result["handled"] = False
-            return result
-        result["correct"] = option_id == str(answer_spec.get("correct_option_id") or "")
-        result["misconception"] = None if result["correct"] else _signal(task, option_id)
-    elif rule_id == "VR_ORDERED_RATIO":
-        pair = _ratio(received)
-        if not pair:
-            result["handled"] = False
-            return result
-        parameters = instance.get("parameters") or {}
-        try:
-            expected = (Fraction(str(parameters[answer_spec["numerator_param"]])), Fraction(str(parameters[answer_spec["denominator_param"]])))
-        except (KeyError, ValueError, ZeroDivisionError):
-            expected = None
-        result["correct"] = bool(pair and expected and pair[0] * expected[1] == pair[1] * expected[0])
-        if pair and expected and not result["correct"] and pair[0] * expected[0] == pair[1] * expected[1]:
-            result["misconception"] = next((item for item in (instance.get("misconception_signals") or []) if isinstance(item, dict)), None)
-    elif rule_id == "VR_NUMERIC_FORMULA":
-        submitted = _number(received)
-        if submitted is None:
-            result["handled"] = False
-            return result
-        try:
-            expected = _formula(answer_spec["formula"], instance.get("parameters") or {})
-        except (KeyError, ValueError, ZeroDivisionError):
-            expected = None
-        units = [str(unit).casefold().replace("$", "dollars") for unit in answer_spec.get("accepted_units") or []]
-        normalized = received.casefold().replace("$", "dollars")
-        unit_ok = not answer_spec.get("require_unit") or any(unit in normalized for unit in units)
-        result["correct"] = bool(submitted is not None and expected is not None and submitted == expected and unit_ok)
-        result["misconception"] = None if result["correct"] else _signal(task, received)
-    return result
+    checked = evaluate_validation_contract(
+        contract=answer_spec.get("validation_contract"),
+        response=response,
+        parameters=instance.get("parameters") or {},
+        options=instance.get("options") or [],
+        misconception_signals=instance.get("misconception_signals") or [],
+    )
+    return {
+        "handled": bool(checked.get("handled")),
+        "correct": bool(checked.get("correct")),
+        "answer_status": checked.get("answer_status"),
+        "feedback": checked.get("feedback"),
+        "misconception": checked.get("misconception"),
+        "validation_contract": answer_spec.get("validation_contract") or {},
+    }
 
 
-def record_practice_template_attempt(*, student_id: str, task: dict[str, Any], response: str, validation: dict[str, Any], hint_level: int) -> bool:
+def record_practice_template_attempt(
+    *, student_id: str, task: dict[str, Any], response: str,
+    validation: dict[str, Any], hint_level: int,
+    vocabulary_support_needed: bool | None = None,
+) -> bool:
     if not is_practice_template_task(task):
         return False
     try:
@@ -425,7 +289,10 @@ def record_practice_template_attempt(*, student_id: str, task: dict[str, Any], r
             "correctness": bool(validation.get("correct")),
             "hint_level": min(max(int(hint_level), 0), 5),
             "visual_id": next((item.get("visual_id") for item in task.get("visuals") or [] if isinstance(item, dict)), None),
-            "vocabulary_support_needed": bool(hint_level == 0),
+            "vocabulary_support_needed": (
+                bool(vocabulary_support_needed)
+                if vocabulary_support_needed is not None else False
+            ),
         }).execute()
         return True
     except Exception as exc:

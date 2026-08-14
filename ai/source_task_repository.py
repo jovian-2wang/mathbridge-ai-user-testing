@@ -92,11 +92,32 @@ def _runtime_graph(micro_skill_id: str) -> list[dict[str, Any]]:
         "source_task_id,vocabulary_id,is_required_before_procedural_hint,vocabulary_payload",
         ids=task_ids,
     )
+    # This view arrives with the curriculum-grounding migration.  Keep the
+    # older, already-approved runtime readable during a staged deployment; a
+    # missing optional diagnostic layer must not make source tasks disappear.
+    try:
+        vocabulary_support = _read_rows(
+            "curriculum_runtime_source_task_vocabulary_support",
+            "source_task_id,vocabulary_id,rephrased_task_prompt,priority,access_check_payload,aliases",
+            ids=task_ids,
+        )
+    except CurriculumRepositoryError as exc:
+        print("VOCABULARY SUPPORT VIEW UNAVAILABLE:", repr(exc), flush=True)
+        vocabulary_support = []
     visuals = _read_rows(
         "curriculum_runtime_source_task_visuals",
         "source_task_id,visual_id,visual_role,visual_payload",
         ids=task_ids,
     )
+    try:
+        visual_capabilities = _read_rows(
+            "curriculum_runtime_source_task_visual_capabilities",
+            "source_task_id,visual_id,canonical_representation_name,pedagogical_purpose,supports_vocabulary_ids,supports_misconception_ids,aliases",
+            ids=task_ids,
+        )
+    except CurriculumRepositoryError as exc:
+        print("VISUAL CAPABILITIES VIEW UNAVAILABLE:", repr(exc), flush=True)
+        visual_capabilities = []
     hints = _read_rows(
         "curriculum_runtime_source_task_hints",
         "hint_id,source_task_id,micro_skill_id,level,purpose,hint_text,visual_id",
@@ -118,6 +139,16 @@ def _runtime_graph(micro_skill_id: str) -> list[dict[str, Any]]:
             "evidence_rules": [],
         }
     )
+    support_by_key = {
+        (str(item.get("source_task_id") or ""), str(item.get("vocabulary_id") or "")): item
+        for item in vocabulary_support
+        if item.get("source_task_id") and item.get("vocabulary_id")
+    }
+    visual_capability_by_key = {
+        (str(item.get("source_task_id") or ""), str(item.get("visual_id") or "")): item
+        for item in visual_capabilities
+        if item.get("source_task_id") and item.get("visual_id")
+    }
     for row in prerequisites:
         groups[str(row["source_task_id"])]["prerequisites"].append(
             {"prerequisite_id": row.get("prerequisite_id"), **(row.get("prerequisite_payload") or {})}
@@ -131,16 +162,32 @@ def _runtime_graph(micro_skill_id: str) -> list[dict[str, Any]]:
             }
         )
     for row in vocabulary:
+        support = support_by_key.get(
+            (str(row.get("source_task_id") or ""), str(row.get("vocabulary_id") or "")), {}
+        )
+        support_check = support.get("access_check_payload") if isinstance(support.get("access_check_payload"), dict) else {}
         groups[str(row["source_task_id"])]["vocabulary"].append(
             {
                 "vocabulary_id": row.get("vocabulary_id"),
                 "is_required_before_procedural_hint": bool(row.get("is_required_before_procedural_hint")),
                 **(row.get("vocabulary_payload") or {}),
+                "aliases": list(support.get("aliases") or []),
+                "access_checks": ([support_check] if support_check else []),
+                "rephrased_task_prompt": support.get("rephrased_task_prompt"),
+                "priority": support.get("priority"),
             }
         )
     for row in visuals:
+        capability = visual_capability_by_key.get(
+            (str(row.get("source_task_id") or ""), str(row.get("visual_id") or "")), {}
+        )
         groups[str(row["source_task_id"])]["visuals"].append(
-            {"visual_id": row.get("visual_id"), "visual_role": row.get("visual_role"), **(row.get("visual_payload") or {})}
+            {
+                "visual_id": row.get("visual_id"),
+                "visual_role": row.get("visual_role"),
+                **(row.get("visual_payload") or {}),
+                **capability,
+            }
         )
     for row in hints:
         groups[str(row["source_task_id"])]["hints"].append(row)
@@ -258,31 +305,43 @@ def get_runtime_task_catalog() -> list[dict[str, Any]]:
     gate.  This is intentionally a union at the repository boundary, not a
     local question list or an LLM-generated ``similar`` problem.
     """
-    source_tasks = get_runtime_source_task_catalog()
     try:
-        from ai.practice_template_runtime import get_runtime_practice_catalog
+        rows = _read_rows(
+            "curriculum_runtime_tasks",
+            "source_task_id,micro_skill_id,is_primary,sequence_in_skill,canonical_title,task_summary,task_kind,task_origin",
+            runtime=True,
+        )
+        if rows:
+            return rows
+    except CurriculumRepositoryError as exc:
+        # A partial migration must never make an already-released textbook
+        # task disappear. The final migration installs this view; before then,
+        # the independent approval-gated readers below remain safe.
+        print("UNIFIED TASK VIEW UNAVAILABLE:", repr(exc), flush=True)
 
-        return source_tasks + get_runtime_practice_catalog()
-    except Exception as exc:
-        # A missing practice-table migration or an incomplete Python deploy must
-        # never hide an already approved textbook class task such as R1A.
+    from ai.practice_template_runtime import get_runtime_practice_catalog
+
+    catalog = get_runtime_source_task_catalog()
+    try:
+        catalog.extend(get_runtime_practice_catalog())
+    except CurriculumRepositoryError as exc:
         print("PRACTICE CATALOG UNAVAILABLE:", repr(exc), flush=True)
-        return source_tasks
+    return catalog
 
 
 def get_runtime_task_graph(micro_skill_id: str) -> list[dict[str, Any]]:
     """Return the approved textbook anchors and practice templates for a skill."""
+    from ai.practice_template_runtime import get_runtime_practice_task_graph
+
     normalized = str(micro_skill_id or "").strip()
     if not normalized:
         return []
-    source_tasks = _runtime_graph(normalized)
+    graph = _runtime_graph(normalized)
     try:
-        from ai.practice_template_runtime import get_runtime_practice_task_graph
-
-        return source_tasks + get_runtime_practice_task_graph(normalized)
-    except Exception as exc:
-        print("PRACTICE TASK GRAPH UNAVAILABLE:", repr(exc), flush=True)
-        return source_tasks
+        graph.extend(get_runtime_practice_task_graph(normalized))
+    except CurriculumRepositoryError as exc:
+        print("PRACTICE GRAPH UNAVAILABLE:", repr(exc), flush=True)
+    return graph
 
 
 def get_runtime_micro_skill(micro_skill_id: str) -> dict[str, Any]:
@@ -316,6 +375,93 @@ def get_runtime_micro_skill(micro_skill_id: str) -> dict[str, Any]:
     return {"micro_skill_id": normalized, **payload}
 
 
+def get_runtime_learning_workflow(micro_skill_id: str) -> dict[str, Any]:
+    """Read the reviewed instructional workflow that owns a micro-skill.
+
+    The workflow records the evidence sequence (attempt, vocabulary check,
+    rephrased attempt, misconception confirmation, representation, transfer,
+    and so on). It is a database record rather than a Python Grade/lesson
+    switch. A missing link returns an empty mapping so callers fail closed.
+    """
+    normalized = str(micro_skill_id or "").strip()
+    if not normalized:
+        return {}
+    try:
+        rows = _rows(
+            _client()
+            .table("curriculum_runtime_micro_skill_workflows")
+            .select("micro_skill_id,workflow_id,workflow_payload")
+            .eq("micro_skill_id", normalized)
+            .execute()
+        )
+    except Exception as exc:
+        raise CurriculumRepositoryError(
+            "Could not read the approved micro-skill instructional workflow."
+        ) from exc
+    if not rows:
+        return {}
+    row = rows[0]
+    payload = row.get("workflow_payload") if isinstance(row.get("workflow_payload"), dict) else {}
+    return {"workflow_id": row.get("workflow_id"), **payload}
+
+
+def get_runtime_prerequisite_diagnostics(micro_skill_id: str) -> list[dict[str, Any]]:
+    """Read only reviewed prerequisite checks for the active micro-skill.
+
+    The much larger prerequisite map is a review queue. It is intentionally
+    not a student diagnosis until an author has added this check, an answer
+    contract, and bridge support to a released record.
+    """
+    normalized = str(micro_skill_id or "").strip()
+    if not normalized:
+        return []
+    try:
+        rows = _rows(
+            _client()
+            .table("curriculum_runtime_prerequisite_diagnostics")
+            .select(
+                "diagnostic_id,micro_skill_id,prerequisite_id,sequence,"
+                "diagnostic_prompt,validation_contract,bridge_support_prompt,"
+                "visual_id,source_locator"
+            )
+            .eq("micro_skill_id", normalized)
+            .order("sequence")
+            .execute()
+        )
+    except Exception as exc:
+        raise CurriculumRepositoryError(
+            "Could not read the approved prerequisite diagnostics."
+        ) from exc
+    return rows
+
+
+def get_runtime_student_learning_events(
+    *, student_id: str, micro_skill_id: str, limit: int = 20
+) -> list[dict[str, Any]]:
+    """Read approved event history for teacher review; no score is computed."""
+    if not str(student_id or "").strip() or not str(micro_skill_id or "").strip():
+        return []
+    try:
+        response = (
+            _client()
+            .table("curriculum_runtime_student_learning_evidence")
+            .select(
+                "event_type,outcome,correctness,hint_level,vocabulary_status,"
+                "math_performance,payload,created_at"
+            )
+            .eq("student_id", str(student_id))
+            .eq("micro_skill_id", str(micro_skill_id))
+            .order("created_at")
+            .limit(min(max(int(limit), 1), 100))
+            .execute()
+        )
+        return _rows(response)
+    except Exception as exc:
+        raise CurriculumRepositoryError(
+            "Could not read the approved curriculum learning evidence."
+        ) from exc
+
+
 def get_source_task_runtime_context(source_task: dict[str, Any]) -> dict[str, Any]:
     """Build the student-facing curriculum context from one approved graph.
 
@@ -326,8 +472,21 @@ def get_source_task_runtime_context(source_task: dict[str, Any]) -> dict[str, An
     if not task.get("source_task_id"):
         return {}
     micro_skill = get_runtime_micro_skill(str(task.get("micro_skill_id") or ""))
+    try:
+        workflow = get_runtime_learning_workflow(str(task.get("micro_skill_id") or ""))
+    except CurriculumRepositoryError as exc:
+        print("LEARNING WORKFLOW READ ERROR:", repr(exc), flush=True)
+        workflow = {}
+    try:
+        prerequisite_diagnostics = get_runtime_prerequisite_diagnostics(
+            str(task.get("micro_skill_id") or "")
+        )
+    except CurriculumRepositoryError as exc:
+        print("PREREQUISITE DIAGNOSTIC READ ERROR:", repr(exc), flush=True)
+        prerequisite_diagnostics = []
     vocabulary = [
         {
+            **item,
             "vocabulary_id": item.get("vocabulary_id"),
             "term": item.get("canonical_term") or item.get("term"),
             "definition": (
@@ -363,9 +522,11 @@ def get_source_task_runtime_context(source_task: dict[str, Any]) -> dict[str, An
         "task_summary": task.get("task_summary"),
         "task_spec": task.get("task_spec") or {},
         "micro_skill": micro_skill,
+        "learning_workflow": workflow,
         "vocabulary": vocabulary,
         "misconceptions": misconceptions,
         "prerequisites": prerequisites,
+        "prerequisite_diagnostics": prerequisite_diagnostics,
         "hints": list(task.get("hints") or []),
         "visuals": list(task.get("visuals") or []),
         "evidence_rules": list(task.get("evidence_rules") or []),
@@ -387,22 +548,18 @@ def resolve_runtime_source_task(student_message: str) -> dict[str, Any] | None:
         "source_task_id,lesson_id,activity_code,canonical_title,student_page_start,student_page_end,task_summary,task_spec,micro_skill_id,is_primary,sequence_in_skill",
         runtime=True,
     )
-    scored: list[tuple[int, dict[str, Any]]] = []
+    matched: list[dict[str, Any]] = []
     for task in candidates:
         task_spec = task.get("task_spec") or {}
         terms = task_spec.get("routing_terms") if isinstance(task_spec, dict) else []
         if not isinstance(terms, list):
             continue
         normalized_terms = [str(term).casefold().strip() for term in terms if str(term).strip()]
-        score = sum(1 for term in normalized_terms if term in text)
-        if score:
-            scored.append((score, task))
-    if not scored:
+        if any(term in text for term in normalized_terms):
+            matched.append(task)
+    if len(matched) != 1:
         return None
-    scored.sort(key=lambda item: (-item[0], int(item[1].get("sequence_in_skill") or 0)))
-    if len(scored) > 1 and scored[0][0] == scored[1][0]:
-        return None
-    selected = scored[0][1]
+    selected = matched[0]
     graph = _runtime_graph(str(selected.get("micro_skill_id") or ""))
     return next(
         (item for item in graph if item.get("source_task_id") == selected.get("source_task_id")),
@@ -411,7 +568,11 @@ def resolve_runtime_source_task(student_message: str) -> dict[str, Any] | None:
 
 
 def get_source_task_visual_plan(
-    source_task: dict[str, Any], *, hint_level: int = 0
+    source_task: dict[str, Any], *, hint_level: int = 0,
+    requested_visual_id: str | None = None,
+    requested_visual_role: str | None = None,
+    vocabulary_ids: Iterable[str] | None = None,
+    misconception_id: str | None = None,
 ) -> dict[str, Any]:
     """Return an executable, database-authored visual plan for one task.
 
@@ -419,15 +580,36 @@ def get_source_task_visual_plan(
     *name* but no renderer specification, the UI shows no visual rather than
     letting an LLM invent colors, quantities, or objects.
     """
-    visuals = source_task.get("visuals") or []
+    visuals = [item for item in source_task.get("visuals") or [] if isinstance(item, dict)]
+
+    # The tutor may name one approved visual ID after seeing the task's
+    # database-provided candidates. This function only performs exact ID
+    # validation; it does not assign points, infer a barrier, or rank visuals.
+    # If the tutor did not request one, the author-designated required visual
+    # remains the explicit task default.
     required_visual = next(
         (
             visual
             for visual in visuals
-            if isinstance(visual, dict) and visual.get("visual_role") == "required"
+            if requested_visual_id
+            and str(visual.get("visual_id") or "") == str(requested_visual_id)
         ),
         None,
     )
+    if required_visual is None and requested_visual_role:
+        required_visual = next(
+            (
+                visual
+                for visual in visuals
+                if str(visual.get("visual_role") or "") == str(requested_visual_role)
+            ),
+            None,
+        )
+    if required_visual is None:
+        required_visual = next(
+            (visual for visual in visuals if visual.get("visual_role") == "required"),
+            None,
+        )
     if not isinstance(required_visual, dict):
         return {
             "needs_visual": False,
@@ -454,31 +636,19 @@ def get_source_task_visual_plan(
             "visual_data": {},
             "reason": "The approved visual is scheduled for the third hint or a direct request.",
         }
-    if renderer not in {"named_count_model", "ratio_table", "double_number_line"}:
+    if not renderer:
         return {
             "needs_visual": False,
             "visual_type": "none",
             "visual_data": {},
-            "reason": f"Unsupported reviewed-task renderer: {renderer or 'missing'}.",
-        }
-
-    if renderer == "named_count_model" and (
-        not isinstance(visual_spec.get("groups"), list) or not visual_spec.get("groups")
-    ):
-        return {
-            "needs_visual": False,
-            "visual_type": "none",
-            "visual_data": {},
-            "reason": "The approved count-model visual has no groups.",
+            "reason": "The required visual has no approved renderer name.",
         }
 
     return {
         "needs_visual": True,
-        "visual_type": {
-            "named_count_model": "source_task_count_model",
-            "ratio_table": "source_task_ratio_table",
-            "double_number_line": "source_task_double_number_line",
-        }[renderer],
+        # Renderer names are data. The visual runtime owns the generic
+        # capability registry, so a new grade/module never adds a mapping here.
+        "visual_type": f"curriculum:{renderer}",
         "visual_data": deepcopy(visual_spec),
         "image_caption": str(
             visual_spec.get("caption")
@@ -502,6 +672,7 @@ def record_source_task_answer_evidence(
     answer_status: str = "not_yet_validated",
     matched_relationship_ids: Iterable[str] | None = None,
     explanation_quality: str = "not_yet_validated",
+    vocabulary_support_needed: bool | None = None,
 ) -> bool:
     """Persist an auditable answer attempt without assigning mastery.
 
@@ -541,7 +712,10 @@ def record_source_task_answer_evidence(
         ),
         "explanation_quality": explanation_quality,
         "hint_level": min(max(int(hint_level), 0), 5),
-        "vocabulary_support_needed": bool(hint_level >= 1),
+        "vocabulary_support_needed": (
+            bool(vocabulary_support_needed)
+            if vocabulary_support_needed is not None else bool(hint_level >= 1)
+        ),
         "source_task_id": str(source_task.get("source_task_id") or ""),
         "evidence_rule_id": rule.get("evidence_rule_id"),
         "source_task_hint_id": visible_hint.get("hint_id") if isinstance(visible_hint, dict) else None,
@@ -571,6 +745,9 @@ __all__ = [
     "get_runtime_source_task_catalog",
     "get_runtime_source_task_graph",
     "get_runtime_micro_skill",
+    "get_runtime_learning_workflow",
+    "get_runtime_prerequisite_diagnostics",
+    "get_runtime_student_learning_events",
     "get_source_task_runtime_context",
     "resolve_runtime_source_task",
     "get_source_task_visual_plan",

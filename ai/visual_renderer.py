@@ -37,16 +37,36 @@ def _font(size: int, bold: bool = False) -> ImageFont.ImageFont:
     return ImageFont.load_default()
 
 
+def _canonical_renderer(visual_type: str) -> str:
+    """Normalise transport names without attaching them to a curriculum unit."""
+    name = str(visual_type or "").strip()
+    if name.startswith("curriculum:"):
+        name = name.split(":", 1)[1]
+    aliases = {
+        "named_count_model": "count_model",
+        "bar_model": "tape_diagram",
+        "fraction_area_model": "area_model",
+    }
+    return aliases.get(name, name)
+
+
 def create_visual(
     visual_type: str,
     visual_data: dict[str, Any],
 ) -> Image.Image | None:
-    """Render one approved visual type; reject every legacy or invented type."""
+    """Render an approved generic representation selected by the database.
+
+    ``visual_type`` is a data value from the visual record. The registry names
+    reusable mathematical representations, rather than units or lessons.
+    Unsupported future representations fail closed until their one generic
+    renderer is added and reviewed.
+    """
     if not isinstance(visual_data, dict):
         return None
     try:
-        if visual_type == "source_task_count_model":
-            return _create_source_task_count_model(
+        renderer = _canonical_renderer(visual_type)
+        if renderer == "count_model":
+            return _create_count_model(
                 title=str(visual_data.get("title") or "Reviewed class-task model"),
                 caption=str(visual_data.get("caption") or ""),
                 instruction=str(visual_data.get("instruction") or ""),
@@ -55,10 +75,18 @@ def create_visual(
                 object_singular=str(visual_data.get("object_singular") or "object"),
                 object_plural=str(visual_data.get("object_plural") or "objects"),
             )
-        if visual_type == "source_task_ratio_table":
+        if renderer == "ratio_table":
             return _create_ratio_table(visual_data)
-        if visual_type == "source_task_double_number_line":
+        if renderer == "double_number_line":
             return _create_double_number_line(visual_data)
+        if renderer == "number_line":
+            return _create_number_line(visual_data)
+        if renderer == "tape_diagram":
+            return _create_tape_diagram(visual_data)
+        if renderer == "area_model":
+            return _create_area_model(visual_data)
+        if renderer == "coordinate_graph":
+            return _create_coordinate_graph(visual_data)
         return None
     except (TypeError, ValueError):
         return None
@@ -70,7 +98,7 @@ def _approved_hex_color(value: Any) -> str | None:
     return color if re.fullmatch(r"#[0-9a-fA-F]{6}", color) else None
 
 
-def _create_source_task_count_model(
+def _create_count_model(
     *,
     title: str,
     caption: str,
@@ -257,4 +285,177 @@ def _create_double_number_line(specification: dict[str, Any]) -> Image.Image | N
     caption = str(specification.get("caption") or "")
     if caption:
         draw.text((65, height - 45), caption, fill="#4B5563", font=body_font)
+    return image
+
+
+def _visual_parameters(specification: dict[str, Any]) -> dict[str, Any] | None:
+    parameters = specification.get("parameters")
+    return parameters if isinstance(parameters, dict) else None
+
+
+def _create_number_line(specification: dict[str, Any]) -> Image.Image | None:
+    """Draw an explicit interval, ticks, and points from the visual record."""
+    parameters = _visual_parameters(specification)
+    if not parameters:
+        return None
+    try:
+        start = float(parameters["start"])
+        end = float(parameters["end"])
+        ticks = [float(value) for value in parameters.get("ticks") or []]
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not start < end or not ticks or len(ticks) > 20 or any(value < start or value > end for value in ticks):
+        return None
+    points = [item for item in parameters.get("points") or [] if isinstance(item, dict)]
+    if len(points) > 10:
+        return None
+    width, height, x0, x1, y = 1200, 300, 110, 1090, 160
+    image = Image.new("RGB", (width, height), "white")
+    draw = ImageDraw.Draw(image)
+    title_font, body_font = _font(32, True), _font(23)
+    draw.text((65, 30), str(specification.get("title") or "Approved number line"), fill="#1F2937", font=title_font)
+    draw.line((x0, y, x1, y), fill="#1F2937", width=4)
+    scale = lambda value: x0 + (value - start) / (end - start) * (x1 - x0)
+    for value in ticks:
+        x = scale(value)
+        draw.line((x, y - 12, x, y + 12), fill="#475569", width=3)
+        draw.text((x - 18, y + 22), str(int(value) if value.is_integer() else value), fill="#111827", font=body_font)
+    for item in points:
+        try:
+            value = float(item["value"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        if value < start or value > end:
+            return None
+        x = scale(value)
+        color = _approved_hex_color(item.get("color")) or "#2563EB"
+        draw.ellipse([x - 10, y - 10, x + 10, y + 10], fill=color, outline="#1F2937", width=2)
+        label = str(item.get("label") or "").strip()
+        if label:
+            draw.text((x - 25, y - 48), label, fill="#111827", font=body_font)
+    return image
+
+
+def _create_tape_diagram(specification: dict[str, Any]) -> Image.Image | None:
+    """Draw labelled part/whole bars using only approved segment data."""
+    parameters = _visual_parameters(specification)
+    if not parameters:
+        return None
+    bars = [item for item in parameters.get("bars") or [] if isinstance(item, dict)]
+    if not bars or len(bars) > 5:
+        return None
+    width, height = 1200, 160 + 120 * len(bars)
+    image = Image.new("RGB", (width, height), "white")
+    draw = ImageDraw.Draw(image)
+    title_font, label_font, body_font = _font(32, True), _font(22, True), _font(21)
+    draw.text((65, 30), str(specification.get("title") or "Approved tape diagram"), fill="#1F2937", font=title_font)
+    for index, bar in enumerate(bars):
+        segments = [item for item in bar.get("segments") or [] if isinstance(item, dict)]
+        if not segments or len(segments) > 20:
+            return None
+        weights = []
+        for segment in segments:
+            try:
+                weight = float(segment.get("parts", 1))
+            except (TypeError, ValueError):
+                return None
+            if weight <= 0:
+                return None
+            weights.append(weight)
+        y, x, span = 100 + 120 * index, 260, 780
+        draw.text((65, y + 25), str(bar.get("label") or ""), fill="#111827", font=label_font)
+        total = sum(weights)
+        cursor = x
+        for segment, weight in zip(segments, weights):
+            segment_width = span * weight / total
+            color = _approved_hex_color(segment.get("color")) or "#BFDBFE"
+            draw.rectangle([cursor, y, cursor + segment_width, y + 58], fill=color, outline="#334155", width=2)
+            label = str(segment.get("label") or "").strip()
+            if label:
+                draw.text((cursor + 8, y + 18), label, fill="#111827", font=body_font)
+            cursor += segment_width
+    return image
+
+
+def _create_area_model(specification: dict[str, Any]) -> Image.Image | None:
+    """Draw a data-declared grid for fraction, decimal, or multiplication models."""
+    parameters = _visual_parameters(specification)
+    if not parameters:
+        return None
+    try:
+        rows, columns = int(parameters["rows"]), int(parameters["columns"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not 1 <= rows <= 20 or not 1 <= columns <= 20:
+        return None
+    shaded = parameters.get("shaded_cells") or []
+    if not isinstance(shaded, list) or len(shaded) > rows * columns:
+        return None
+    cells: set[tuple[int, int]] = set()
+    for cell in shaded:
+        if not isinstance(cell, dict):
+            return None
+        try:
+            position = (int(cell["row"]), int(cell["column"]))
+        except (KeyError, TypeError, ValueError):
+            return None
+        if not 0 <= position[0] < rows or not 0 <= position[1] < columns:
+            return None
+        cells.add(position)
+    fill = _approved_hex_color(parameters.get("shaded_color")) or "#60A5FA"
+    cell_size = min(60, 820 // max(rows, columns))
+    width, height, x0, y0 = 1200, 180 + rows * cell_size, 220, 125
+    image = Image.new("RGB", (width, height), "white")
+    draw = ImageDraw.Draw(image)
+    draw.text((65, 30), str(specification.get("title") or "Approved area model"), fill="#1F2937", font=_font(32, True))
+    for row in range(rows):
+        for column in range(columns):
+            x, y = x0 + column * cell_size, y0 + row * cell_size
+            draw.rectangle([x, y, x + cell_size, y + cell_size], fill=fill if (row, column) in cells else "#FFFFFF", outline="#475569", width=2)
+    return image
+
+
+def _create_coordinate_graph(specification: dict[str, Any]) -> Image.Image | None:
+    """Draw a small coordinate plane from declared bounds and labelled points."""
+    parameters = _visual_parameters(specification)
+    if not parameters:
+        return None
+    try:
+        x_min, x_max = float(parameters["x_min"]), float(parameters["x_max"])
+        y_min, y_max = float(parameters["y_min"]), float(parameters["y_max"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not x_min < x_max or not y_min < y_max:
+        return None
+    points = [item for item in parameters.get("points") or [] if isinstance(item, dict)]
+    if len(points) > 20:
+        return None
+    width, height, left, top, right, bottom = 1200, 760, 140, 120, 1080, 650
+    image = Image.new("RGB", (width, height), "white")
+    draw = ImageDraw.Draw(image)
+    title_font, body_font = _font(32, True), _font(21)
+    draw.text((65, 30), str(specification.get("title") or "Approved coordinate graph"), fill="#1F2937", font=title_font)
+    x_scale = lambda value: left + (value - x_min) / (x_max - x_min) * (right - left)
+    y_scale = lambda value: bottom - (value - y_min) / (y_max - y_min) * (bottom - top)
+    for fraction in range(0, 11):
+        x, y = left + fraction * (right - left) / 10, top + fraction * (bottom - top) / 10
+        draw.line((x, top, x, bottom), fill="#E2E8F0", width=1)
+        draw.line((left, y, right, y), fill="#E2E8F0", width=1)
+    if x_min <= 0 <= x_max:
+        draw.line((x_scale(0), top, x_scale(0), bottom), fill="#334155", width=3)
+    if y_min <= 0 <= y_max:
+        draw.line((left, y_scale(0), right, y_scale(0)), fill="#334155", width=3)
+    for point in points:
+        try:
+            x_value, y_value = float(point["x"]), float(point["y"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        if not x_min <= x_value <= x_max or not y_min <= y_value <= y_max:
+            return None
+        x, y = x_scale(x_value), y_scale(y_value)
+        color = _approved_hex_color(point.get("color")) or "#2563EB"
+        draw.ellipse([x - 7, y - 7, x + 7, y + 7], fill=color, outline="#1F2937", width=2)
+        label = str(point.get("label") or "").strip()
+        if label:
+            draw.text((x + 10, y - 28), label, fill="#111827", font=body_font)
     return image
