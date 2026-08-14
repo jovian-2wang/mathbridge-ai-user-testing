@@ -26,6 +26,13 @@ from ai.source_task_repository import (
     record_source_task_answer_evidence,
     resolve_runtime_source_task,
 )
+from ai.curriculum_grounding import (
+    current_step,
+    current_step_kind,
+    initial_learning_state,
+    normalise_learning_state,
+)
+from ai.learning_evidence import record_curriculum_learning_event
 from ai.practice_template_runtime import (
     is_practice_template_task,
     record_practice_template_attempt,
@@ -44,8 +51,11 @@ from memory.student_memory import (
 
 def _source_task_label(row: dict[str, Any]) -> str:
     title = str(row.get("canonical_title") or row.get("source_task_id") or "")
+    task_kind = str(row.get("task_kind") or "")
+    origin = str(row.get("task_origin") or "")
     kind = "Class task" if row.get("is_primary") else (
-        "Practice" if row.get("task_kind") == "practice_template" else "Extension"
+        "Practice" if task_kind in {"practice_template", "staar_aligned_original"}
+        or origin in {"original", "staar_indexed_original"} else "Extension"
     )
     return f"{kind}: {title}"
 
@@ -112,7 +122,9 @@ def _active_source_task() -> dict[str, Any] | None:
         return None
 
 
-def _activate_source_task(task: dict[str, Any]) -> bool:
+def _activate_source_task(
+    task: dict[str, Any], *, learning_state_override: dict[str, Any] | None = None
+) -> bool:
     task_id = str(task.get("source_task_id") or "")
     micro_skill_id = str(task.get("micro_skill_id") or "")
     if not task_id or not micro_skill_id:
@@ -123,6 +135,17 @@ def _activate_source_task(task: dict[str, Any]) -> bool:
     st.session_state.current_problem_text = _source_task_student_prompt(task)
     st.session_state.problem_solved = False
     st.session_state.hint_level = 0
+    try:
+        runtime = get_source_task_runtime_context(task)
+        workflow = runtime.get("learning_workflow") or {}
+    except Exception as exc:
+        print("LEARNING WORKFLOW CONTEXT ERROR:", repr(exc), flush=True)
+        workflow = {}
+    state = (
+        normalise_learning_state(learning_state_override, workflow)
+        if learning_state_override else initial_learning_state(workflow)
+    )
+    st.session_state.learning_step_state = state
     plan = get_source_task_visual_plan(task, hint_level=0)
     shown_visual_ids = set()
     if plan.get("needs_visual") and plan.get("visual_id"):
@@ -145,11 +168,12 @@ def _activate_source_task(task: dict[str, Any]) -> bool:
 
 
 def _activate_approved_similar_task() -> None:
-    """Move to another released task in the same database micro-skill.
+    """Move through released transfer tasks in the same data-linked skill.
 
-    This replaces the old arbitrary practice generator. A similarly targeted
-    task must already have its own approved vocabulary, hints, visual, and
-    evidence rule; otherwise the button explains that no valid variant exists.
+    The ordered pool can contain textbook anchors, STAAR-indexed original
+    practice, and other original tasks.  This function knows none of their
+    titles or grades; it reads the approved task graph and the author-set
+    sequence instead of generating or hard-coding an exercise.
     """
     active = _active_source_task()
     if not active:
@@ -163,30 +187,60 @@ def _activate_approved_similar_task() -> None:
         print("SIMILAR TASK READ ERROR:", repr(exc), flush=True)
         st.warning("Approved similar tasks could not be loaded.")
         return
-    # ``get_runtime_task_graph`` is the union of the approved textbook anchor
-    # and released original practice templates.  Prefer a template when the
-    # current task is a textbook anchor, so Similar problem does what its
-    # label promises instead of jumping to a different class anchor first.
+    active_id = str(active.get("source_task_id") or "")
+    skill_id = str(active.get("micro_skill_id") or "")
+    try:
+        active_runtime = get_source_task_runtime_context(active)
+        workflow = active_runtime.get("learning_workflow") or {}
+        learning_state = normalise_learning_state(
+            st.session_state.get("learning_step_state"), workflow
+        )
+    except Exception as exc:
+        print("SIMILAR WORKFLOW READ ERROR:", repr(exc), flush=True)
+        workflow, learning_state = {}, {}
+    if workflow and current_step_kind(workflow, learning_state) not in {"similar", "transfer"}:
+        st.info("Complete the current approved evidence step before moving to a similar task.")
+        return
+    ordered = sorted(
+        (task for task in tasks if task.get("source_task_id")),
+        key=lambda task: (
+            int((task.get("task_spec") or {}).get("similarity_sequence") or task.get("sequence_in_skill") or 0),
+            str(task.get("source_task_id") or ""),
+        ),
+    )
+    history_by_skill = st.session_state.get("similar_task_history") or {}
+    seen = set(history_by_skill.get(skill_id) or [])
     alternatives = [
-        task
-        for task in tasks
-        if str(task.get("source_task_id") or "")
-        != str(active.get("source_task_id") or "")
+        task for task in ordered
+        if str(task.get("source_task_id") or "") not in seen | {active_id}
     ]
+    if not alternatives:
+        # One full cycle is complete. Restart the author-approved progression
+        # without ever choosing an unapproved or generated task.
+        seen = {active_id}
+        alternatives = [
+            task for task in ordered
+            if str(task.get("source_task_id") or "") not in seen
+        ]
     if not alternatives:
         st.info(
             "No other teacher-approved similar task has been released for this "
             "micro-skill yet. Add an approved practice task to enable this button."
         )
         return
-    preferred = next(
-        (
-            task for task in alternatives
-            if str(task.get("task_kind") or "") == "practice_template"
-        ),
-        alternatives[0],
-    )
-    _activate_source_task(preferred)
+    selected = alternatives[0]
+    history_by_skill[skill_id] = list(seen | {active_id, str(selected.get("source_task_id") or "")})
+    st.session_state.similar_task_history = history_by_skill
+    if learning_state:
+        record_curriculum_learning_event(
+            student_id=str(st.session_state.active_student_id),
+            task=active,
+            learning_state=learning_state,
+            event_type="similar_task_selected",
+            outcome="similar_task_selected",
+            payload={"next_source_task_id": selected.get("source_task_id")},
+        )
+    _activate_source_task(selected, learning_state_override=learning_state or None)
     st.rerun()
 
 
@@ -236,22 +290,22 @@ def _language_preference(student: dict[str, Any]) -> str:
 
 
 def _build_signals(
-    *, source_task: dict[str, Any] | None, response_payload: dict[str, Any], hint_level: int
+    *, source_task: dict[str, Any] | None, response_payload: dict[str, Any], hint_level: int,
+    learning_state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     support_count = int(st.session_state.get("support_request_count", 0))
     engagement = "Moderate" if len(st.session_state.get("chat_history", [])) >= 4 else "Low"
     if not source_task:
         return {
-            "concept": "No approved curriculum task selected",
+            "concept": "General math support (not yet curriculum-tracked)",
             "misconception": "—",
-            "hints_used": f"{support_count} student help request(s)",
+            "hints_used": "Not tracked without an approved task",
             "engagement": engagement,
-            "next_support": "Choose a teacher-approved class task.",
+            "next_support": "Ask a math question, or choose an approved task to track skill evidence.",
             "skill_diagnosis": {
-                "target_skill": "Not available until a task is selected",
-                "mastery_judgment": "No curriculum evidence recorded.",
+                "target_skill": "No approved micro-skill selected",
                 "confidence": "not_available",
-                "next_diagnostic_question": "Choose a teacher-approved class task.",
+                "next_diagnostic_question": "Choose an approved task when you want tracked feedback.",
                 "missing_prerequisite_skills": [],
                 "possible_misconceptions": [],
             },
@@ -310,12 +364,14 @@ def _build_signals(
         # a generic model guess based on conversation keywords.
         "misconception": possible[0] if possible else "—",
         "hints_used": f"{support_count} student help request(s)",
+        "vocabulary_access": str((learning_state or {}).get("vocabulary_status") or "not checked"),
+        "learning_step": str((current_step(runtime.get("learning_workflow") or {}, learning_state) or {}).get("step_kind") or "not released"),
+        "confirmed_misconception": str((learning_state or {}).get("confirmed_misconception_id") or "—"),
         "engagement": engagement,
         "next_support": next_support,
         "skill_diagnosis": {
             "target_skill": target_skill,
-            "mastery_judgment": "Evidence is recorded for teacher review; mastery is not inferred from this turn.",
-            "confidence": "database_governed",
+            "confidence": "approved_task_evidence",
             "next_diagnostic_question": next_support,
             "missing_prerequisite_skills": runtime.get("prerequisites") or [],
             "possible_misconceptions": possible,
@@ -328,7 +384,7 @@ def _build_signals(
     }
 
 
-def _record_turn(user_text: str) -> None:
+def _record_turn(user_text: str, *, student_intent_override: str | None = None) -> None:
     started = time.perf_counter()
     student_id = str(st.session_state.active_student_id)
     student = load_student(student_id)
@@ -342,6 +398,7 @@ def _record_turn(user_text: str) -> None:
             _activate_source_task(source_task)
 
     hint_level = int(st.session_state.get("hint_level", 0))
+    learning_state = st.session_state.get("learning_step_state") or {}
     st.session_state.session_saved = False
     st.session_state.chat_history.append({"role": "user", "content": user_text})
     context = build_contextualization_context(
@@ -359,15 +416,33 @@ def _record_turn(user_text: str) -> None:
             contextualization_context=context,
             response_language=_language_preference(student),
             source_task=source_task,
+            student_intent_override=student_intent_override,
+            learning_state=learning_state,
         )
+
+    next_learning_state = response_payload.get("learning_state")
+    if isinstance(next_learning_state, dict):
+        st.session_state.learning_step_state = next_learning_state
+        st.session_state.hint_level = min(max(int(next_learning_state.get("hint_level") or 0), 0), 5)
+    else:
+        next_learning_state = learning_state
 
     is_answer_attempt = bool(response_payload.get("is_answer_attempt"))
     task_complete = bool(response_payload.get("is_correct_answer"))
     if task_complete and bool(response_payload.get("source_task_evaluation")):
         st.session_state.problem_solved = True
-    if source_task:
+    if source_task and not isinstance(response_payload.get("learning_state"), dict) and str(response_payload.get("student_intent") or "") == "request_hint":
         st.session_state.hint_level = min(hint_level + 1, 5)
-    if source_task and is_answer_attempt:
+    math_performance = str(response_payload.get("math_performance") or next_learning_state.get("math_performance") or "")
+    # The legacy answer tables retain deterministic answer audit records only
+    # after language access has been resolved.  The normalized ledger below
+    # records *every* workflow step, including vocabulary evidence.
+    if source_task and is_answer_attempt and math_performance != "language_barrier_unresolved":
+        vocabulary_support_needed = (
+            str(response_payload.get("vocabulary_status") or next_learning_state.get("vocabulary_status") or "")
+            in {"vocabulary_support_needed", "successful_after_rephrasing"}
+            or math_performance == "successful_after_rephrasing"
+        )
         if is_practice_template_task(source_task):
             record_practice_template_attempt(
                 student_id=student_id,
@@ -375,6 +450,7 @@ def _record_turn(user_text: str) -> None:
                 response=user_text,
                 validation=response_payload.get("practice_template_validation") or {},
                 hint_level=hint_level,
+                vocabulary_support_needed=vocabulary_support_needed,
             )
         else:
             record_source_task_answer_evidence(
@@ -387,12 +463,39 @@ def _record_turn(user_text: str) -> None:
                 answer_status=str(response_payload.get("answer_status") or "not_yet_validated"),
                 matched_relationship_ids=response_payload.get("matched_relationship_ids", []),
                 explanation_quality=str(response_payload.get("explanation_quality") or "not_yet_validated"),
+                vocabulary_support_needed=vocabulary_support_needed,
             )
     if source_task and not is_answer_attempt:
         st.session_state.support_request_count = int(st.session_state.get("support_request_count", 0)) + 1
 
+    if source_task:
+        record_curriculum_learning_event(
+            student_id=student_id,
+            task=source_task,
+            learning_state=next_learning_state if isinstance(next_learning_state, dict) else {},
+            event_type=str(response_payload.get("learning_event_type") or ("answer_attempt" if is_answer_attempt else "student_support_turn")),
+            outcome=str(response_payload.get("learning_outcome") or response_payload.get("answer_status") or "not_yet_classified"),
+            correctness=(bool(response_payload.get("evidence_is_correct")) if is_answer_attempt else None),
+            vocabulary_status=str(response_payload.get("vocabulary_status") or next_learning_state.get("vocabulary_status") or "not_checked"),
+            vocabulary_ids=list(next_learning_state.get("vocabulary_ids") or []),
+            math_performance=math_performance or "not_yet_classified",
+            possible_misconception_id=str(response_payload.get("possible_misconception_id") or next_learning_state.get("possible_misconception_id") or ""),
+            confirmed_misconception_id=str(response_payload.get("confirmed_misconception_id") or next_learning_state.get("confirmed_misconception_id") or ""),
+            response_text=user_text,
+            payload={
+                "answer_status": response_payload.get("answer_status"),
+                "explanation_quality": response_payload.get("explanation_quality"),
+                "workflow_transition": response_payload.get("workflow_transition"),
+            },
+        )
+
     visual_plan = get_source_task_visual_plan(
-        source_task, hint_level=st.session_state.get("hint_level", 0)
+        source_task,
+        hint_level=st.session_state.get("hint_level", 0),
+        requested_visual_id=response_payload.get("requested_visual_id"),
+        requested_visual_role=response_payload.get("requested_visual_role"),
+        vocabulary_ids=next_learning_state.get("vocabulary_ids") if isinstance(next_learning_state, dict) else [],
+        misconception_id=str(next_learning_state.get("possible_misconception_id") or "") if isinstance(next_learning_state, dict) else "",
     ) if source_task else {}
     visual_id = str(visual_plan.get("visual_id") or "")
     shown_visual_ids = set(st.session_state.get("shown_visual_ids") or [])
@@ -418,11 +521,13 @@ def _record_turn(user_text: str) -> None:
         source_task=source_task,
         response_payload=response_payload,
         hint_level=hint_level,
+        learning_state=next_learning_state if isinstance(next_learning_state, dict) else {},
     )
     st.session_state.signals = signals
     st.session_state.current_topic = signals.get("concept")
-    update_signals(student_id, signals)
-    update_weekly_summary(student_id)
+    if source_task:
+        update_signals(student_id, signals)
+        update_weekly_summary(student_id)
     st.session_state.last_timings = {
         "source_task_runtime": time.perf_counter() - started,
         "is_answer_attempt": 1.0 if is_answer_attempt else 0.0,
@@ -454,7 +559,10 @@ def _render_signals() -> None:
     st.subheader("Learning Evidence")
     for label, key in (
         ("Micro-skill", "concept"),
+        ("Current learning step", "learning_step"),
+        ("Vocabulary access", "vocabulary_access"),
         ("Possible misconception", "misconception"),
+        ("Confirmed misconception", "confirmed_misconception"),
         ("Hint usage", "hints_used"),
         ("Next support", "next_support"),
     ):
@@ -466,7 +574,6 @@ def _render_signals() -> None:
         with st.expander("Database-governed diagnosis", expanded=False):
             for label, key in (
                 ("Target skill", "target_skill"),
-                ("Mastery", "mastery_judgment"),
                 ("Next check", "next_diagnostic_question"),
             ):
                 if diagnosis.get(key):
@@ -549,7 +656,9 @@ def _init_state() -> None:
         "active_source_task_id": "",
         "active_source_task_micro_skill_id": "",
         "active_task_snapshot": {},
+        "similar_task_history": {},
         "shown_visual_ids": set(),
+        "learning_step_state": {},
     }
     for key, value in defaults.items():
         if key not in st.session_state:
@@ -580,7 +689,9 @@ def _start_new_session() -> None:
     st.session_state.active_source_task_id = ""
     st.session_state.active_source_task_micro_skill_id = ""
     st.session_state.active_task_snapshot = {}
+    st.session_state.similar_task_history = {}
     st.session_state.shown_visual_ids = set()
+    st.session_state.learning_step_state = {}
     st.session_state.source_task_picker = ""
     st.rerun()
 
@@ -622,11 +733,17 @@ def render() -> None:
 
     left, right = st.columns([2.2, 1])
     with left:
-        st.subheader("Student Chat: Approved Class Tasks")
+        st.subheader("Student Chat")
+        st.caption("Choose an approved task for curriculum-tracked tutoring, or ask a general math question.")
         _render_source_task_picker()
         _render_messages()
         if st.session_state.get("problem_solved"):
             st.success("The approved validator marked this task complete.")
+        if _active_source_task() and st.button("💡 Next approved support step", use_container_width=True):
+            _record_turn(
+                "Please give me the next approved hint.",
+                student_intent_override="request_hint",
+            )
         if st.button("🔄 Similar problem", use_container_width=True):
             _activate_approved_similar_task()
         if st.session_state.get("session_saved"):
