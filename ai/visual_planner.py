@@ -655,18 +655,14 @@ def plan_visual(
     curriculum_context: str = "",
     hint_level: int = 0,
 ) -> dict[str, Any]:
-    local_plan = _local_whole_number_division_plan(
-        user_text=user_text,
-        tutor_reply=tutor_reply,
-    )
-
-    if local_plan is not None:
-        return local_plan
     """
     LLM-generated visual planning.
 
     The model decides whether to draw and directly generates SVG.
-    Deterministic code only cleans unsafe SVG and prevents early answer leakage.
+    The caller may use a deterministic template only after this agent reports
+    that it could not produce a usable plan.  Do not make a local visual
+    shortcut here: that would bypass the selected task, the current tutoring
+    step, and the LLM's visual decision.
     """
     if not os.getenv("OPENAI_API_KEY"):
         return _safe_no_visual(
@@ -675,10 +671,13 @@ def plan_visual(
 
     llm = ChatOpenAI(
         model=LLM_MODEL,
-        temperature=0.2,
+        temperature=0,
         api_key=os.getenv("OPENAI_API_KEY"),
-        timeout=7,
-        max_retries=0,
+        # A compact SVG often takes longer than a text-only tutor response.
+        # Seven seconds was causing the visual call to silently fall back to a
+        # legacy template even when the tutor LLM itself was healthy.
+        timeout=30,
+        max_retries=1,
     )
 
     user_payload = {
@@ -687,6 +686,9 @@ def plan_visual(
         "curriculum_context": curriculum_context[:3000],
         "hint_level": hint_level,
         "instruction": (
+            "The curriculum context may contain a teacher-approved task "
+            "contract. Use its quantities, labels, relationships, and current "
+            "learning goal exactly; do not replace them with a generic example. "
             "Generate a visual only if it helps the student reason. "
             "Do not use a fixed visual type. Choose the best diagram yourself and draw the SVG directly. "
             "Keep the figure clean and polished. Keep all shapes and labels fully inside the canvas. "
