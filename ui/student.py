@@ -1,118 +1,90 @@
-"""Student runtime for one database-governed curriculum graph.
-
-The student page has no course-topic router, generic problem generator, RAG
-grounding panel, generic visual planner, or heuristic answer evaluator. A turn
-must be owned by an approved textbook source task or approved original
-practice template, and all instructional records shown here come from the same
-Supabase curriculum graph.
-"""
-
-from __future__ import annotations
-
+import inspect
+import re
+import os
 import time
-from typing import Any
-
+import json
+from datetime import datetime, timezone
+from ai.grounding_agent import generate_grounding_panel
 import streamlit as st
-
-from ai.contextualization import (
-    build_contextualization_context,
-    normalize_language_preference,
-)
-from ai.source_task_repository import (
-    get_runtime_task_catalog,
-    get_runtime_task_graph,
-    get_source_task_runtime_context,
-    get_source_task_visual_plan,
-    record_source_task_answer_evidence,
-    resolve_runtime_source_task,
-)
-from ai.curriculum_grounding import (
-    current_step,
-    current_step_kind,
-    initial_learning_state,
-    normalise_learning_state,
-)
-from ai.learning_evidence import record_curriculum_learning_event
-from ai.practice_template_runtime import (
-    is_practice_template_task,
-    record_practice_template_attempt,
-)
+import streamlit.components.v1 as components
+from ai.signals import extract_signals
 from ai.tutor_chain import get_tutor_response_payload_with_context
+from ai.visual_planner import plan_visual
 from ai.visual_renderer import create_visual
+from ai.deterministic_visuals import plan_deterministic_visual
 from memory.student_memory import (
     get_context_profile,
     list_student_ids,
     load_student,
     save_session,
+    update_context_profile,
+    update_mastery,
     update_signals,
     update_weekly_summary,
 )
+from ai.practice_generator import generate_similar_practice_problem
+from ai.diagnostic_agent import generate_skill_diagnosis
+from ai.contextualization import (
+    LANGUAGE_MODE_OPTIONS,
+    build_contextualization_context,
+    normalize_language_preference,
+    summarize_context_used,
+)
+from ai.source_task_repository import (
+    get_runtime_source_task_catalog,
+    get_runtime_source_task_graph,
+    record_source_task_answer_evidence,
+)
 
 
-def _source_task_label(row: dict[str, Any]) -> str:
+def _source_task_label(row: dict) -> str:
     title = str(row.get("canonical_title") or row.get("source_task_id") or "")
-    task_kind = str(row.get("task_kind") or "")
-    origin = str(row.get("task_origin") or "")
-    kind = "Class task" if row.get("is_primary") else (
-        "Practice" if task_kind in {"practice_template", "staar_aligned_original"}
-        or origin in {"original", "staar_indexed_original"} else "Extension"
-    )
-    return f"{kind}: {title}"
+    primary = "Primary" if row.get("is_primary") else "Extension"
+    return f"{primary}: {title}"
 
 
-def _source_task_student_prompt(task: dict[str, Any]) -> str:
-    """Display the task's authored facts without adding curriculum facts."""
-    spec = task.get("task_spec") if isinstance(task.get("task_spec"), dict) else {}
-    lines = [str(task.get("canonical_title") or "Teacher-approved class task")]
+def _source_task_student_prompt(task: dict) -> str:
+    """Show the reviewed task facts without inventing or rewording them."""
+    spec = task.get("task_spec") or {}
+    lines = [str(task.get("canonical_title") or "Reviewed class task")]
     if spec.get("context"):
         lines.append(str(spec["context"]))
-    for field in ("givens", "base_pair", "given_statements", "subtasks", "graph_sets"):
-        values = spec.get(field)
-        if not values:
-            continue
-        items = values if isinstance(values, list) else [values]
+    structured_sets = (
+        spec.get("givens")
+        or spec.get("base_pair")
+        or spec.get("given_statements")
+        or spec.get("subtasks")
+        or spec.get("graph_sets")
+    )
+    if structured_sets:
+        facts = structured_sets if isinstance(structured_sets, list) else [structured_sets]
         rendered = []
-        for item in items:
-            if isinstance(item, dict):
+        for fact in facts:
+            if isinstance(fact, dict):
                 rendered.append(
                     "; ".join(
                         f"{str(key).replace('_', ' ')}: {value}"
-                        for key, value in item.items()
+                        for key, value in fact.items()
                     )
                 )
             else:
-                rendered.append(str(item))
-        if rendered:
-            lines.append("Given information: " + " | ".join(rendered))
-        break
-    actions = spec.get("required_actions")
-    if isinstance(actions, list) and actions:
-        lines.append("Your task: " + " ".join(str(item) for item in actions))
-    options = spec.get("options")
-    if isinstance(options, list) and options:
-        rendered_options = [
-            str(item.get("label") or item.get("option_id") or "").strip()
-            for item in options
-            if isinstance(item, dict) and str(item.get("label") or item.get("option_id") or "").strip()
-        ]
-        if rendered_options:
-            lines.append("Choices: " + " | ".join(rendered_options))
+                rendered.append(str(fact))
+        lines.append("Given information: " + " | ".join(rendered))
+    actions = spec.get("required_actions") or []
+    if actions:
+        lines.append("Your task: " + " ".join(str(action) for action in actions))
     return "\n".join(lines)
 
 
-def _active_source_task() -> dict[str, Any] | None:
+def _active_source_task() -> dict | None:
     task_id = str(st.session_state.get("active_source_task_id") or "")
     micro_skill_id = str(st.session_state.get("active_source_task_micro_skill_id") or "")
     if not task_id or not micro_skill_id:
         return None
-    snapshot = st.session_state.get("active_task_snapshot")
-    if isinstance(snapshot, dict) and snapshot.get("source_task_id") == task_id:
-        return snapshot
     try:
         return next(
             (
-                task
-                for task in get_runtime_task_graph(micro_skill_id)
+                task for task in get_runtime_source_task_graph(micro_skill_id)
                 if task.get("source_task_id") == task_id
             ),
             None,
@@ -122,562 +94,2208 @@ def _active_source_task() -> dict[str, Any] | None:
         return None
 
 
-def _activate_source_task(
-    task: dict[str, Any], *, learning_state_override: dict[str, Any] | None = None
-) -> bool:
-    task_id = str(task.get("source_task_id") or "")
-    micro_skill_id = str(task.get("micro_skill_id") or "")
-    if not task_id or not micro_skill_id:
-        return False
-    st.session_state.active_source_task_id = task_id
-    st.session_state.active_source_task_micro_skill_id = micro_skill_id
-    st.session_state.active_task_snapshot = task
-    st.session_state.current_problem_text = _source_task_student_prompt(task)
-    st.session_state.problem_solved = False
-    st.session_state.hint_level = 0
+def _render_source_task_picker() -> dict | None:
+    """Keep the existing teacher-approved task picker on the restored page."""
     try:
-        runtime = get_source_task_runtime_context(task)
-        workflow = runtime.get("learning_workflow") or {}
-    except Exception as exc:
-        print("LEARNING WORKFLOW CONTEXT ERROR:", repr(exc), flush=True)
-        workflow = {}
-    state = (
-        normalise_learning_state(learning_state_override, workflow)
-        if learning_state_override else initial_learning_state(workflow)
-    )
-    st.session_state.learning_step_state = state
-    plan = get_source_task_visual_plan(task, hint_level=0)
-    shown_visual_ids = set()
-    if plan.get("needs_visual") and plan.get("visual_id"):
-        shown_visual_ids.add(str(plan["visual_id"]))
-    st.session_state.shown_visual_ids = shown_visual_ids
-    st.session_state.chat_history = [{
-        "role": "assistant",
-        "content": _source_task_student_prompt(task),
-        "needs_visual": bool(plan.get("needs_visual")),
-        "visual_type": str(plan.get("visual_type") or "none"),
-        "visual_data": plan.get("visual_data") if isinstance(plan.get("visual_data"), dict) else {},
-        "image_caption": str(plan.get("image_caption") or "Approved task visual"),
-        "reason": str(plan.get("reason") or ""),
-    }]
-    st.session_state.curriculum_evidence = {
-        "source_task": task,
-        "retrieval_method": "approved_source_task_graph",
-    }
-    return True
-
-
-def _activate_approved_similar_task() -> None:
-    """Move through released transfer tasks in the same data-linked skill.
-
-    The ordered pool can contain textbook anchors, STAAR-indexed original
-    practice, and other original tasks.  This function knows none of their
-    titles or grades; it reads the approved task graph and the author-set
-    sequence instead of generating or hard-coding an exercise.
-    """
-    active = _active_source_task()
-    if not active:
-        st.info("Choose a teacher-approved class task before starting similar practice.")
-        return
-    try:
-        tasks = get_runtime_task_graph(
-            str(active.get("micro_skill_id") or "")
-        )
-    except Exception as exc:
-        print("SIMILAR TASK READ ERROR:", repr(exc), flush=True)
-        st.warning("Approved similar tasks could not be loaded.")
-        return
-    active_id = str(active.get("source_task_id") or "")
-    skill_id = str(active.get("micro_skill_id") or "")
-    try:
-        active_runtime = get_source_task_runtime_context(active)
-        workflow = active_runtime.get("learning_workflow") or {}
-        learning_state = normalise_learning_state(
-            st.session_state.get("learning_step_state"), workflow
-        )
-    except Exception as exc:
-        print("SIMILAR WORKFLOW READ ERROR:", repr(exc), flush=True)
-        workflow, learning_state = {}, {}
-    if workflow and current_step_kind(workflow, learning_state) not in {"similar", "transfer"}:
-        st.info("Complete the current approved evidence step before moving to a similar task.")
-        return
-    ordered = sorted(
-        (task for task in tasks if task.get("source_task_id")),
-        key=lambda task: (
-            int((task.get("task_spec") or {}).get("similarity_sequence") or task.get("sequence_in_skill") or 0),
-            str(task.get("source_task_id") or ""),
-        ),
-    )
-    history_by_skill = st.session_state.get("similar_task_history") or {}
-    seen = set(history_by_skill.get(skill_id) or [])
-    alternatives = [
-        task for task in ordered
-        if str(task.get("source_task_id") or "") not in seen | {active_id}
-    ]
-    if not alternatives:
-        # One full cycle is complete. Restart the author-approved progression
-        # without ever choosing an unapproved or generated task.
-        seen = {active_id}
-        alternatives = [
-            task for task in ordered
-            if str(task.get("source_task_id") or "") not in seen
-        ]
-    if not alternatives:
-        st.info(
-            "No other teacher-approved similar task has been released for this "
-            "micro-skill yet. Add an approved practice task to enable this button."
-        )
-        return
-    selected = alternatives[0]
-    history_by_skill[skill_id] = list(seen | {active_id, str(selected.get("source_task_id") or "")})
-    st.session_state.similar_task_history = history_by_skill
-    if learning_state:
-        record_curriculum_learning_event(
-            student_id=str(st.session_state.active_student_id),
-            task=active,
-            learning_state=learning_state,
-            event_type="similar_task_selected",
-            outcome="similar_task_selected",
-            payload={"next_source_task_id": selected.get("source_task_id")},
-        )
-    _activate_source_task(selected, learning_state_override=learning_state or None)
-    st.rerun()
-
-
-def _render_source_task_picker() -> dict[str, Any] | None:
-    try:
-        catalog = get_runtime_task_catalog()
+        catalog = get_runtime_source_task_catalog()
     except Exception as exc:
         print("SOURCE TASK CATALOG ERROR:", repr(exc), flush=True)
-        st.warning("Approved class tasks could not be loaded.")
-        return None
-    if not catalog:
-        st.info("No teacher-approved task is enabled for student runtime yet.")
         return None
 
-    by_id = {str(item["source_task_id"]): item for item in catalog if item.get("source_task_id")}
+    if not catalog:
+        return None
+
+    by_id = {
+        str(row["source_task_id"]): row
+        for row in catalog
+        if row.get("source_task_id")
+    }
+    options = [""] + list(by_id)
     selected_id = st.selectbox(
-        "Teacher-approved class task",
-        options=[""] + list(by_id),
-        format_func=lambda task_id: "Choose a task" if not task_id else _source_task_label(by_id[task_id]),
+        "Reviewed class pilot task",
+        options=options,
+        format_func=lambda task_id: (
+            "Choose a teacher-approved task"
+            if not task_id else _source_task_label(by_id[task_id])
+        ),
         key="source_task_picker",
     )
     if not selected_id:
-        return _active_source_task()
+        return None
 
-    active = _active_source_task()
-    if active and active.get("source_task_id") == selected_id:
-        return active
     selected = by_id[selected_id]
-    try:
-        graph = get_runtime_task_graph(str(selected.get("micro_skill_id") or ""))
-        task = next((item for item in graph if item.get("source_task_id") == selected_id), None)
-    except Exception as exc:
-        print("SOURCE TASK GRAPH ERROR:", repr(exc), flush=True)
-        task = None
-    if task and _activate_source_task(task):
-        return task
-    st.warning("The selected task is not available in the approved runtime graph.")
-    return None
+    active = _active_source_task()
+    if not active or active.get("source_task_id") != selected_id:
+        graph = get_runtime_source_task_graph(str(selected.get("micro_skill_id") or ""))
+        active = next(
+            (task for task in graph if task.get("source_task_id") == selected_id),
+            None,
+        )
+        if not active:
+            return None
+        st.session_state.active_source_task_id = selected_id
+        st.session_state.active_source_task_micro_skill_id = selected.get("micro_skill_id")
+        st.session_state.current_problem_text = _source_task_student_prompt(active)
+        st.session_state.problem_solved = False
+        st.session_state.hint_level = 0
+        st.session_state.chat_history = [{
+            "role": "assistant",
+            "content": _source_task_student_prompt(active),
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+        }]
+        st.session_state.curriculum_evidence = {"source_task": active}
+
+    st.caption(f"Using reviewed task: {active.get('canonical_title')}")
+    return active
+
+def _is_similar_problem_request(user_text: str) -> bool:
+    text = str(user_text or "").lower()
+    return (
+        "similar practice problem" in text
+        or "similar problem" in text
+    )
 
 
-def _language_preference(student: dict[str, Any]) -> str:
+
+def _similar_practice_response() -> str:
+    current_problem = str(
+        st.session_state.get("current_problem_text", "")
+    ).strip()
+
+    signals = st.session_state.get("signals", {}) or {}
+    concept = str(signals.get("concept") or "")
+
+    seen_problems = _collect_seen_problem_texts()
+
+    student_id = st.session_state.get("active_student_id", "alex")
+    student_record = load_student(student_id)
+    language_preference = _get_active_language_preference(student_id)
+    contextualization_context = build_contextualization_context(
+        student=student_record,
+        current_problem=current_problem,
+        curriculum_context="",
+        signals=signals,
+    )
+
+    result = generate_similar_practice_problem(
+        current_problem=current_problem,
+        concept=concept,
+        seen_problems=seen_problems,
+        response_language=language_preference,
+        contextualization_context=contextualization_context,
+    )
+
+    problem = result.get("problem", "")
+    student_prompt = result.get(
+        "student_prompt",
+        "What expression would you write to start solving this?",
+    )
+
+    if problem:
+        st.session_state.current_problem_text = problem
+        st.session_state.hint_level = 0
+        st.session_state.problem_solved = False
+        return (
+            "Here is a similar practice problem:\n\n"
+            f"{problem}\n\n"
+            f"{student_prompt}"
+        )
+
+    return student_prompt
+
+def _extract_similar_problem_text(assistant_text: str) -> str:
+    lines = [
+        line.strip()
+        for line in str(assistant_text or "").splitlines()
+        if line.strip()
+    ]
+
+    selected = []
+
+    for line in lines:
+        lower = line.lower()
+
+        if lower.startswith("here is a similar practice problem"):
+            continue
+
+        if lower.startswith((
+            "how would",
+            "how can",
+            "what operation",
+            "what should",
+            "what is the first",
+            "how could",
+        )):
+            break
+
+        if any(ch.isdigit() for ch in line):
+            selected.append(line)
+
+    if selected:
+        return " ".join(selected).strip()
+
+    return str(assistant_text or "").strip()
+
+
+
+def _csv_from_list(value) -> str:
+    if isinstance(value, str):
+        return value
+
+    if isinstance(value, (list, tuple, set)):
+        return ", ".join(str(item).strip() for item in value if str(item).strip())
+
+    if value is None:
+        return ""
+
+    return str(value)
+
+
+def _list_from_csv(value: str) -> list[str]:
+    seen = set()
+    items = []
+
+    for item in str(value or "").split(","):
+        text = item.strip()
+
+        if not text:
+            continue
+
+        key = text.lower()
+
+        if key in seen:
+            continue
+
+        seen.add(key)
+        items.append(text)
+
+    return items
+
+
+def _options_with_current(options: list[str], current: str) -> list[str]:
+    merged = list(options)
+
+    if current and current not in merged:
+        merged.append(current)
+
+    return merged
+
+
+def _render_contextualization_setup(student_id: str, student: dict) -> dict:
+    """
+    Product-facing setup for the MathBridge contextualization layer.
+
+    This is more than an interests form: it captures learner context,
+    course scope, real-world context, and instructional strategy.
+    """
     profile = get_context_profile(student)
-    learner = profile.get("learner") if isinstance(profile, dict) else {}
-    return normalize_language_preference(
-        (learner or {}).get("language_preference", "English")
+    learner = profile.get("learner", {})
+    curriculum_scope = profile.get("curriculum_scope", {})
+    strategy = profile.get("contextualization_strategy", {})
+
+    with st.expander("🧭 Contextualization Setup", expanded=False):
+        st.caption(
+            "Configure the learner, course scope, real-life contexts, and "
+            "instructional strategy used by the contextualization layer."
+        )
+
+        language_options = list(LANGUAGE_MODE_OPTIONS)
+        current_language = normalize_language_preference(
+            learner.get("language_preference", "English")
+        )
+        language_preference = st.selectbox(
+            "Language preference",
+            options=language_options,
+            index=language_options.index(current_language),
+            key=f"context_language_mode_{student_id}",
+            help=(
+                "Choose one source-of-truth learner language mode: English, Spanish, Chinese, "
+                "English/Chinese, or English/Spanish."
+            ),
+        )
+
+        if language_preference != current_language:
+            immediate_profile = dict(profile)
+            immediate_learner = dict(learner)
+            immediate_learner["language_preference"] = normalize_language_preference(
+                language_preference
+            )
+            immediate_profile["learner"] = immediate_learner
+            student = update_context_profile(student_id, immediate_profile)
+            profile = get_context_profile(student)
+            learner = profile.get("learner", {})
+            curriculum_scope = profile.get("curriculum_scope", {})
+            strategy = profile.get("contextualization_strategy", {})
+            st.success(f"Language mode saved: {language_preference}")
+            st.rerun()
+
+        with st.form(f"context_profile_form_{student_id}"):
+            st.markdown("#### Learner Profile")
+
+            c1, c2, c3 = st.columns(3)
+
+            with c1:
+                grade_level = st.text_input(
+                    "Grade level",
+                    value=str(learner.get("grade_level", "6")),
+                )
+
+            with c2:
+                st.text_input(
+                    "Language preference",
+                    value=language_preference,
+                    disabled=True,
+                    help="Use the Language preference selector above to change this mode.",
+                )
+
+            with c3:
+                confidence_options = _options_with_current(
+                    [
+                        "low",
+                        "medium",
+                        "high",
+                    ],
+                    str(learner.get("math_confidence", "medium")),
+                )
+                math_confidence = st.selectbox(
+                    "Math confidence",
+                    options=confidence_options,
+                    index=confidence_options.index(
+                        str(learner.get("math_confidence", "medium"))
+                    ),
+                )
+
+            c4, c5 = st.columns(2)
+
+            with c4:
+                reading_level = st.text_input(
+                    "Reading level",
+                    value=str(learner.get("reading_level", "Grade 6")),
+                )
+
+            with c5:
+                style_options = [
+                    "visual",
+                    "step-by-step",
+                    "real-life examples",
+                    "challenge-based",
+                    "slow pacing",
+                    "concise explanations",
+                ]
+                current_styles = [
+                    item
+                    for item in learner.get("learning_style", [])
+                    if item in style_options
+                ]
+                learning_style = st.multiselect(
+                    "Learning style",
+                    options=style_options,
+                    default=current_styles or [
+                        "visual",
+                        "step-by-step",
+                        "real-life examples",
+                    ],
+                )
+
+            st.markdown("#### Real-Life Contexts")
+
+            interests_text = st.text_area(
+                "Student interests / hobbies",
+                value=_csv_from_list(profile.get("interests", [])),
+                help="Comma-separated. Example: basketball, baking, games",
+            )
+
+            contexts_text = st.text_area(
+                "Preferred real-life contexts",
+                value=_csv_from_list(profile.get("real_world_contexts", [])),
+                help=(
+                    "Comma-separated. Example: shopping, food, sports, "
+                    "classroom supplies"
+                ),
+            )
+
+            st.markdown("#### Learning Needs and Curriculum Scope")
+
+            learning_needs_text = st.text_area(
+                "Learning needs",
+                value=_csv_from_list(profile.get("learning_needs", [])),
+                help="Comma-separated. Example: word problems, fractions, unit rates",
+            )
+
+            c6, c7 = st.columns(2)
+
+            with c6:
+                curriculum_grade = st.text_input(
+                    "Curriculum grade",
+                    value=str(curriculum_scope.get("grade", "6")),
+                )
+
+            with c7:
+                curriculum_unit = st.text_input(
+                    "Curriculum unit",
+                    value=str(
+                        curriculum_scope.get(
+                            "unit",
+                            "Ratios, rates, and fraction reasoning",
+                        )
+                    ),
+                )
+
+            current_objective = st.text_area(
+                "Current learning objective",
+                value=str(
+                    curriculum_scope.get(
+                        "current_objective",
+                        "Use division reasoning, visual models, and unit-rate "
+                        "thinking to solve Grade 6 math problems.",
+                    )
+                ),
+            )
+
+            st.markdown("#### Contextualization Strategy")
+
+            tone = st.text_input(
+                "Tone",
+                value=str(
+                    strategy.get("tone", "friendly Socratic tutor")
+                ),
+            )
+
+            example_style = st.text_area(
+                "Example style",
+                value=str(
+                    strategy.get(
+                        "example_style",
+                        "Connect abstract math to familiar real-life scenarios "
+                        "when it naturally supports the problem.",
+                    )
+                ),
+            )
+
+            visual_style = st.text_area(
+                "Visual style",
+                value=str(
+                    strategy.get(
+                        "visual_style",
+                        "Use diagrams before abstract equations.",
+                    )
+                ),
+            )
+
+            avoid_text = st.text_area(
+                "Avoid",
+                value=_csv_from_list(
+                    strategy.get(
+                        "avoid",
+                        [
+                            "revealing final answers too early",
+                            "forced personalization",
+                            "overly abstract explanations",
+                        ],
+                    )
+                ),
+                help="Comma-separated guardrails.",
+            )
+
+            submitted = st.form_submit_button(
+                "💾 Save Contextualization Profile",
+                type="primary",
+                use_container_width=True,
+            )
+
+        if submitted:
+            updated_profile = {
+                "learner": {
+                    "grade_level": grade_level,
+                    "language_preference": normalize_language_preference(language_preference),
+                    "reading_level": reading_level,
+                    "math_confidence": math_confidence,
+                    "learning_style": learning_style,
+                },
+                "interests": _list_from_csv(interests_text),
+                "real_world_contexts": _list_from_csv(contexts_text),
+                "learning_needs": _list_from_csv(learning_needs_text),
+                "curriculum_scope": {
+                    "grade": curriculum_grade,
+                    "unit": curriculum_unit,
+                    "current_objective": current_objective,
+                },
+                "contextualization_strategy": {
+                    "tone": tone,
+                    "example_style": example_style,
+                    "visual_style": visual_style,
+                    "avoid": _list_from_csv(avoid_text),
+                },
+            }
+
+            student = update_context_profile(
+                student_id,
+                updated_profile,
+            )
+            st.success("Contextualization profile saved.")
+            st.rerun()
+
+        context_used = summarize_context_used(
+            student,
+            current_problem=st.session_state.get(
+                "current_problem_text",
+                "",
+            ),
+        )
+
+        with st.container(border=True):
+            st.markdown("#### Context Engine Preview")
+
+            p1, p2 = st.columns(2)
+
+            with p1:
+                st.markdown("**Learner context**")
+                st.caption(context_used.get("learner_context", "—"))
+
+                st.markdown("**Real-life context**")
+                st.caption(context_used.get("real_life_context", "—"))
+
+            with p2:
+                st.markdown("**Curriculum context**")
+                st.caption(context_used.get("curriculum_context", "—"))
+
+                st.markdown("**Learning needs**")
+                st.caption(context_used.get("learning_needs", "—"))
+
+            with st.expander("Prompt-ready context preview", expanded=False):
+                st.code(
+                    build_contextualization_context(
+                        student=student,
+                        current_problem=st.session_state.get(
+                            "current_problem_text",
+                            "",
+                        ),
+                        curriculum_context="",
+                        signals=st.session_state.get("signals", {}),
+                    ),
+                    language="text",
+                )
+
+    return student
+
+
+
+def render():
+    _init_state()
+
+    student_ids = get_allowed_student_ids()
+
+    if not student_ids:
+        load_student("alex")
+        student_ids = ["alex"]
+
+
+    if st.session_state.active_student_id not in student_ids:
+        st.session_state.active_student_id = student_ids[0]
+        st.session_state.student_id = student_ids[0]
+
+
+    if (
+        "student_selector_v2" not in st.session_state
+        or st.session_state.student_selector_v2 not in student_ids
+    ):
+        st.session_state.student_selector_v2 = (
+            st.session_state.active_student_id
+        )
+
+    student_records = {
+        sid: load_student(sid)
+        for sid in student_ids
+    }
+
+    if st.session_state.get("role") == "Student":
+        selected_student_id = student_ids[0]
+        student_name = student_records[selected_student_id].get(
+            "name",
+            selected_student_id.capitalize(),
+        )
+        st.caption(f"Student Profile: {student_name}")
+    else:
+        default_index = (
+            student_ids.index(st.session_state.active_student_id)
+            if st.session_state.active_student_id in student_ids
+            else 0
+        )
+
+        selected_student_id = st.selectbox(
+            "Student Profile",
+            options=student_ids,
+            index=default_index,
+            format_func=lambda student_id: student_records[student_id].get(
+                "name",
+                student_id.capitalize(),
+            ),
+            key="student_selector_v2",
+            on_change=_on_student_change,
+        )
+
+        st.session_state.active_student_id = selected_student_id
+        st.session_state.student_id = selected_student_id
+
+
+    student_id = st.session_state.active_student_id
+    _record_student_page_session_start(student_id)
+    student = load_student(student_id)
+    if st.session_state.get("student_runtime_owner") != student_id:
+        st.session_state.chat_history = []
+        st.session_state.signals = {}
+        st.session_state.curriculum_evidence = {}
+        st.session_state.session_saved = False
+        st.session_state.hint_level = 0
+        st.session_state.current_problem_text = ""
+        st.session_state.problem_solved = False
+        st.session_state.current_topic = None
+        st.session_state.support_request_count = 0
+        st.session_state.student_runtime_owner = student_id
+
+
+    st.caption(
+        f"Current data file: data/memory/{student_id}.json"
     )
 
-
-def _build_signals(
-    *, source_task: dict[str, Any] | None, response_payload: dict[str, Any], hint_level: int,
-    learning_state: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    support_count = int(st.session_state.get("support_request_count", 0))
-    engagement = "Moderate" if len(st.session_state.get("chat_history", [])) >= 4 else "Low"
-    if not source_task:
-        return {
-            "concept": "General math support (not yet curriculum-tracked)",
-            "misconception": "—",
-            "hints_used": "Not tracked without an approved task",
-            "engagement": engagement,
-            "next_support": "Ask a math question, or choose an approved task to track skill evidence.",
-            "skill_diagnosis": {
-                "target_skill": "No approved micro-skill selected",
-                "confidence": "not_available",
-                "next_diagnostic_question": "Choose an approved task when you want tracked feedback.",
-                "missing_prerequisite_skills": [],
-                "possible_misconceptions": [],
-            },
-        }
-
-    runtime = get_source_task_runtime_context(source_task)
-    micro_skill = runtime.get("micro_skill") or {}
-    target_skill = str(
-        micro_skill.get("student_friendly_label")
-        or micro_skill.get("canonical_name")
-        or micro_skill.get("micro_skill_id")
-        or source_task.get("micro_skill_id")
+    student = _render_contextualization_setup(
+        student_id,
+        student,
     )
-    next_level = min(max(int(hint_level), 0) + 1, 5)
-    next_hint = next(
-        (
-            str(item.get("hint_text") or "").strip()
-            for item in runtime.get("hints") or []
-            if isinstance(item, dict)
-            and int(item.get("level") or 0) == next_level
-            and str(item.get("hint_text") or "").strip()
+
+    col_chat, col_signals = st.columns([2.2, 1])
+
+    with col_chat:
+        signals = st.session_state.get("signals") or {}
+        topic = (
+            signals.get("concept")
+            or student.get("current_topic")
+            or "Fractions"
+        )
+
+        st.subheader("Student Chat: Math Support")
+        _render_source_task_picker()
+        signals = st.session_state.get("signals") or student.get("signals") or {}
+
+        topic = (
+            st.session_state.get("current_topic")
+            or signals.get("concept")
+            or student.get("current_topic")
+            or "Fractions"
+        )
+        st.markdown(
+            f"**Today's Topic:** {topic} &nbsp;&nbsp; "
+            "`Aligned with class lesson`"
+        )
+
+        
+        st.write("")
+
+        for message in st.session_state.chat_history:
+            with st.chat_message(message["role"]):
+                st.markdown(message["content"])
+
+                visual_type = message.get("visual_type", "none")
+                visual_data = message.get("visual_data", {})
+                needs_visual = bool(message.get("needs_visual", False))
+
+                if not isinstance(visual_data, dict):
+                    visual_data = {}
+
+                if message.get("role") == "assistant" and os.getenv("DEBUG_VISUAL", "0") == "1":
+                    with st.expander("DEBUG visual payload", expanded=False):
+                        st.write("needs_visual:", needs_visual)
+                        st.write("visual_type:", visual_type)
+                        st.write("visual_data keys:", list(visual_data.keys()))
+                        st.write("reason:", message.get("reason"))
+                        st.write("reveals_answer:", message.get("reveals_answer"))
+
+                if needs_visual and visual_type == "llm_svg":
+                    svg = visual_data.get("svg", "")
+                    caption = visual_data.get(
+                        "caption",
+                        "AI-generated visual explanation",
+                    )
+
+                    if svg:
+                        _render_svg(svg, height=360)
+                        st.caption(caption)
+                    else:
+                        st.warning("DEBUG: llm_svg was requested, but SVG is empty.")
+
+                elif needs_visual and visual_type not in {"none", "llm_svg"}:
+                    image = create_visual(
+                        visual_type,
+                        visual_data,
+                    )
+
+                    if image is not None:
+                        st.image(
+                            image,
+                            caption=message.get(
+                                "image_caption",
+                                "Visual explanation",
+                            ),
+                            use_container_width=True,
+                        )
+        # Students request help naturally through the chat input.
+        # Keep the practice-generation control centered and separate from
+        # hint/support counting, so Hint usage reflects authentic typed requests.
+        _left_spacer, b_similar, _right_spacer = st.columns([1, 1.2, 1])
+
+        with b_similar:
+            if st.button(
+                "🔄 Similar problem",
+                use_container_width=True,
+            ):
+                _reply(
+                    "Give me a similar practice problem."
+                )
+
+        st.write("")
+
+        if st.session_state.get("session_saved"):
+            if st.button(
+                "🆕 Start New Session",
+                use_container_width=True,
+            ):
+                _start_new_session()
+
+    with col_signals:
+        _render_signals()
+        _render_curriculum_evidence()
+
+    if prompt := st.chat_input(
+        "Type your answer or question here..."
+    ):
+        _reply(prompt)
+
+def get_allowed_student_ids():
+    role = st.session_state.get("role")
+    memory_file = st.session_state.get("memory_file")
+    username = st.session_state.get("username")
+
+    if role == "Student":
+        if memory_file:
+            return [memory_file.replace(".json", "")]
+        if username:
+            return [username]
+        return ["alex"]
+
+    return list_student_ids()
+
+def _init_state():
+
+    if "active_student_id" not in st.session_state:
+        st.session_state.active_student_id = (
+            st.session_state.get("student_id", "alex")
+        )
+
+
+    st.session_state.student_id = (
+        st.session_state.active_student_id
+    )
+
+    if "chat_history" not in st.session_state:
+        st.session_state.chat_history = []
+
+    if "signals" not in st.session_state:
+        st.session_state.signals = {}
+
+    if "session_saved" not in st.session_state:
+        st.session_state.session_saved = False
+
+    if "student_session_cache" not in st.session_state:
+        st.session_state.student_session_cache = {}
+
+    if "curriculum_evidence" not in st.session_state:
+        st.session_state.curriculum_evidence = {}
+
+    if "hint_level" not in st.session_state:
+        st.session_state.hint_level = 0
+
+    if "current_problem_text" not in st.session_state:
+        st.session_state.current_problem_text = ""
+    if "problem_solved" not in st.session_state:
+        st.session_state.problem_solved = False
+
+    if "context_used" not in st.session_state:
+        st.session_state.context_used = {}
+
+    if "support_request_count" not in st.session_state:
+        st.session_state.support_request_count = 0
+
+    if "active_source_task_id" not in st.session_state:
+        st.session_state.active_source_task_id = ""
+
+    if "active_source_task_micro_skill_id" not in st.session_state:
+        st.session_state.active_source_task_micro_skill_id = ""
+
+
+def _save_student_session_state(student_id: str):
+    """Save the selected student's temporary browser state."""
+    st.session_state.student_session_cache[student_id] = {
+        "chat_history": [
+            dict(message)
+            for message in st.session_state.get(
+                "chat_history",
+                [],
+            )
+        ],
+        "curriculum_evidence": dict(
+            st.session_state.get("curriculum_evidence", {})
         ),
-        "",
-    )
-    task_check = response_payload.get("misconception_check")
-    task_check = task_check if isinstance(task_check, dict) else {}
-    selected_misconception_id = str(
-        task_check.get("misconception_id")
-        or response_payload.get("misconception_id")
-        or ""
-    )
-    selected_misconception = next(
-        (
-            item
-            for item in runtime.get("misconceptions") or []
-            if isinstance(item, dict)
-            and str(item.get("misconception_id") or "") == selected_misconception_id
+        "signals": dict(
+            st.session_state.get("signals", {})
         ),
+        "session_saved": bool(
+            st.session_state.get(
+                "session_saved",
+                False,
+            )
+        ),
+        "hint_level": int(
+            st.session_state.get(
+                "hint_level",
+                0,
+            )
+        ),
+        "current_problem_text": str(
+            st.session_state.get(
+                "current_problem_text",
+                "",
+            )
+        ),
+        "problem_solved": bool(
+            st.session_state.get(
+                "problem_solved",
+                False,
+            )
+        ),
+        "context_used": dict(
+            st.session_state.get("context_used", {})
+        ),
+        "support_request_count": int(
+            st.session_state.get("support_request_count", 0)
+        ),
+    }
+
+
+def _on_student_change():
+    """
+    Called automatically before Streamlit reruns the page
+    after the selector changes.
+    """
+    old_student_id = st.session_state.active_student_id
+    new_student_id = st.session_state.student_selector_v2
+
+    if old_student_id == new_student_id:
+        return
+
+
+    _save_student_session_state(old_student_id)
+
+
+    new_state = st.session_state.student_session_cache.get(
+        new_student_id,
         {},
     )
-    error_pattern = str(
-        task_check.get("error_pattern")
-        or selected_misconception.get("error_pattern")
-        or ""
-    ).strip()
-    confirmation = str(
-        task_check.get("confirm_question")
-        or selected_misconception.get("confirm_question")
-        or ""
-    ).strip()
-    possible = [error_pattern] if error_pattern else []
-    next_support = next_hint or confirmation or "Use the next approved task hint."
-    return {
-        "concept": target_skill,
-        # This is an approved task check triggered by validator evidence, not
-        # a generic model guess based on conversation keywords.
-        "misconception": possible[0] if possible else "—",
+
+    st.session_state.chat_history = [
+        dict(message)
+        for message in new_state.get(
+            "chat_history",
+            [],
+        )
+    ]
+    
+    st.session_state.signals = dict(
+        new_state.get("signals", {})
+    )
+
+    st.session_state.curriculum_evidence = dict(
+        new_state.get("curriculum_evidence", {})
+    )
+
+    st.session_state.session_saved = bool(
+        new_state.get(
+            "session_saved",
+            False,
+        )
+    )
+
+    st.session_state.hint_level = int(
+        new_state.get(
+            "hint_level",
+            0,
+        )
+    )
+
+    st.session_state.current_problem_text = str(
+        new_state.get(
+            "current_problem_text",
+            "",
+        )
+    )
+    st.session_state.problem_solved = bool(
+        new_state.get("problem_solved", False)
+    )
+
+    st.session_state.context_used = dict(
+        new_state.get("context_used", {})
+    )
+
+    st.session_state.support_request_count = int(
+        new_state.get("support_request_count", 0)
+    )
+
+    st.session_state.active_student_id = new_student_id
+    st.session_state.student_id = new_student_id
+
+
+
+_HINT_CONTROL_PROMPTS = {
+    "give me one hint, but do not give the final answer.",
+    "give me a similar practice problem.",
+}
+
+def _collect_seen_problem_texts() -> list[str]:
+    seen = []
+
+    current_problem = st.session_state.get("current_problem_text", "")
+    if current_problem:
+        seen.append(str(current_problem))
+
+    for message in st.session_state.get("chat_history", []):
+        content = str(message.get("content", ""))
+
+        for line in content.splitlines():
+            line = line.strip()
+
+            if not line:
+                continue
+
+            if "?" in line and (
+                "how many" in line.lower()
+                or "divided" in line.lower()
+                or "unit rate" in line.lower()
+                or "per" in line.lower()
+            ):
+                seen.append(line)
+
+    return seen
+
+def _current_problem_text() -> str:
+    return str(
+        st.session_state.get("current_problem_text", "")
+    ).lower()
+
+
+def _problem_mentions_fraction() -> bool:
+    text = _current_problem_text()
+
+    return bool(
+        re.search(
+            r"\d+/\d+|fraction|half|third|quarter|fourth|eighth|decimal",
+            text,
+        )
+    )
+
+def _problem_is_measurement_division() -> bool:
+    text = _current_problem_text()
+
+    return bool(
+        re.search(
+            r"\bhow many groups of\b|\bhow many sets of\b|\bgroups of\s+\d+\b|\bsets of\s+\d+\b|\bcan be made from\b",
+            text,
+        )
+    )
+
+
+
+def _normalize_for_problem_tracking(text: str) -> str:
+    return re.sub(
+        r"\s+",
+        " ",
+        str(text).strip().lower(),
+    )
+def _is_bare_division_expression(text: str) -> bool:
+    return bool(
+        re.fullmatch(
+            r"\s*-?\d+(?:\.\d+)?\s*/\s*-?\d+(?:\.\d+)?\s*",
+            str(text or ""),
+        )
+    )
+
+
+def _division_expression_as_words(text: str) -> str:
+    match = re.fullmatch(
+        r"\s*(-?\d+(?:\.\d+)?)\s*/\s*(-?\d+(?:\.\d+)?)\s*",
+        str(text or ""),
+    )
+
+    if not match:
+        return str(text or "")
+
+    left, right = match.groups()
+    return (
+        f"The student entered the division expression {left} ÷ {right}. "
+        f"Treat it as {left} divided by {right}. "
+        "Do not ask the student to write the division expression again. "
+        "Guide the student to estimate or compute the quotient step by step without immediately giving the final answer."
+    )
+
+
+def _is_control_prompt(user_text: str) -> bool:
+    normalized = _normalize_for_problem_tracking(user_text)
+    return normalized in _HINT_CONTROL_PROMPTS
+
+def _infer_concept_from_text(text: str) -> str | None:
+    lowered = str(text or "").lower()
+
+    if re.search(
+        r"\bcoordinate\b|\bcoordinates\b|\bpoint\s*\(|\bx-coordinate\b|\by-coordinate\b|\bquadrant\b|\bcoordinate plane\b",
+        lowered,
+    ):
+        return "coordinate plane"
+
+    if re.search(
+        r"\bratios?\b|\bratio\b|\bcompare two quantities\b|\b\d+\s*:\s*\d+\b",
+        lowered,
+    ):
+        return "ratios"
+
+    if re.search(r"\bunit rate\b|\bper\b|\bper one\b|\bper hour\b|\bper item\b", lowered):
+        return "unit rates"
+
+    if re.search(r"\bfraction\b|\bfractions\b|\b\d+\s*/\s*\d+\b", lowered):
+        return "fractions"
+
+    if re.search(r"\bdecimal\b|\bdecimals\b|\bpercent\b|\bpercentage\b", lowered):
+        return "fraction-decimal relationships"
+
+    if re.search(r"\bdivision\b|\bdivide\b|\bdivided\b|\b÷\b|\bhow many groups\b", lowered):
+        return "division reasoning"
+
+    return None
+def _looks_like_explicit_new_problem_prompt(user_text: str) -> bool:
+    text = str(user_text or "").strip()
+    lowered = text.lower()
+
+    if not text:
+        return False
+
+    # A follow-up question such as "can you explain?" or "can you show it?"
+    # should stay attached to the current problem.  Only treat a prompt as a
+    # new problem when it carries a math quantity/expression.  This removes the
+    # previous broad rule that treated almost every question mark as a new math
+    # problem.
+    has_math_quantity = bool(
+        re.search(r"\d|[=+*/÷]|\d+\s*:\s*\d+", text)
+    )
+
+    explicit_starters = (
+        "what is",
+        "evaluate",
+        "solve",
+        "find",
+        "calculate",
+        "simplify",
+        "how many",
+        "how much",
+    )
+
+    if lowered.startswith(explicit_starters) and has_math_quantity:
+        return True
+
+    if lowered.startswith("if ") and "?" in lowered and has_math_quantity:
+        return True
+
+    return False
+def _looks_like_full_math_problem(user_text: str) -> bool:
+    text = str(user_text or "").strip()
+    lowered = text.lower()
+
+    if len(text) < 8:
+        return False
+
+    # Explicit classroom problem verbs.
+    problem_markers = (
+        "what is",
+        "evaluate",
+        "solve",
+        "find",
+        "calculate",
+        "simplify",
+        "how many",
+        "how much",
+        "cost",
+        "when",
+        "if",
+    )
+
+    if any(marker in lowered for marker in problem_markers):
+        return True
+
+    # Expressions / equations with variables or operators.
+    has_math_symbol = bool(
+        re.search(r"[+\-*/÷=]", text)
+    )
+
+    has_variable = bool(
+        re.search(r"\b[a-zA-Z]\b", text)
+    )
+
+    has_number = bool(
+        re.search(r"\d", text)
+    )
+
+    if has_math_symbol and has_number:
+        return True
+
+    if has_variable and has_number and ("=" in text or "+" in text or "-" in text):
+        return True
+
+    if text.endswith("?"):
+        return True
+
+    return False
+
+def _looks_like_new_student_problem(user_text: str) -> bool:
+    """
+    Detect whether the student typed a new problem/question.
+
+    This is only for Socratic state tracking. It does not decide the math
+    concept, visual type, or curriculum source.
+    """
+
+    if _is_control_prompt(user_text):
+        return False
+    if _looks_like_full_math_problem(user_text):
+        return True
+
+    normalized = _normalize_for_problem_tracking(user_text)
+    if _infer_concept_from_text(normalized):
+        return True
+    if _is_bare_division_expression(user_text):
+        return True
+    if len(normalized) < 8:
+        return False
+
+    if "?" in normalized:
+        return True
+
+    problem_starters = (
+        "what is",
+        "how many",
+        "how much",
+        "why",
+        "find",
+        "solve",
+        "calculate",
+        "a car",
+        "a student",
+        "a recipe",
+        "if ",
+    )
+
+    return any(starter in normalized for starter in problem_starters)
+
+
+def _similarity(a: str, b: str) -> float:
+    import difflib
+
+    a_norm = _normalize_for_problem_tracking(a)
+    b_norm = _normalize_for_problem_tracking(b)
+
+    if not a_norm or not b_norm:
+        return 0.0
+
+    return difflib.SequenceMatcher(
+        None,
+        a_norm,
+        b_norm,
+    ).ratio()
+
+
+def _maybe_reset_hint_level_for_new_problem(user_text: str) -> int:
+    """
+    Return the hint level to use for the current reply.
+
+    New typed problems reset hint_level to 0 so a previous problem does not
+    unlock answer-revealing visuals for a new problem.
+    """
+
+    current_problem = st.session_state.get(
+        "current_problem_text",
+        "",
+    )
+
+    if not _looks_like_new_student_problem(user_text):
+        return int(st.session_state.get("hint_level", 0))
+
+    if not current_problem:
+        st.session_state.current_problem_text = user_text
+        st.session_state.hint_level = 0
+        st.session_state.problem_solved = False
+        return 0
+    
+
+    if _similarity(user_text, current_problem) < 0.55:
+        st.session_state.current_problem_text = user_text
+        st.session_state.hint_level = 0
+        st.session_state.problem_solved = False
+        return 0
+    
+
+    return int(st.session_state.get("hint_level", 0))
+
+
+def _is_new_problem_turn(user_text: str, previous_problem_text: str) -> bool:
+    """Return True only when this turn should start a new problem.
+
+    This prevents a freshly typed problem from being sent to the answer
+    evaluator as if it were the student's answer to itself.
+    """
+
+    if not _looks_like_new_student_problem(user_text):
+        return False
+
+    if not previous_problem_text:
+        return True
+
+    return _similarity(user_text, previous_problem_text) < 0.55
+
+
+def _effective_user_text_for_agent(user_text: str) -> str:
+    """
+    Build the text sent to the tutor / retriever / visual planner.
+
+    If the student is responding to an existing problem, include that problem
+    as context so short replies like "3" are not treated as a new standalone
+    math problem.
+    """
+
+    if _is_bare_division_expression(user_text):
+        return _division_expression_as_words(user_text)
+
+    current_problem = st.session_state.get(
+        "current_problem_text",
+        "",
+    )
+
+    if current_problem and _is_control_prompt(user_text):
+        return (
+            "Current math problem:\n"
+            f"{current_problem}\n\n"
+            "Student request:\n"
+            f"{user_text}"
+        )
+
+    if current_problem and not _looks_like_new_student_problem(user_text):
+        return (
+            "Current math problem:\n"
+            f"{current_problem}\n\n"
+            "Student response:\n"
+            f"{user_text}\n\n"
+            "Respond to the student in the context of the current problem."
+        )
+
+    return user_text
+
+def _append_user_turn_once(content: str) -> None:
+    history = st.session_state.setdefault("chat_history", [])
+    if (
+        history
+        and history[-1].get("role") == "user"
+        and history[-1].get("content") == content
+    ):
+        return
+
+    history.append({
+        "role": "user",
+        "content": content,
+    })
+def _is_hint_or_next_step_request(user_text: str) -> bool:
+    normalized = _normalize_for_problem_tracking(user_text)
+    return normalized in {
+        "give me one hint, but do not give the final answer.",
+    }
+
+
+def _looks_like_answer_attempt_turn(user_text: str) -> bool:
+    text = str(user_text or "").strip()
+    lowered = text.lower()
+
+    if not text:
+        return False
+
+    if _is_control_prompt(text):
+        return False
+
+    help_markers = (
+        "hint",
+        "help",
+        "explain",
+        "why",
+        "i don't understand",
+        "i dont understand",
+        "not sure",
+        "show me",
+        "next step",
+        "similar problem",
+    )
+
+    if any(marker in lowered for marker in help_markers):
+        return False
+
+    # Plain numeric answers: 23, =23, 4, 4.0, -2
+    if re.fullmatch(r"=?\s*-?\d+(?:\.\d+)?\s*", text):
+        return True
+
+    # Numeric answers with units: 23 dollars, 4 groups, 5 notebooks
+    if re.fullmatch(
+        r"=?\s*-?\d+(?:\.\d+)?\s*[a-zA-Z ]{0,24}",
+        text,
+    ):
+        return True
+
+    # Fraction answers: 1/2, =3/4, 1 1/6
+    if re.fullmatch(
+        r"=?\s*(?:\d+\s+)?\d+\s*/\s*\d+\s*",
+        text,
+    ):
+        return True
+
+    # Algebraic answers: x=5, a = 5, 5x, 23a
+    if re.fullmatch(
+        r"[a-zA-Z]\s*=\s*-?\d+(?:\.\d+)?",
+        text,
+    ):
+        return True
+
+    if re.fullmatch(
+        r"-?\d+(?:\.\d+)?\s*[a-zA-Z]",
+        text,
+    ):
+        return True
+
+    answer_starters = (
+        "the answer is",
+        "answer is",
+        "it is",
+        "it's",
+        "i think",
+        "i got",
+        "my answer is",
+    )
+
+    if any(lowered.startswith(starter) for starter in answer_starters):
+        return True
+
+    # Short expression answer, such as 4*5+3 or 4×5+3=23.
+    if len(text) <= 60 and any(ch.isdigit() for ch in text):
+        if any(op in text for op in ["=", "+", "-", "*", "×", "÷"]):
+            return True
+
+    return False
+
+
+def _looks_like_correct_confirmation(text: str) -> bool:
+    normalized = str(text or "").lower()
+
+    negative_markers = (
+        "not correct",
+        "isn't correct",
+        "incorrect",
+        "not quite",
+        "try again",
+        "too small",
+        "too large",
+        "too many",
+        "too few",
+    )
+
+    if any(marker in normalized for marker in negative_markers):
+        return False
+
+    correct_markers = (
+        "your answer is correct",
+        "that is correct",
+        "that's correct",
+        "which is correct",
+        "is correct.",
+        "correct!",
+        "exactly right",
+        "that's exactly right",
+        "that’s exactly right",
+        "you found that",
+        "nice work",
+        "great job",
+        "you got it",
+        "well done",
+    )
+
+    return any(marker in normalized for marker in correct_markers)
+
+def _fast_signals_from_turn(
+    user_text: str,
+    response_payload: dict,
+    retrieval: dict,
+    current_hint_level: int,
+) -> dict:
+    """
+    Lightweight per-turn signals for fast demo performance.
+
+    Full signal extraction can still run when the session is ended.
+    """
+    previous = st.session_state.get("signals", {}) or {}
+
+    text_for_concept = " ".join([
+    str(st.session_state.get("current_problem_text", "")),
+    str(user_text or ""),
+    str(response_payload.get("answer", "")),
+    str(retrieval.get("context", "")),
+    ])
+
+    detected_concept = _infer_concept_from_text(text_for_concept)
+
+    concept = (
+        response_payload.get("concept")
+        or retrieval.get("concept")
+        or retrieval.get("detected_concept")
+        or detected_concept
+        or st.session_state.get("current_topic")
+        or "New math topic"
+    )
+
+    if _is_bare_division_expression(
+        st.session_state.get("current_problem_text", "") or user_text
+    ):
+        concept = "dividing whole numbers by whole numbers"
+
+    support_count = int(st.session_state.get("support_request_count", 0))
+
+    if len(st.session_state.get("chat_history", [])) >= 4:
+        engagement = "Moderate"
+    else:
+        engagement = previous.get("engagement", "Low")
+
+    next_support = (
+        response_payload.get("next_support")
+        or previous.get("next_support")
+        or "Use the tutor's latest question as the next support step."
+    )   
+
+    result = {
+        "concept": concept,
+        "misconception": previous.get("misconception") or "—",
         "hints_used": f"{support_count} student help request(s)",
-        "vocabulary_access": str((learning_state or {}).get("vocabulary_status") or "not checked"),
-        "learning_step": str((current_step(runtime.get("learning_workflow") or {}, learning_state) or {}).get("step_kind") or "not released"),
-        "confirmed_misconception": str((learning_state or {}).get("confirmed_misconception_id") or "—"),
         "engagement": engagement,
         "next_support": next_support,
-        "skill_diagnosis": {
-            "target_skill": target_skill,
-            "confidence": "approved_task_evidence",
-            "next_diagnostic_question": next_support,
-            "missing_prerequisite_skills": runtime.get("prerequisites") or [],
-            "possible_misconceptions": possible,
-            "evidence_rule_ids": [
-                item.get("evidence_rule_id")
-                for item in runtime.get("evidence_rules") or []
-                if isinstance(item, dict) and item.get("evidence_rule_id")
-            ],
-        },
     }
 
+    try:
+        student_id = st.session_state.get("active_student_id", "alex")
+        student_record = load_student(student_id)
+        result["skill_diagnosis"] = generate_skill_diagnosis(
+            chat_history=st.session_state.get("chat_history", []),
+            current_problem=st.session_state.get("current_problem_text", "") or user_text,
+            curriculum_context=str(retrieval.get("context", "") or ""),
+            signals=result,
+            prior_signals_history=student_record.get("signals_history", []),
+            context_profile=get_context_profile(student_record),
+            response_language=_get_active_language_preference(student_id),
+        )
+        diagnostic_question = str(
+            result["skill_diagnosis"].get("next_diagnostic_question") or ""
+        ).strip()
+        if diagnostic_question:
+            result["next_support"] = diagnostic_question
+    except Exception as exc:
+        print("SKILL DIAGNOSIS FAST SIGNAL ERROR:", repr(exc))
 
-def _record_turn(user_text: str, *, student_intent_override: str | None = None) -> None:
-    started = time.perf_counter()
-    student_id = str(st.session_state.active_student_id)
-    student = load_student(student_id)
-    source_task = _active_source_task()
-    if not source_task:
-        try:
-            source_task = resolve_runtime_source_task(user_text)
-        except Exception as exc:
-            print("SOURCE TASK ROUTING ERROR:", repr(exc), flush=True)
-        if source_task:
-            _activate_source_task(source_task)
+    return result
 
-    hint_level = int(st.session_state.get("hint_level", 0))
-    learning_state = st.session_state.get("learning_step_state") or {}
-    st.session_state.session_saved = False
-    st.session_state.chat_history.append({"role": "user", "content": user_text})
-    context = build_contextualization_context(
-        student=student,
-        current_problem=str(st.session_state.get("current_problem_text") or ""),
-        curriculum_context="",
-        signals=st.session_state.get("signals", {}),
+
+
+def _render_svg(svg: str, height: int = 360) -> None:
+    components.html(
+        svg,
+        height=height,
+        scrolling=False,
     )
-    with st.spinner("Thinking..."):
-        response_payload, retrieval = get_tutor_response_payload_with_context(
-            user_text,
-            st.session_state.chat_history[:-1],
-            hint_level=hint_level,
-            current_problem_text=str(st.session_state.get("current_problem_text") or ""),
-            contextualization_context=context,
-            response_language=_language_preference(student),
-            source_task=source_task,
-            student_intent_override=student_intent_override,
-            learning_state=learning_state,
+
+
+
+def _get_active_language_preference(student_id: str | None = None) -> str:
+    sid = student_id or st.session_state.get("active_student_id") or "alex"
+
+    try:
+        student = load_student(str(sid))
+        profile = get_context_profile(student)
+        learner = profile.get("learner", {}) if isinstance(profile, dict) else {}
+        return normalize_language_preference(
+            learner.get("language_preference", "English")
+        )
+    except Exception:
+        return "English"
+
+def _looks_like_division_problem_text(text: str) -> bool:
+    text = str(text or "").strip().lower()
+
+    if not text:
+        return False
+
+    return bool(
+        re.search(
+            r"\d+(?:\.\d+)?\s*(?:/|÷)\s*\d+(?:\.\d+)?",
+            text,
+        )
+        or re.search(
+            r"\d+(?:\.\d+)?\s+divided\s+by\s+\d+(?:\.\d+)?",
+            text,
+        )
+    )
+
+def _reply(user_text: str):
+    timings = {}
+    total_start = time.perf_counter()
+
+    if _is_similar_problem_request(user_text):
+        t0 = time.perf_counter()
+
+        st.session_state.session_saved = False
+        _append_user_turn_once(user_text)
+
+        assistant_text = _similar_practice_response()
+
+        similar_problem_text = _extract_similar_problem_text(
+            assistant_text
         )
 
-    next_learning_state = response_payload.get("learning_state")
-    if isinstance(next_learning_state, dict):
-        st.session_state.learning_step_state = next_learning_state
-        st.session_state.hint_level = min(max(int(next_learning_state.get("hint_level") or 0), 0), 5)
+        if similar_problem_text:
+            st.session_state.current_problem_text = similar_problem_text
+            st.session_state.problem_solved = False
+            st.session_state.hint_level = 0
+
+        st.session_state.chat_history.append({
+            "role": "assistant",
+            "content": assistant_text,
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+        })
+        student_record_for_context = load_student(
+            st.session_state.active_student_id
+        )
+        st.session_state.context_used = summarize_context_used(
+            student_record_for_context,
+            current_problem=st.session_state.get(
+                "current_problem_text",
+                "",
+            ),
+            selected_context="similar practice problem",
+        )
+
+        _save_student_session_state(st.session_state.active_student_id)
+
+        timings["similar_problem"] = time.perf_counter() - t0
+        timings["total"] = time.perf_counter() - total_start
+        timings["unaccounted"] = 0.0
+
+        st.session_state.last_timings = dict(timings)
+        print("TIMINGS:", timings)
+
+        st.rerun()
+        return
+
+    if (
+        st.session_state.get("problem_solved")
+        and _is_hint_or_next_step_request(user_text)
+    ):
+        t0 = time.perf_counter()
+
+        st.session_state.session_saved = False
+        _append_user_turn_once(user_text)
+
+        st.session_state.chat_history.append({
+            "role": "assistant",
+            "content": (
+                "You already solved this problem correctly. "
+                "Try a similar practice problem, or type a new math problem to keep practicing."
+            ),
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+        })
+
+        _save_student_session_state(st.session_state.active_student_id)
+
+        timings["solved_guard"] = time.perf_counter() - t0
+        timings["total"] = time.perf_counter() - total_start
+        timings["unaccounted"] = 0.0
+
+        st.session_state.last_timings = dict(timings)
+        print("TIMINGS:", timings)
+
+        st.rerun()
+        return
+
+    # -----------------------------
+    # Preprocess / centralized turn router
+    # -----------------------------
+    t0 = time.perf_counter()
+
+    student_id = st.session_state.active_student_id
+    language_preference = _get_active_language_preference(student_id)
+    active_source_task = _active_source_task()
+
+    previous_problem_text = str(
+        st.session_state.get("current_problem_text", "")
+    ).strip()
+
+    is_support_only_turn = _is_control_prompt(user_text)
+
+    looks_like_explicit_new_problem = (
+        _looks_like_explicit_new_problem_prompt(user_text)
+    )
+
+    looks_like_answer_attempt = _looks_like_answer_attempt_turn(
+        user_text
+    )
+
+    looks_like_new_problem = _is_new_problem_turn(
+        user_text,
+        previous_problem_text,
+    )
+
+    # -------------------------------------------------
+    # Central turn router.
+    # Every user input is classified exactly once here.
+    # -------------------------------------------------
+    if is_support_only_turn:
+        turn_type = "support"
+
+    elif looks_like_explicit_new_problem:
+        turn_type = "new_problem"
+    
+    elif previous_problem_text:
+        turn_type = "response_to_current_problem"
+
+    elif previous_problem_text and looks_like_answer_attempt:
+        turn_type = "answer_attempt"
+
+    elif looks_like_new_problem:
+        turn_type = "new_problem"
+
     else:
-        next_learning_state = learning_state
+        turn_type = "normal"
 
-    is_answer_attempt = bool(response_payload.get("is_answer_attempt"))
-    task_complete = bool(response_payload.get("is_correct_answer"))
-    if task_complete and bool(response_payload.get("source_task_evaluation")):
-        st.session_state.problem_solved = True
-    if source_task and not isinstance(response_payload.get("learning_state"), dict) and str(response_payload.get("student_intent") or "") == "request_hint":
-        st.session_state.hint_level = min(hint_level + 1, 5)
-    math_performance = str(response_payload.get("math_performance") or next_learning_state.get("math_performance") or "")
-    # The legacy answer tables retain deterministic answer audit records only
-    # after language access has been resolved.  The normalized ledger below
-    # records *every* workflow step, including vocabulary evidence.
-    if source_task and is_answer_attempt and math_performance != "language_barrier_unresolved":
-        vocabulary_support_needed = (
-            str(response_payload.get("vocabulary_status") or next_learning_state.get("vocabulary_status") or "")
-            in {"vocabulary_support_needed", "successful_after_rephrasing"}
-            or math_performance == "successful_after_rephrasing"
-        )
-        if is_practice_template_task(source_task):
-            record_practice_template_attempt(
-                student_id=student_id,
-                task=source_task,
-                response=user_text,
-                validation=response_payload.get("practice_template_validation") or {},
-                hint_level=hint_level,
-                vocabulary_support_needed=vocabulary_support_needed,
-            )
-        else:
-            record_source_task_answer_evidence(
-                student_id=student_id,
-                source_task=source_task,
-                is_correct=task_complete,
-                evidence_is_correct=bool(response_payload.get("evidence_is_correct")),
-                hint_level=hint_level,
-                strategy=str(response_payload.get("student_intent") or "answer_attempt"),
-                answer_status=str(response_payload.get("answer_status") or "not_yet_validated"),
-                matched_relationship_ids=response_payload.get("matched_relationship_ids", []),
-                explanation_quality=str(response_payload.get("explanation_quality") or "not_yet_validated"),
-                vocabulary_support_needed=vocabulary_support_needed,
-            )
-    if source_task and not is_answer_attempt:
-        st.session_state.support_request_count = int(st.session_state.get("support_request_count", 0)) + 1
+    is_new_problem_turn = turn_type == "new_problem"
+    force_answer_attempt = False
+    is_response_to_current_problem = turn_type == "response_to_current_problem"
 
-    if source_task:
-        record_curriculum_learning_event(
-            student_id=student_id,
-            task=source_task,
-            learning_state=next_learning_state if isinstance(next_learning_state, dict) else {},
-            event_type=str(response_payload.get("learning_event_type") or ("answer_attempt" if is_answer_attempt else "student_support_turn")),
-            outcome=str(response_payload.get("learning_outcome") or response_payload.get("answer_status") or "not_yet_classified"),
-            correctness=(bool(response_payload.get("evidence_is_correct")) if is_answer_attempt else None),
-            vocabulary_status=str(response_payload.get("vocabulary_status") or next_learning_state.get("vocabulary_status") or "not_checked"),
-            vocabulary_ids=list(next_learning_state.get("vocabulary_ids") or []),
-            math_performance=math_performance or "not_yet_classified",
-            possible_misconception_id=str(response_payload.get("possible_misconception_id") or next_learning_state.get("possible_misconception_id") or ""),
-            confirmed_misconception_id=str(response_payload.get("confirmed_misconception_id") or next_learning_state.get("confirmed_misconception_id") or ""),
-            response_text=user_text,
-            payload={
-                "answer_status": response_payload.get("answer_status"),
-                "explanation_quality": response_payload.get("explanation_quality"),
-                "workflow_transition": response_payload.get("workflow_transition"),
-            },
-        )
+    if is_new_problem_turn:
+        # A student-authored new problem must leave the selected reviewed task;
+        # otherwise evidence and the next visual could be attributed to the
+        # wrong task.
+        if active_source_task:
+            st.session_state.active_source_task_id = ""
+            st.session_state.active_source_task_micro_skill_id = ""
+            active_source_task = None
+        st.session_state.current_problem_text = user_text.strip()
+        st.session_state.problem_solved = False
+        st.session_state.hint_level = 0
 
-    visual_plan = get_source_task_visual_plan(
-        source_task,
-        hint_level=st.session_state.get("hint_level", 0),
-        requested_visual_id=response_payload.get("requested_visual_id"),
-        requested_visual_role=response_payload.get("requested_visual_role"),
-        vocabulary_ids=next_learning_state.get("vocabulary_ids") if isinstance(next_learning_state, dict) else [],
-        misconception_id=str(next_learning_state.get("possible_misconception_id") or "") if isinstance(next_learning_state, dict) else "",
-    ) if source_task else {}
-    visual_id = str(visual_plan.get("visual_id") or "")
-    shown_visual_ids = set(st.session_state.get("shown_visual_ids") or [])
-    if visual_id and visual_id in shown_visual_ids:
-        visual_plan = {"needs_visual": False, "visual_type": "none", "visual_data": {}, "reason": "Approved visual already shown for this task."}
-    elif visual_plan.get("needs_visual") and visual_id:
-        shown_visual_ids.add(visual_id)
-        st.session_state.shown_visual_ids = shown_visual_ids
-    # A database visual is shown once at the author-specified point in the
-    # hint ladder. It is never selected or redrawn by an LLM.
-    assistant = {
-        "role": "assistant",
-        "content": str(response_payload.get("answer") or ""),
-        "needs_visual": bool(visual_plan.get("needs_visual")),
-        "visual_type": str(visual_plan.get("visual_type") or "none"),
-        "visual_data": visual_plan.get("visual_data") if isinstance(visual_plan.get("visual_data"), dict) else {},
-        "image_caption": str(visual_plan.get("image_caption") or "Approved task visual"),
-        "reason": str(visual_plan.get("reason") or ""),
-    }
-    st.session_state.chat_history.append(assistant)
-    st.session_state.curriculum_evidence = retrieval
-    signals = _build_signals(
-        source_task=source_task,
-        response_payload=response_payload,
-        hint_level=hint_level,
-        learning_state=next_learning_state if isinstance(next_learning_state, dict) else {},
+    current_problem_text = str(
+        st.session_state.get("current_problem_text", "")
+    ).strip()
+
+    current_hint_level = int(
+        st.session_state.get("hint_level", 0)
     )
-    st.session_state.signals = signals
-    st.session_state.current_topic = signals.get("concept")
-    if source_task:
-        update_signals(student_id, signals)
-        update_weekly_summary(student_id)
-    st.session_state.last_timings = {
-        "source_task_runtime": time.perf_counter() - started,
-        "is_answer_attempt": 1.0 if is_answer_attempt else 0.0,
-        "is_correct_answer": 1.0 if task_complete else 0.0,
+
+    if is_new_problem_turn:
+        current_hint_level = 0
+
+    if is_response_to_current_problem:
+        agent_user_text = (
+            f"Current math problem:\n{current_problem_text}\n\n"
+            f"Student message:\n{user_text}\n\n"
+            "Respond flexibly in the context of the current problem. "
+            "If this is an answer attempt, give feedback. If it is a request "
+            "for translation, explanation, clarification, platform help, or a "
+            "different language, help the student naturally while preserving the learning goal."
+        )
+
+    elif is_support_only_turn and current_problem_text:
+        agent_user_text = (
+            f"Current math problem:\n{current_problem_text}\n\n"
+            f"Student request:\n{user_text}"
+        )
+
+    elif is_new_problem_turn and _is_bare_division_expression(user_text):
+        agent_user_text = _division_expression_as_words(user_text)
+
+    else:
+        agent_user_text = user_text
+
+    st.session_state.session_saved = False
+
+    _append_user_turn_once(user_text)
+
+    timings["preprocess"] = time.perf_counter() - t0
+
+
+
+    # -----------------------------
+    # Tutor chain
+    # -----------------------------
+    t0 = time.perf_counter()
+
+    with st.spinner("Thinking..."):
+        tutor_params = inspect.signature(
+            get_tutor_response_payload_with_context
+        ).parameters
+
+        kwargs = {}
+
+        if "hint_level" in tutor_params:
+            kwargs["hint_level"] = current_hint_level
+
+        active_problem_for_evaluator = (
+            ""
+            if is_new_problem_turn
+            else st.session_state.get("current_problem_text", "")
+        )
+        if "current_problem_text" in tutor_params:
+            kwargs["current_problem_text"] = active_problem_for_evaluator
+
+        if "force_answer_attempt" in tutor_params:
+            kwargs["force_answer_attempt"] = force_answer_attempt
+
+        if "response_language" in tutor_params:
+            kwargs["response_language"] = language_preference
+
+        student_record_for_context = None
+        if (
+            "contextualization_context" in tutor_params
+            or "curriculum_profile" in tutor_params
+        ):
+            student_record_for_context = load_student(student_id)
+
+        if "contextualization_context" in tutor_params:
+            kwargs["contextualization_context"] = (
+                build_contextualization_context(
+                    student=student_record_for_context,
+                    current_problem=current_problem_text or user_text,
+                    curriculum_context="",
+                    signals=st.session_state.get("signals", {}),
+                )
+            )
+
+        if "curriculum_profile" in tutor_params:
+            kwargs["curriculum_profile"] = get_context_profile(
+                student_record_for_context
+            )
+
+        response_payload, retrieval = (
+            get_tutor_response_payload_with_context(
+                agent_user_text,
+                st.session_state.chat_history[:-1],
+                **kwargs,
+            )
+        )
+
+    timings["tutor_chain"] = time.perf_counter() - t0
+    tutor_inner_timings = response_payload.get("_timings", {})
+
+    if isinstance(tutor_inner_timings, dict):
+        for name, seconds in tutor_inner_timings.items():
+            if isinstance(seconds, (int, float)):
+                timings[f"tutor_{name}"] = seconds
+
+    answer = response_payload.get(
+        "answer",
+        "Let's work through this together.",
+    )
+
+    student_intent = str(
+        response_payload.get("student_intent") or ""
+    ).strip().lower()
+
+    is_answer_attempt_turn = bool(
+        response_payload.get("is_answer_attempt", False)
+    )
+
+    answer_is_correct = bool(
+        response_payload.get("is_correct_answer", False)
+    )
+
+    if not answer_is_correct:
+        answer_is_correct = _looks_like_correct_confirmation(answer)
+
+    if answer_is_correct:
+        st.session_state.problem_solved = True
+
+    # Hint usage is counted from the tutoring pipeline outcome, not from a
+    # hard-coded phrase list. A typed student turn counts as help use when:
+    # - the student is working inside an existing problem,
+    # - the turn is not a new problem,
+    # - the evaluator/tutor did not classify it as an answer attempt, and
+    # - the response did not confirm a correct answer.
+    # This covers natural messages like "how?", "I have no idea",
+    # "can you explain", or a language/accessibility request, while keeping
+    # correct answers out of the count.
+    counted_as_support_request = bool(
+        previous_problem_text
+        and turn_type in {"response_to_current_problem", "support"}
+        and not is_new_problem_turn
+        and not is_answer_attempt_turn
+        and not answer_is_correct
+        and not _is_similar_problem_request(user_text)
+    )
+
+    if counted_as_support_request:
+        st.session_state.support_request_count = int(
+            st.session_state.get("support_request_count", 0)
+        ) + 1
+
+    # Store the routed outcome on the latest user turn so the signal agent can
+    # count authentic help use without relying on keyword matching.
+    for message in reversed(st.session_state.get("chat_history", [])):
+        if message.get("role") == "user":
+            message["student_intent"] = student_intent or turn_type
+            message["turn_type"] = turn_type
+            message["counted_as_support_request"] = counted_as_support_request
+            break
+
+    # -----------------------------
+    # Visual planner
+    # -----------------------------
+    t0 = time.perf_counter()
+
+    is_support_only_turn = _is_control_prompt(user_text)
+    is_answer_attempt_turn = bool(
+        response_payload.get("is_answer_attempt", False)
+    )
+
+    if answer_is_correct or force_answer_attempt or is_answer_attempt_turn:
+        visual_plan = {
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+            "reason": (
+                "No new visual is needed for correct-answer confirmation "
+                "or answer-attempt feedback."
+            ),
+            "reveals_answer": False,
+        }
+    else:
+        # Visual planner should see the math problem, not the wrapped evaluator text.
+        visual_user_text = current_problem_text or user_text
+
+    
+
+        contextualization_context_for_visual = kwargs.get(
+            "contextualization_context",
+            "",
+        )
+
+        deterministic_visual_plan = plan_deterministic_visual(
+            problem_text=visual_user_text,
+            concept=(
+                response_payload.get("concept")
+                or retrieval.get("concept")
+                or retrieval.get("detected_concept")
+                or st.session_state.get("signals", {}).get("concept", "")
+            ),
+            hint_level=current_hint_level,
+            contextualization_context=contextualization_context_for_visual,
+        )
+
+        if deterministic_visual_plan.get("needs_visual"):
+            visual_plan = deterministic_visual_plan
+        else:
+            visual_plan = plan_visual(
+                user_text=visual_user_text,
+                tutor_reply=answer,
+                curriculum_context=retrieval.get("context", ""),
+                hint_level=current_hint_level,
+            )
+
+    timings["visual_plan"] = time.perf_counter() - t0
+
+    visual_type = visual_plan.get("visual_type", "none")
+    visual_data = visual_plan.get("visual_data", {})
+    needs_visual = bool(visual_plan.get("needs_visual", False))
+
+    if not isinstance(visual_data, dict):
+        visual_data = {}
+
+    student_record_for_context = load_student(student_id)
+    context_used = summarize_context_used(
+        student_record_for_context,
+        current_problem=current_problem_text or user_text,
+    )
+
+    if retrieval.get("database_used"):
+        matched_teks = ", ".join(retrieval.get("matched_teks") or [])
+        selected_grade = retrieval.get("selected_grade") or "6"
+        context_used["curriculum_context"] = (
+            f"Grade {selected_grade} · Supabase structured curriculum"
+            f" · TEKS: {matched_teks or 'matched from database'}"
+        )
+    elif retrieval.get("retrieval_method") or retrieval.get("matches"):
+        context_used["curriculum_context"] = (
+            f"{context_used.get('curriculum_context', 'Grade 6 math')} · "
+            f"retrieval: {retrieval.get('retrieval_method', 'available')}"
+        )
+
+    if active_source_task:
+        context_used["curriculum_context"] = (
+            f"Reviewed source task · {active_source_task.get('source_task_id')} · "
+            f"{active_source_task.get('micro_skill_id')}"
+        )
+
+    context_used["learning_state"] = (
+        f"Concept: {st.session_state.get('signals', {}).get('concept', 'not available')}; "
+        f"support requests: {st.session_state.get('support_request_count', 0)}; "
+        f"turn type: {turn_type}."
+    )
+    visual_template = visual_plan.get("template")
+    base_context_decision = context_used.get(
+        "personalization_decision",
+        "Use context only when it clarifies the math.",
+    )
+
+    if visual_plan.get("generated_by") == "Deterministic Visual Template":
+        context_used["visual_context"] = (
+            f"Reliable deterministic visual template used: {visual_template}."
+        )
+        context_used["personalization_decision"] = (
+            f"{base_context_decision} The tutor was given the learner profile, "
+            "course scope, and live learning state. The visual was selected "
+            "from a deterministic Grade 6 template for lower latency and "
+            "more stable demo behavior."
+        )
+    else:
+        context_used["visual_context"] = "LLM visual planner fallback available."
+        context_used["personalization_decision"] = (
+            f"{base_context_decision} The tutor was given the learner profile, "
+            "course scope, and live learning state, and should preserve "
+            "Socratic flow without forcing personalization."
+        )
+    st.session_state.context_used = dict(context_used)
+
+    assistant_message = {
+        "role": "assistant",
+        "content": answer,
+        "needs_visual": needs_visual,
+        "visual_type": visual_type,
+        "visual_data": visual_data,
+        "reason": visual_plan.get("reason", ""),
+        "reveals_answer": visual_plan.get("reveals_answer", False),
+        "context_used": context_used,
     }
+
+    # -----------------------------
+    # Visual validation
+    # -----------------------------
+    t0 = time.perf_counter()
+
+    if needs_visual and visual_type not in {"none", "llm_svg"}:
+        test_image = create_visual(
+            visual_type,
+            visual_data,
+        )
+
+        if test_image is None:
+            assistant_message["needs_visual"] = False
+            assistant_message["visual_type"] = "none"
+            assistant_message["visual_data"] = {}
+        else:
+            assistant_message["image_caption"] = "Visual explanation"
+
+    timings["visual_validate"] = time.perf_counter() - t0
+  
+
+    st.session_state.chat_history.append(
+        assistant_message
+    )
+
+    st.session_state.hint_level = min(
+        current_hint_level + 1,
+        5 if active_source_task else 3,
+    )
+
+    retrieval_matches = retrieval.get("matches", []) or []
+    retrieval_context = str(retrieval.get("context", "") or "").strip()
+    retrieval_method = str(
+        retrieval.get("retrieval_method")
+        or retrieval.get("method")
+        or ""
+    ).lower()
+
+    should_update_curriculum_evidence = bool(
+        retrieval_matches
+        or (
+            retrieval_context
+            and not retrieval_method.startswith("skipped")
+        )
+    )
+
+    if should_update_curriculum_evidence or active_source_task:
+        st.session_state.curriculum_evidence = retrieval
+
+    # -----------------------------
+    # Signal extraction
+    # -----------------------------
+    t0 = time.perf_counter()
+
+    use_fast_signals = os.getenv(
+        "MATHBRIDGE_FAST_SIGNALS",
+        "1"
+    ) == "1"
+
+    if use_fast_signals:
+        signals = _fast_signals_from_turn(
+            user_text=user_text,
+            response_payload=response_payload,
+            retrieval=retrieval,
+            current_hint_level=current_hint_level,
+        )
+    else:
+        student_record = load_student(student_id)
+
+        signals = extract_signals(
+            st.session_state.chat_history,
+            curriculum_context=retrieval.get("context", ""),
+            prior_signals_history=student_record.get("signals_history", []),
+            current_problem=st.session_state.get("current_problem_text", "") or user_text,
+            context_profile=get_context_profile(student_record),
+        )
+
+    st.session_state.signals = signals
+
+    if signals.get("concept"):
+        st.session_state.current_topic = signals["concept"]
+
+    update_signals(student_id, signals)
+    if active_source_task and is_answer_attempt_turn:
+        record_source_task_answer_evidence(
+            student_id=student_id,
+            source_task=active_source_task,
+            is_correct=answer_is_correct,
+            hint_level=current_hint_level,
+            strategy=student_intent or turn_type,
+        )
+    _auto_update_learning_record(student_id, signals)
+
+    timings["signal_extraction"] = time.perf_counter() - t0
+
+    # -----------------------------
+    # Save state
+    # -----------------------------
+    t0 = time.perf_counter()
+
+    _save_student_session_state(student_id)
+
+    timings["save_state"] = time.perf_counter() - t0
+
+    timings["total"] = time.perf_counter() - total_start
+
+    timed_sum = sum(
+        value
+        for key, value in timings.items()
+        if key != "total"
+    )
+
+    timings["unaccounted"] = max(
+        0.0,
+        timings["total"] - timed_sum,
+    )
+
+    timings["is_answer_attempt"] = 1.0 if response_payload.get("is_answer_attempt") else 0.0
+    timings["is_correct_answer"] = 1.0 if response_payload.get("is_correct_answer") else 0.0
+    st.session_state.last_timings = dict(timings)
+    print("TIMINGS:", timings)
+
     st.rerun()
 
 
-def _render_messages() -> None:
-    for message in st.session_state.get("chat_history", []):
-        with st.chat_message(message.get("role", "assistant")):
-            st.markdown(str(message.get("content") or ""))
-            if message.get("role") != "assistant" or not message.get("needs_visual"):
-                continue
-            image = create_visual(
-                str(message.get("visual_type") or "none"),
-                message.get("visual_data") if isinstance(message.get("visual_data"), dict) else {},
-            )
-            if image is not None:
-                st.image(
-                    image,
-                    caption=str(message.get("image_caption") or "Approved task visual"),
-                    use_container_width=True,
-                )
-
-
-def _render_signals() -> None:
-    signals = st.session_state.get("signals") or {}
-    st.subheader("Learning Evidence")
-    for label, key in (
-        ("Micro-skill", "concept"),
-        ("Current learning step", "learning_step"),
-        ("Vocabulary access", "vocabulary_access"),
-        ("Possible misconception", "misconception"),
-        ("Confirmed misconception", "confirmed_misconception"),
-        ("Hint usage", "hints_used"),
-        ("Next support", "next_support"),
-    ):
-        st.markdown(f"**{label}**")
-        st.caption(str(signals.get(key) or "—"))
-
-    diagnosis = signals.get("skill_diagnosis") or {}
-    if isinstance(diagnosis, dict) and diagnosis:
-        with st.expander("Database-governed diagnosis", expanded=False):
-            for label, key in (
-                ("Target skill", "target_skill"),
-                ("Next check", "next_diagnostic_question"),
-            ):
-                if diagnosis.get(key):
-                    st.caption(f"{label}: {diagnosis[key]}")
-            for label, key in (
-                ("Prerequisites", "missing_prerequisite_skills"),
-                ("Possible misconceptions", "possible_misconceptions"),
-            ):
-                values = diagnosis.get(key) or []
-                if values:
-                    st.caption(f"{label}: " + "; ".join(str(value) for value in values))
-
-
-def _render_curriculum_evidence() -> None:
-    st.subheader("Approved Curriculum Task")
-    task = _active_source_task()
-    if not task:
-        st.info("Choose a teacher-approved class task to load its curriculum graph.")
-        return
-    try:
-        runtime = get_source_task_runtime_context(task)
-    except Exception as exc:
-        print("SOURCE TASK CONTEXT ERROR:", repr(exc), flush=True)
-        st.warning("The approved curriculum graph could not be loaded.")
-        return
-
-    micro_skill = runtime.get("micro_skill") or {}
-    st.caption(f"Source task: {runtime.get('source_task_id')}")
-    st.markdown(f"**{runtime.get('canonical_title') or task.get('canonical_title')}**")
-    target = (
-        micro_skill.get("student_friendly_learning_target")
-        or micro_skill.get("learning_target")
-        or micro_skill.get("canonical_name")
-        or micro_skill.get("student_friendly_label")
-    )
-    if target:
-        st.write(target)
-
-    for heading, key, fields in (
-        ("Vocabulary", "vocabulary", ("term", "definition")),
-        ("Misconceptions to check", "misconceptions", ("error_pattern", "confirm_question")),
-    ):
-        rows = runtime.get(key) or []
-        if not rows:
-            continue
-        with st.expander(heading, expanded=False):
-            for row in rows:
-                if not isinstance(row, dict):
-                    continue
-                for field in fields:
-                    value = str(row.get(field) or "").strip()
-                    if value:
-                        st.write(value)
-
-    prerequisites = runtime.get("prerequisites") or []
-    if prerequisites:
-        with st.expander("Prerequisites", expanded=False):
-            for prerequisite in prerequisites:
-                st.write(prerequisite)
-    rule_ids = [
-        str(item.get("evidence_rule_id"))
-        for item in runtime.get("evidence_rules") or []
-        if isinstance(item, dict) and item.get("evidence_rule_id")
-    ]
-    if rule_ids:
-        st.caption("Approved evidence rule: " + ", ".join(rule_ids))
-
-
-def _init_state() -> None:
-    defaults = {
-        "active_student_id": st.session_state.get("student_id", "alex"),
-        "chat_history": [],
-        "signals": {},
-        "curriculum_evidence": {},
-        "session_saved": False,
-        "hint_level": 0,
-        "current_problem_text": "",
-        "problem_solved": False,
-        "support_request_count": 0,
-        "active_source_task_id": "",
-        "active_source_task_micro_skill_id": "",
-        "active_task_snapshot": {},
-        "similar_task_history": {},
-        "shown_visual_ids": set(),
-        "learning_step_state": {},
+def _stable_turn_fingerprint(student_id: str, signals: dict) -> str:
+    payload = {
+        "student_id": student_id,
+        "chat_tail": st.session_state.get("chat_history", [])[-4:],
+        "signals": signals or {},
+        "current_problem_text": st.session_state.get("current_problem_text", ""),
     }
-    for key, value in defaults.items():
-        if key not in st.session_state:
-            st.session_state[key] = value
-    st.session_state.student_id = st.session_state.active_student_id
+    return json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str)
 
 
-def get_allowed_student_ids() -> list[str]:
-    if st.session_state.get("role") == "Student":
-        memory_file = str(st.session_state.get("memory_file") or "")
-        username = str(st.session_state.get("username") or "")
-        if memory_file:
-            return [memory_file.removesuffix(".json")]
-        if username:
-            return [username]
-    return list_student_ids()
+def _auto_update_learning_record(student_id: str, signals: dict) -> None:
+    """Update learning reports after each tutor turn without writing chat content to student_sessions.
+
+    Current design:
+    - student_memory keeps the current learning state: signals, mastery, weekly summary.
+    - student_sessions is reserved for lightweight session/login records only.
+    """
+    chat_history = st.session_state.get("chat_history", []) or []
+
+    if not chat_history or not isinstance(signals, dict) or not signals:
+        return
+
+    fingerprint = _stable_turn_fingerprint(student_id, signals)
+    if st.session_state.get("last_auto_saved_fingerprint") == fingerprint:
+        return
+
+    try:
+        # A source-task response becomes mastery evidence only through its
+        # released validator / review path, never through a tutor response.
+        if not st.session_state.get("active_source_task_id"):
+            update_mastery(student_id, signals)
+        update_weekly_summary(student_id)
+
+        st.session_state.session_saved = True
+        st.session_state.last_auto_saved_fingerprint = fingerprint
+        st.session_state.autosave_status = ""
+        st.session_state.autosave_error = ""
+
+    except Exception as exc:
+        st.session_state.autosave_status = ""
+        st.session_state.autosave_error = repr(exc)
+        print("LEARNING STATE UPDATE ERROR:", repr(exc), flush=True)
 
 
-def _start_new_session() -> None:
+def _record_student_page_session_start(student_id: str) -> None:
+    """Record one lightweight session/login event per browser session.
+
+    This intentionally does not store chat history, signals, answers, or tutor content.
+    For exact authentication-login logging, move this call into ui/login.py later.
+    """
+    sid = str(student_id or "").strip()
+    if not sid:
+        return
+
+    key = f"student_login_event_recorded::{sid}"
+    if st.session_state.get(key):
+        return
+
+    try:
+        save_session(
+            sid,
+            {
+                "event_type": "student_login",
+                "login_time_utc": datetime.now(timezone.utc).isoformat(),
+                "role": st.session_state.get("role", "Student"),
+                "username": st.session_state.get("username") or sid,
+                "source": "student_page",
+            },
+        )
+        st.session_state[key] = True
+    except Exception as exc:
+        print("SESSION LOGIN LOG ERROR:", repr(exc), flush=True)
+
+def _end_session():
+    student_id = st.session_state.active_student_id
+
+    chat_history = st.session_state.get(
+        "chat_history",
+        [],
+    )
+    signals = st.session_state.get(
+        "signals",
+        {},
+    )
+    if os.getenv("MATHBRIDGE_FAST_SIGNALS", "1") == "1":
+        student_record = load_student(student_id)
+
+        signals = extract_signals(
+            chat_history,
+            curriculum_context=st.session_state.get(
+                "curriculum_evidence",
+                {},
+            ).get("context", ""),
+            prior_signals_history=student_record.get(
+                "signals_history",
+                [],
+            ),
+            current_problem=st.session_state.get("current_problem_text", ""),
+            context_profile=get_context_profile(student_record),
+        )
+
+    st.session_state.signals = signals
+    update_signals(student_id, signals)
+
+    if not chat_history:
+        st.warning(
+            "There is no conversation to save yet."
+        )
+        return
+
+    if not signals:
+        st.warning(
+            "No learning signals are available yet. "
+            "Please complete at least one tutoring interaction."
+        )
+        return
+
+    if st.session_state.get("session_saved"):
+        st.info(
+            "This session has already been saved."
+        )
+        return
+
+    mastery_update = update_mastery(
+        student_id,
+        signals,
+    )
+
+    save_session(
+        student_id,
+        {
+            "topic": signals.get(
+                "concept",
+                "Not recorded",
+            ),
+            "engagement": signals.get(
+                "engagement",
+                "Not recorded",
+            ),
+            "signals": signals,
+            "chat_history": chat_history,
+            "mastery_update": mastery_update,
+        },
+    )
+
+    update_weekly_summary(student_id)
+
+    st.session_state.session_saved = True
+
+    _save_student_session_state(student_id)
+
+    if mastery_update.get("updated"):
+        st.success(
+            f"Session saved for {student_id.capitalize()}. "
+            f"{mastery_update['skill']}: "
+            f"{mastery_update['old_score']}% → "
+            f"{mastery_update['new_score']}% "
+            f"({float(mastery_update['delta']):+g})"
+        )
+    else:
+        st.success(
+            f"Session saved for {student_id.capitalize()}. "
+            "No mastery category matched the detected concept."
+        )
+
+
+def _start_new_session():
+    student_id = st.session_state.active_student_id
+
     st.session_state.chat_history = []
     st.session_state.signals = {}
     st.session_state.curriculum_evidence = {}
@@ -685,75 +2303,665 @@ def _start_new_session() -> None:
     st.session_state.hint_level = 0
     st.session_state.current_problem_text = ""
     st.session_state.problem_solved = False
+    st.session_state.context_used = {}
     st.session_state.support_request_count = 0
-    st.session_state.active_source_task_id = ""
-    st.session_state.active_source_task_micro_skill_id = ""
-    st.session_state.active_task_snapshot = {}
-    st.session_state.similar_task_history = {}
-    st.session_state.shown_visual_ids = set()
-    st.session_state.learning_step_state = {}
-    st.session_state.source_task_picker = ""
+    _save_student_session_state(student_id)
+
     st.rerun()
 
 
-def _end_session(student_id: str) -> None:
-    signals = st.session_state.get("signals") or {}
-    if not st.session_state.get("chat_history"):
-        st.warning("There is no conversation to save yet.")
-        return
-    save_session(
-        student_id,
-        {
-            "topic": signals.get("concept", "Not recorded"),
-            "signals": signals,
-            "source_task_id": st.session_state.get("active_source_task_id") or None,
-            "mastery_update": {
-                "updated": False,
-                "reason": "source_task_evidence_requires_approved_aggregation_or_teacher_review",
-            },
-        },
+
+def _render_context_used():
+    student_id = st.session_state.get("active_student_id", "alex")
+
+    try:
+        student = load_student(student_id)
+    except Exception:
+        student = {}
+
+    context_used = st.session_state.get("context_used") or summarize_context_used(
+        student,
+        current_problem=st.session_state.get("current_problem_text", ""),
     )
-    st.session_state.session_saved = True
-    st.success("Session saved. Task evidence does not change mastery automatically.")
+
+    st.markdown("**Context Used**")
+
+    rows = [
+        ("Learner context", context_used.get("learner_context", "—")),
+        ("Problem context", context_used.get("problem_context", "—")),
+        ("Context source", context_used.get("context_source", "—")),
+        ("Real-life context", context_used.get("real_life_context", "—")),
+        (
+            "Learner preferences available",
+            context_used.get("learner_preferences_available", "—"),
+        ),
+        ("Curriculum context", context_used.get("curriculum_context", "—")),
+        ("Learning needs", context_used.get("learning_needs", "—")),
+        ("Learning state", context_used.get("learning_state", "—")),
+        ("Visual context", context_used.get("visual_context", "—")),
+        (
+            "Personalization decision",
+            context_used.get("personalization_decision", "—"),
+        ),
+    ]
+
+    for label, value in rows:
+        st.caption(f"{label}: {value}")
+
+    st.divider()
+
+def _format_hint_usage(value) -> str:
+    text = str(value or "")
+    match = re.search(r"\d+", text)
+
+    count = int(match.group(0)) if match else 0
+
+    if count == 1:
+        return "1 time used"
+
+    return f"{count} times used"
 
 
-def render() -> None:
-    _init_state()
-    student_ids = get_allowed_student_ids() or ["alex"]
-    if st.session_state.active_student_id not in student_ids:
-        st.session_state.active_student_id = student_ids[0]
-    if st.session_state.get("role") != "Student":
-        selected = st.selectbox("Student Profile", student_ids, key="single_source_student_selector")
-        if selected != st.session_state.active_student_id:
-            st.session_state.active_student_id = selected
-            _start_new_session()
-    student_id = str(st.session_state.active_student_id)
-    student = load_student(student_id)
-    st.caption(f"Student: {student.get('name', student_id)}")
 
-    left, right = st.columns([2.2, 1])
-    with left:
-        st.subheader("Student Chat")
-        st.caption("Choose an approved task for curriculum-tracked tutoring, or ask a general math question.")
-        _render_source_task_picker()
-        _render_messages()
-        if st.session_state.get("problem_solved"):
-            st.success("The approved validator marked this task complete.")
-        if _active_source_task() and st.button("💡 Next approved support step", use_container_width=True):
-            _record_turn(
-                "Please give me the next approved hint.",
-                student_intent_override="request_hint",
+def _render_skill_diagnosis(signals: dict) -> None:
+    diagnosis = signals.get("skill_diagnosis") or {}
+
+    if not isinstance(diagnosis, dict) or not diagnosis:
+        return
+
+    st.markdown("**Skill Diagnosis**")
+
+    display_rows = [
+        ("Target skill", diagnosis.get("target_skill")),
+        ("Mastery judgment", diagnosis.get("mastery_judgment")),
+        ("Confidence", diagnosis.get("confidence")),
+        ("Next diagnostic question", diagnosis.get("next_diagnostic_question")),
+        ("Teacher note", diagnosis.get("teacher_note")),
+    ]
+
+    for label, value in display_rows:
+        if value:
+            st.caption(f"{label}: {value}")
+
+    missing = diagnosis.get("missing_prerequisite_skills") or []
+    if missing:
+        st.caption("Missing prerequisite skills: " + "; ".join(str(item) for item in missing[:4]))
+
+    misconceptions = diagnosis.get("possible_misconceptions") or []
+    if misconceptions:
+        st.caption("Possible misconceptions: " + "; ".join(str(item) for item in misconceptions[:4]))
+
+    evidence = diagnosis.get("evidence") or []
+    if evidence:
+        with st.expander("Diagnosis evidence", expanded=False):
+            for item in evidence[:4]:
+                st.caption(str(item))
+
+    st.divider()
+
+
+def _render_signals():
+    signals = st.session_state.get(
+        "signals",
+        {},
+    )
+
+    st.subheader("Behind the Scenes")
+    st.caption(
+        "Signals captured from the session:"
+    )
+
+    rows = [
+        (
+            "Concept",
+            signals.get(
+                "concept",
+                "No current session",
+            ),
+        ),
+        (
+            "Possible misconception",
+            signals.get("misconception") or "—",
+        ),
+        (
+            "Hint usage",
+            _format_hint_usage(
+                signals.get(
+                    "hints_used",
+                    "0 ",
+                ),
+            ),
+        ),
+       
+    
+        (
+            "Engagement",
+            signals.get(
+                "engagement",
+                "Starting session",
+            ),
+        ),
+        (
+            "Next support",
+            signals.get("next_support") or "—",
+        ),
+    ]
+
+    for label, value in rows:
+        st.markdown(f"**{label}**")
+        st.caption(str(value))
+        st.divider()
+
+    _render_skill_diagnosis(signals)
+
+
+    _render_context_used()
+
+    if os.getenv("DEBUG_TIMING", "0") == "1":
+
+        timings = st.session_state.get("last_timings", {})
+
+        if not timings:
+            st.caption("No timing data yet. Send one student message first.")
+        else:
+            ordered_names = [
+                "total",
+                "tutor_chain",
+                "tutor_total",
+                "tutor_retrieval",
+                "tutor_answer_evaluator",
+                "tutor_answer_evaluator_skipped",
+                "tutor_answer_evaluator_llm_fallback",
+                "tutor_hint_agent",
+                "tutor_tutor_llm",
+                "visual_plan",
+                "visual_validate",
+                "signal_extraction",
+                "save_state",
+                "preprocess",
+                "unaccounted",
+                "similar_problem",
+                "solved_guard",
+                "is_answer_attempt",
+                "is_correct_answer",
+                "tutor_has_current_problem",
+                "tutor_force_answer_attempt",
+                "tutor_answer_evaluator_not_answer",
+            ]
+
+            for name in ordered_names:
+                if name in timings:
+                    st.caption(f"{name}: {timings[name]:.2f}s")
+
+        st.divider()
+def _shorten_text(text: str, max_chars: int = 260) -> str:
+    text = " ".join(str(text or "").split())
+
+    if len(text) <= max_chars:
+        return text
+
+    return text[:max_chars].rstrip() + "..."
+
+def _clean_grounding_excerpt(text: str, max_chars: int = 220) -> str:
+    """
+    Clean raw curriculum excerpts before showing them in the right panel.
+
+    This only cleans display artifacts:
+    - bullet-list hyphens like "- 180 is..."
+    - LaTeX fragments like \\underline{\\hspace{1in}}
+    - repeated separators
+    - very noisy symbol-heavy fragments
+
+    It does NOT change retrieval, scoring, or matching.
+    """
+    cleaned = " ".join(str(text or "").split())
+
+    if not cleaned:
+        return ""
+
+    # Drop separator clutter from extracted curriculum files.
+    cleaned = re.sub(r"=+", " ", cleaned)
+
+    # Remove common LaTeX commands but keep readable words/numbers.
+    cleaned = re.sub(
+        r"\\[a-zA-Z]+\*?(?:\[[^\]]*\])?(?:\{[^{}]*\})?",
+        " ",
+        cleaned,
+    )
+
+    # Remove leftover braces from LaTeX fragments.
+    cleaned = cleaned.replace("{", " ").replace("}", " ")
+
+    # Remove image-description fragments if they appear in raw curriculum text.
+    cleaned = re.sub(
+        r"\[image description:[^\]]*\]",
+        " ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+
+    # Remove bullet hyphens like "- 180 is..." but keep real negatives like "-2".
+    cleaned = re.sub(
+        r"(^|\s)-\s+(?=[A-Za-z0-9])",
+        r"\1",
+        cleaned,
+    )
+
+    # Remove bullet dots if extracted as "• text".
+    cleaned = re.sub(
+        r"(^|\s)[•]\s+",
+        r"\1",
+        cleaned,
+    )
+
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" -;:,.")
+
+    if not cleaned:
+        return ""
+
+    # If the excerpt is mostly symbols/numbers, it is not readable enough
+    # for the right-side curriculum panel.
+    letters = len(re.findall(r"[A-Za-z]", cleaned))
+    symbols = len(re.findall(r"[^A-Za-z0-9\s.,;:!?'-]", cleaned))
+
+    if len(cleaned) >= 40:
+        letter_ratio = letters / max(len(cleaned), 1)
+
+        if letter_ratio < 0.35 or symbols > 18:
+            return ""
+
+    return _shorten_text(cleaned, max_chars=max_chars)
+
+
+def _current_detected_concept() -> str:
+    signals = st.session_state.get("signals", {}) or {}
+    return str(signals.get("concept") or "").lower()
+
+
+
+
+
+
+def _is_relevant_grounding(match: dict) -> bool:
+    """
+    UI-level quality gate.
+
+    Hide weak or pedagogically mismatched curriculum references.
+    The grounding panel should not force a lesson if retrieval confidence is low.
+    """
+    concept = _current_detected_concept()
+
+    score = match.get(
+        "similarity",
+        match.get("score", None),
+    )
+
+    # Do not show low-confidence grounding as if it were useful.
+    if isinstance(score, (int, float)) and score < 0.28:
+        return False
+
+    source = str(match.get("source", "")).lower()
+    excerpt = str(match.get("excerpt", "")).lower()
+    text = f"{source} {excerpt}"
+    text = text.replace("_", " ").replace("-", " ")
+    # If the current problem is not about fractions, do not show fraction-only
+# curriculum lessons in the main grounding panel.
+    if not _problem_mentions_fraction():
+        fraction_only_terms = (
+            "unit fraction",
+            "unit fractions",
+            "non unit fraction",
+            "non unit fractions",
+            "fraction of a group",
+            "fractional length",
+            "dividing by unit and non unit fractions",
+            "dividing fractions",
+            "divide fractions",
+            "fraction division",
+            "multiply by reciprocal",
+            "reciprocal",
+        )
+        
+        if any(term in text for term in fraction_only_terms):
+            return False
+
+
+    # Whole-number division / equal-sharing / measurement-division.
+    if "division with whole numbers" in concept or "whole number" in concept:
+        allowed_terms = (
+            "meaning of division",
+            "meanings of division",
+            "division situation",
+            "division situations",
+            "how many groups",
+            "how much in each group",
+            "equal group",
+            "equal groups",
+            "each group",
+            "shared equally",
+            "quotient",
+            "groups of",
+            "size of each group",
+        )
+
+        blocked_terms = (
+            "fraction of a group",
+            "unit fraction",
+            "unit fractions",
+            "non unit fraction",
+            "non unit fractions",
+            "dividing by unit and non unit fractions",
+            "dividing fractions",
+            "divide fractions",
+            "fraction division",
+            "multiply by reciprocal",
+            "reciprocal",
+            "fractional length",
+            "triangle",
+            "prism",
+            "volume",
+            "decimal",
+        )
+
+        if any(term in text for term in blocked_terms):
+            return False
+
+        return any(term in text for term in allowed_terms)
+
+    if "unit rate" in concept:
+        allowed_terms = (
+            "unit rate",
+            "rate",
+            "per one",
+            "per hour",
+            "per item",
+            "for each",
+            "how much in each",
+        )
+        return any(term in text for term in allowed_terms)
+
+    if "fraction" in concept and "division" in concept:
+        blocked_terms = (
+            "volume",
+            "prism",
+            "triangle",
+        )
+        return not any(term in text for term in blocked_terms)
+
+    return True
+
+
+def _infer_grounding_focus(source: str, excerpt: str) -> str:
+    text = f"{source} {excerpt}".lower()
+    concept = _current_detected_concept()
+
+    if _problem_is_measurement_division():
+        if "how many groups" in text or "number of groups" in text:
+            return (
+                "Understanding measurement division: finding how many groups "
+                "can be made when the group size is known."
             )
-        if st.button("🔄 Similar problem", use_container_width=True):
-            _activate_approved_similar_task()
-        if st.session_state.get("session_saved"):
-            if st.button("Start New Session", use_container_width=True):
-                _start_new_session()
-        elif st.button("Save Session", use_container_width=True):
-            _end_session(student_id)
-    with right:
-        _render_signals()
-        _render_curriculum_evidence()
 
-    if prompt := st.chat_input("Type your answer or question here..."):
-        _record_turn(prompt)
+        return (
+            "Supporting measurement-division reasoning: the total amount and "
+            "group size are known, and the unknown is the number of groups."
+        )
+
+    if "division with whole numbers" in concept or "whole number" in concept:
+        if "how much in each group" in text or "each group" in text:
+            return "Understanding equal sharing: finding how many items go in one group."
+
+        if "meaning" in text and "division" in text:
+            return "Interpreting the division situation before calculating."
+
+        if "how many groups" in text or "number of groups" in text:
+            return (
+                "Related division model: reasoning about groups. "
+                "This is supporting context, but the current problem asks for the amount in each group."
+            )
+
+        return "Supporting whole-number division reasoning."
+
+    if "unit rate" in concept:
+        return "Finding an amount per one unit."
+
+    if "fraction" in concept and "division" in concept:
+        return "Connecting division reasoning with fraction models."
+
+    if "ratio" in concept:
+        return "Using ratios to compare two quantities."
+
+    return "Closest available curriculum context for the current math question."
+
+
+def _clean_source_name(source: str) -> str:
+    source = str(source or "Unknown source")
+    source = source.replace(".txt", "")
+    source = source.replace("grade6_unit4_", "")
+    source = source.replace("grade6_", "")
+    source = source.replace("lesson", "Lesson ")
+    source = source.replace("_", " ")
+    source = source.replace("-", " ")
+    source = " ".join(source.split())
+    return source.title()
+
+def _stable_json(data: dict) -> str:
+    return json.dumps(
+        data or {},
+        sort_keys=True,
+        ensure_ascii=False,
+        default=str,
+    )
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _cached_grounding_panel(
+    current_problem: str,
+    detected_concept: str,
+    evidence_json: str,
+) -> dict:
+    evidence = json.loads(evidence_json)
+
+    return generate_grounding_panel(
+        current_problem=current_problem,
+        detected_concept=detected_concept,
+        retrieval_evidence=evidence,
+    )
+
+def _confidence_from_score(score) -> str:
+    if not isinstance(score, (int, float)):
+        return "moderate"
+
+    if score < 0.28:
+        return "low"
+
+    if score < 0.45:
+        return "moderate"
+
+    return "high"
+
+
+def _direct_grounding_panel(evidence: dict) -> dict:
+    matches = evidence.get("matches", []) or []
+    selected = []
+
+    for match in matches:
+        if not _is_relevant_grounding(match):
+            continue
+
+        source = match.get("source", "Unknown source")
+        excerpt = match.get("excerpt", "")
+        score = match.get(
+            "dense_similarity",
+            match.get(
+                "similarity",
+                match.get("score", None),
+            ),
+        )
+        if isinstance(score, (int, float)) and score < 0.45:
+            continue
+
+
+        selected.append(
+            {
+                "source": source,
+                "score": score,
+                "confidence": _confidence_from_score(score),
+                "focus": _infer_grounding_focus(
+                    source=source,
+                    excerpt=excerpt,
+                ),
+                "why_this_matches": _clean_grounding_excerpt(
+                    excerpt,
+                    max_chars=220,
+                ),
+            }
+        )
+
+        if len(selected) >= 2:
+            break
+
+    if not selected:
+        return {
+            "generated_by": "Direct Retrieval Display",
+            "overall_status": "no_alignment",
+            "message": (
+                "No high-confidence curriculum reference matched this turn. "
+                "Raw retrieved candidates are available below."
+            ),
+            "selected_references": [],
+            "retrieval_method": evidence.get(
+                "retrieval_method",
+                "unknown",
+            ),
+        }
+
+    return {
+        "generated_by": "Direct Retrieval Display",
+        "overall_status": "strong_alignment",
+        "message": (
+            "Here are curriculum references selected directly from retrieval "
+            "for faster demo performance."
+        ),
+        "selected_references": selected,
+        "retrieval_method": evidence.get(
+            "retrieval_method",
+            "unknown",
+        ),
+    }
+
+
+
+def _render_curriculum_evidence():
+    evidence = st.session_state.get("curriculum_evidence", {}) or {}
+    matches = evidence.get("matches", [])
+
+    st.subheader("Curriculum Grounding")
+    st.caption("Curriculum references selected from retrieval evidence.")
+
+    if not matches:
+        st.info("No curriculum source matched the latest message yet.")
+        return
+
+    signals = st.session_state.get("signals", {}) or {}
+    detected_concept = str(signals.get("concept") or "")
+
+    current_problem = str(
+        st.session_state.get("current_problem_text", "")
+    )
+
+    use_grounding_agent = os.getenv(
+        "MATHBRIDGE_USE_GROUNDING_AGENT",
+        "0",
+    ) == "1"
+
+    if use_grounding_agent:
+        evidence_json = _stable_json(evidence)
+
+        grounding = _cached_grounding_panel(
+            current_problem=current_problem,
+            detected_concept=detected_concept,
+            evidence_json=evidence_json,
+        )
+    else:
+        grounding = _direct_grounding_panel(evidence)
+
+    method = (
+        evidence.get("retrieval_method")
+        or evidence.get("method")
+        or grounding.get("retrieval_method")
+        or "unknown"
+    )
+
+    st.markdown(f"**Retrieval method:** {method}")
+    st.caption(
+        f"Grounding generated by: "
+        f"{grounding.get('generated_by', 'Direct Retrieval Display')}"
+    )
+
+    status = grounding.get("overall_status", "weak_alignment")
+    message = grounding.get("message", "")
+
+    if status == "no_alignment":
+        st.warning(message)
+
+        with st.expander("Show raw retrieved candidates", expanded=False):
+            for index, match in enumerate(matches[:3], start=1):
+                source = _clean_source_name(
+                    match.get("source", "Unknown source")
+                )
+                score = match.get(
+                    "dense_similarity",
+                    match.get(
+                        "similarity",
+                        match.get("score", None),
+                    ),
+                )
+
+                if isinstance(score, (int, float)):
+                    score_text = f"{score:.3f}"
+                else:
+                    score_text = "—"
+
+                st.markdown(f"**{index}. {source}**")
+                st.caption(f"Raw retrieval score: {score_text}")
+
+        return
+
+    if status == "weak_alignment":
+        st.info(message)
+    else:
+        st.success(message)
+
+    selected = grounding.get("selected_references", [])
+
+    for index, item in enumerate(selected[:2], start=1):
+        source = _clean_source_name(
+            item.get("source", "Unknown source")
+        )
+        confidence = item.get("confidence", "moderate")
+        focus = item.get("focus", "")
+        why = item.get("why_this_matches", "")
+        score = item.get("score", None)
+
+        with st.container(border=True):
+            st.markdown(f"**{index}. {source}**")
+
+            if isinstance(score, (int, float)):
+                st.caption(
+                    f"Confidence: {confidence} · score {score:.3f}"
+                )
+            else:
+                st.caption(f"Confidence: {confidence}")
+
+            st.markdown("**Focus**")
+            st.write(focus)
+
+            if why:
+                st.markdown("**Why this matches**")
+                st.write(why)
+
+    st.caption(
+        "Note: curriculum grounding is selected from retrieved curriculum "
+        "context; it is not the final answer source."
+    )
