@@ -92,17 +92,134 @@ def _active_source_task() -> dict | None:
     micro_skill_id = str(st.session_state.get("active_source_task_micro_skill_id") or "")
     if not task_id or not micro_skill_id:
         return None
+
+    # Keep the database record that was selected at the start of the session.
+    # A transient retrieval failure must not make a selected class task vanish
+    # halfway through a student conversation.  This is a session cache only;
+    # new selections and Similar problem candidates still come from the
+    # approval-gated runtime views.
+    cached = st.session_state.get("active_source_task_payload")
+    if (
+        isinstance(cached, dict)
+        and str(cached.get("source_task_id") or "") == task_id
+        and str(cached.get("micro_skill_id") or "") == micro_skill_id
+    ):
+        return cached
+
     try:
-        return next(
+        task = next(
             (
                 task for task in get_runtime_source_task_graph(micro_skill_id)
                 if task.get("source_task_id") == task_id
             ),
             None,
         )
+        if isinstance(task, dict):
+            st.session_state.active_source_task_payload = dict(task)
+        return task
     except Exception as exc:
         print("SOURCE TASK READ ERROR:", repr(exc), flush=True)
         return None
+
+
+def _activate_source_task(task: dict, *, reset_conversation: bool = True) -> None:
+    """Make one approved task the durable context for the student session."""
+    if not isinstance(task, dict):
+        return
+
+    task_id = str(task.get("source_task_id") or "").strip()
+    micro_skill_id = str(task.get("micro_skill_id") or "").strip()
+    if not task_id or not micro_skill_id:
+        return
+
+    st.session_state.active_source_task_id = task_id
+    st.session_state.active_source_task_micro_skill_id = micro_skill_id
+    st.session_state.active_source_task_payload = dict(task)
+    st.session_state.seen_source_task_ids = list(
+        dict.fromkeys(
+            [
+                *st.session_state.get("seen_source_task_ids", []),
+                task_id,
+            ]
+        )
+    )
+    st.session_state.current_problem_text = _source_task_student_prompt(task)
+    st.session_state.problem_solved = False
+    st.session_state.hint_level = 0
+    st.session_state.curriculum_evidence = _source_task_evidence(task)
+
+    if reset_conversation:
+        st.session_state.chat_history = [{
+            "role": "assistant",
+            "content": _source_task_student_prompt(task),
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+        }]
+
+
+def _compact_task_records(value, *, limit: int = 8) -> list[dict]:
+    """Keep runtime grounding factual and bounded for the LLM context."""
+    if not isinstance(value, list):
+        return []
+    return [dict(item) for item in value[:limit] if isinstance(item, dict)]
+
+
+def _source_task_runtime_context(source_task: dict | None) -> str:
+    """Build the durable, approved task contract sent to the existing LLM.
+
+    This is context, not a second rule engine: the LLM remains responsible for
+    understanding a natural answer, a Chinese/Spanish paraphrase, a follow-up,
+    or a message that is unrelated to the selected task.
+    """
+    if not isinstance(source_task, dict):
+        return ""
+
+    contract = {
+        "source_task_id": source_task.get("source_task_id"),
+        "canonical_title": source_task.get("canonical_title"),
+        "micro_skill_id": source_task.get("micro_skill_id"),
+        "task_spec": source_task.get("task_spec") or {},
+        "canonical_vocabulary": _compact_task_records(source_task.get("vocabulary")),
+        "possible_misconceptions": _compact_task_records(source_task.get("misconceptions")),
+        "prerequisites": _compact_task_records(source_task.get("prerequisites")),
+        "validator_and_evidence_rules": _compact_task_records(source_task.get("evidence_rules")),
+        "released_hints": _compact_task_records(source_task.get("hints")),
+    }
+    factual_contract = json.dumps(contract, ensure_ascii=False, default=str)
+
+    return (
+        "CURRENT TEACHER-APPROVED TASK CONTEXT — keep this context for the "
+        "entire selected-task conversation.\n"
+        f"{factual_contract}\n\n"
+        "Use the task specification, micro-skill, canonical vocabulary, and "
+        "validator/evidence rules as the curriculum facts for this task. "
+        "Interpret the student's meaning semantically in English, Spanish, "
+        "Chinese, or a bilingual message. Equivalent mathematical wording is "
+        "valid even if the student does not repeat a canonical vocabulary term. "
+        "Do not turn vocabulary into a glossary or quiz.\n\n"
+        "First decide whether the student's message is an answer or follow-up "
+        "about this task. If it is, use the approved validator/evidence rules "
+        "and the student's reasoning before saying it is correct or incorrect. "
+        "If the message is unrelated, ambiguous, or a different math question, "
+        "respond naturally as a math-learning assistant, ask a clarifying "
+        "question when needed, and do not pretend it is evidence for this task. "
+        "Do not replace or discard this selected task because a retrieval search "
+        "does not match the latest student wording."
+    )
+
+
+def _source_task_evidence(source_task: dict, retrieval: dict | None = None) -> dict:
+    """Represent the selected approved task in the existing evidence panel."""
+    evidence = {
+        "source_task": dict(source_task),
+        "context": _source_task_runtime_context(source_task),
+        "matches": [],
+        "retrieval_method": "selected_teacher_approved_task",
+    }
+    if isinstance(retrieval, dict):
+        evidence["latest_retrieval"] = dict(retrieval)
+    return evidence
 
 
 def _render_source_task_picker() -> dict | None:
@@ -122,14 +239,17 @@ def _render_source_task_picker() -> dict | None:
         if row.get("source_task_id")
     }
     options = [""] + list(by_id)
+    active_id = str(st.session_state.get("active_source_task_id") or "")
+    picker_key = f"source_task_picker::{active_id or 'none'}"
     selected_id = st.selectbox(
         "Reviewed class pilot task",
         options=options,
+        index=options.index(active_id) if active_id in options else 0,
         format_func=lambda task_id: (
             "Choose a teacher-approved task"
             if not task_id else _source_task_label(by_id[task_id])
         ),
-        key="source_task_picker",
+        key=picker_key,
     )
     if not selected_id:
         return None
@@ -144,70 +264,11 @@ def _render_source_task_picker() -> dict | None:
         )
         if not active:
             return None
-        st.session_state.active_source_task_id = selected_id
-        st.session_state.active_source_task_micro_skill_id = selected.get("micro_skill_id")
-        st.session_state.current_problem_text = _source_task_student_prompt(active)
-        st.session_state.problem_solved = False
-        st.session_state.hint_level = 0
-        st.session_state.chat_history = [{
-            "role": "assistant",
-            "content": _source_task_student_prompt(active),
-            "needs_visual": False,
-            "visual_type": "none",
-            "visual_data": {},
-        }]
-        st.session_state.curriculum_evidence = {"source_task": active}
+        _activate_source_task(active)
 
     st.caption(f"Using reviewed task: {active.get('canonical_title')}")
     return active
 
-
-def _source_task_vocabulary_context(source_task: dict | None) -> str:
-    """Give the existing LLM the approved vocabulary meaning, not a quiz.
-
-    Vocabulary stays invisible unless the learner asks about a term or the
-    tutor needs to distinguish a language barrier from a math error.  The
-    model must accept semantically equivalent learner wording; merely omitting
-    the canonical word is never a reason to mark the math incorrect.
-    """
-    if not isinstance(source_task, dict):
-        return ""
-
-    records = source_task.get("vocabulary") or []
-    entries: list[str] = []
-    for record in records:
-        if not isinstance(record, dict):
-            continue
-        term = str(
-            record.get("canonical_term")
-            or record.get("term")
-            or record.get("word")
-            or ""
-        ).strip()
-        definition = str(
-            record.get("definition")
-            or record.get("student_friendly_definition_en")
-            or record.get("definition_en")
-            or record.get("meaning")
-            or ""
-        ).strip()
-        if term and definition:
-            entries.append(f"- {term}: {definition}")
-
-    if not entries:
-        return ""
-
-    return (
-        "Approved curriculum vocabulary for internal grounding only:\n"
-        + "\n".join(entries)
-        + "\n\nUse these definitions to interpret the learner's meaning. "
-        "Accept different words or phrases when their mathematical meaning is "
-        "equivalent to the approved definition in this task. Do not show a "
-        "glossary, ask a vocabulary quiz, or mark a mathematical response "
-        "incorrect merely because the learner did not repeat the canonical term. "
-        "Only explain a term naturally when that explanation is needed for the "
-        "student's question or their language access."
-    )
 
 def _is_similar_problem_request(user_text: str) -> bool:
     text = str(user_text or "").lower()
@@ -218,7 +279,67 @@ def _is_similar_problem_request(user_text: str) -> bool:
 
 
 
+def _next_published_source_task(source_task: dict | None) -> dict | None:
+    """Choose the next approval-gated task in the current micro-skill."""
+    if not isinstance(source_task, dict):
+        return None
+
+    micro_skill_id = str(source_task.get("micro_skill_id") or "").strip()
+    current_id = str(source_task.get("source_task_id") or "").strip()
+    if not micro_skill_id or not current_id:
+        return None
+
+    try:
+        graph = get_runtime_source_task_graph(micro_skill_id)
+    except Exception as exc:
+        print("SIMILAR SOURCE TASK READ ERROR:", repr(exc), flush=True)
+        return None
+
+    ordered = sorted(
+        (task for task in graph if isinstance(task, dict)),
+        key=lambda task: (
+            int(task.get("sequence_in_skill") or 0),
+            str(task.get("source_task_id") or ""),
+        ),
+    )
+    seen_ids = {
+        str(task_id)
+        for task_id in st.session_state.get("seen_source_task_ids", [])
+        if str(task_id)
+    }
+    current_index = next(
+        (
+            index
+            for index, task in enumerate(ordered)
+            if str(task.get("source_task_id") or "") == current_id
+        ),
+        -1,
+    )
+
+    for task in ordered[current_index + 1:]:
+        if str(task.get("source_task_id") or "") not in seen_ids:
+            return task
+
+    for task in ordered:
+        if str(task.get("source_task_id") or "") not in seen_ids:
+            return task
+
+    return None
+
+
 def _similar_practice_response() -> str:
+    active_source_task = _active_source_task()
+    if active_source_task:
+        next_task = _next_published_source_task(active_source_task)
+        if not next_task:
+            return (
+                "There is no other teacher-approved published task available "
+                "for this micro-skill yet."
+            )
+
+        _activate_source_task(next_task)
+        return _source_task_student_prompt(next_task)
+
     current_problem = str(
         st.session_state.get("current_problem_text", "")
     ).strip()
@@ -712,6 +833,10 @@ def render():
         st.session_state.problem_solved = False
         st.session_state.current_topic = None
         st.session_state.support_request_count = 0
+        st.session_state.active_source_task_id = ""
+        st.session_state.active_source_task_micro_skill_id = ""
+        st.session_state.active_source_task_payload = {}
+        st.session_state.seen_source_task_ids = []
         st.session_state.student_runtime_owner = student_id
 
 
@@ -892,6 +1017,12 @@ def _init_state():
     if "active_source_task_micro_skill_id" not in st.session_state:
         st.session_state.active_source_task_micro_skill_id = ""
 
+    if "active_source_task_payload" not in st.session_state:
+        st.session_state.active_source_task_payload = {}
+
+    if "seen_source_task_ids" not in st.session_state:
+        st.session_state.seen_source_task_ids = []
+
 
 def _save_student_session_state(student_id: str):
     """Save the selected student's temporary browser state."""
@@ -938,6 +1069,18 @@ def _save_student_session_state(student_id: str):
         ),
         "support_request_count": int(
             st.session_state.get("support_request_count", 0)
+        ),
+        "active_source_task_id": str(
+            st.session_state.get("active_source_task_id", "")
+        ),
+        "active_source_task_micro_skill_id": str(
+            st.session_state.get("active_source_task_micro_skill_id", "")
+        ),
+        "active_source_task_payload": dict(
+            st.session_state.get("active_source_task_payload", {})
+        ),
+        "seen_source_task_ids": list(
+            st.session_state.get("seen_source_task_ids", [])
         ),
     }
 
@@ -1008,6 +1151,19 @@ def _on_student_change():
 
     st.session_state.support_request_count = int(
         new_state.get("support_request_count", 0)
+    )
+
+    st.session_state.active_source_task_id = str(
+        new_state.get("active_source_task_id", "")
+    )
+    st.session_state.active_source_task_micro_skill_id = str(
+        new_state.get("active_source_task_micro_skill_id", "")
+    )
+    st.session_state.active_source_task_payload = dict(
+        new_state.get("active_source_task_payload", {})
+    )
+    st.session_state.seen_source_task_ids = list(
+        new_state.get("seen_source_task_ids", [])
     )
 
     st.session_state.active_student_id = new_student_id
@@ -1631,22 +1787,35 @@ def _reply(user_text: str):
 
         assistant_text = _similar_practice_response()
 
-        similar_problem_text = _extract_similar_problem_text(
-            assistant_text
+        # For a selected class task, _similar_practice_response has already
+        # moved the session to the next approved task.  Do not parse its
+        # student-facing wording back into a new free-text problem.
+        if not _active_source_task():
+            similar_problem_text = _extract_similar_problem_text(
+                assistant_text
+            )
+
+            if similar_problem_text:
+                st.session_state.current_problem_text = similar_problem_text
+                st.session_state.problem_solved = False
+                st.session_state.hint_level = 0
+
+        last_message = (
+            st.session_state.get("chat_history", [])[-1]
+            if st.session_state.get("chat_history")
+            else {}
         )
-
-        if similar_problem_text:
-            st.session_state.current_problem_text = similar_problem_text
-            st.session_state.problem_solved = False
-            st.session_state.hint_level = 0
-
-        st.session_state.chat_history.append({
-            "role": "assistant",
-            "content": assistant_text,
-            "needs_visual": False,
-            "visual_type": "none",
-            "visual_data": {},
-        })
+        if not (
+            last_message.get("role") == "assistant"
+            and last_message.get("content") == assistant_text
+        ):
+            st.session_state.chat_history.append({
+                "role": "assistant",
+                "content": assistant_text,
+                "needs_visual": False,
+                "visual_type": "none",
+                "visual_data": {},
+            })
         student_record_for_context = load_student(
             st.session_state.active_student_id
         )
@@ -1718,53 +1887,39 @@ def _reply(user_text: str):
 
     is_support_only_turn = _is_control_prompt(user_text)
 
-    looks_like_explicit_new_problem = (
-        _looks_like_explicit_new_problem_prompt(user_text)
-    )
-
-    looks_like_answer_attempt = _looks_like_answer_attempt_turn(
-        user_text
-    )
-
-    looks_like_new_problem = _is_new_problem_turn(
-        user_text,
-        previous_problem_text,
-    )
-
-    # -------------------------------------------------
-    # Central turn router.
-    # Every user input is classified exactly once here.
-    # -------------------------------------------------
-    if is_support_only_turn:
-        turn_type = "support"
-
-    elif looks_like_explicit_new_problem:
-        turn_type = "new_problem"
-    
-    elif previous_problem_text:
-        turn_type = "response_to_current_problem"
-
-    elif previous_problem_text and looks_like_answer_attempt:
-        turn_type = "answer_attempt"
-
-    elif looks_like_new_problem:
-        turn_type = "new_problem"
-
+    # A selected task is a durable conversation contract.  Do not abandon it
+    # because a student changes language, asks a natural follow-up, or says
+    # something that happens to look like another math question.  The LLM sees
+    # both the task contract and the student message and decides whether the
+    # turn is task evidence, a clarification, or an unrelated question.
+    if active_source_task:
+        turn_type = "source_task_support" if is_support_only_turn else "source_task_turn"
     else:
-        turn_type = "normal"
+        looks_like_explicit_new_problem = (
+            _looks_like_explicit_new_problem_prompt(user_text)
+        )
+        looks_like_new_problem = _is_new_problem_turn(
+            user_text,
+            previous_problem_text,
+        )
+
+        if is_support_only_turn:
+            turn_type = "support"
+        elif looks_like_explicit_new_problem or looks_like_new_problem:
+            turn_type = "new_problem"
+        elif previous_problem_text:
+            turn_type = "response_to_current_problem"
+        else:
+            turn_type = "normal"
 
     is_new_problem_turn = turn_type == "new_problem"
     force_answer_attempt = False
-    is_response_to_current_problem = turn_type == "response_to_current_problem"
+    is_response_to_current_problem = turn_type in {
+        "response_to_current_problem",
+        "source_task_turn",
+    }
 
     if is_new_problem_turn:
-        # A student-authored new problem must leave the selected reviewed task;
-        # otherwise evidence and the next visual could be attributed to the
-        # wrong task.
-        if active_source_task:
-            st.session_state.active_source_task_id = ""
-            st.session_state.active_source_task_micro_skill_id = ""
-            active_source_task = None
         st.session_state.current_problem_text = user_text.strip()
         st.session_state.problem_solved = False
         st.session_state.hint_level = 0
@@ -1780,7 +1935,13 @@ def _reply(user_text: str):
     if is_new_problem_turn:
         current_hint_level = 0
 
-    if is_response_to_current_problem:
+    if active_source_task:
+        agent_user_text = (
+            f"Student message:\n{user_text}\n\n"
+            f"{_source_task_runtime_context(active_source_task)}"
+        )
+
+    elif is_response_to_current_problem:
         agent_user_text = (
             f"Current math problem:\n{current_problem_text}\n\n"
             f"Student message:\n{user_text}\n\n"
@@ -1801,10 +1962,6 @@ def _reply(user_text: str):
 
     else:
         agent_user_text = user_text
-
-    vocabulary_context = _source_task_vocabulary_context(active_source_task)
-    if vocabulary_context:
-        agent_user_text = f"{agent_user_text}\n\n{vocabulary_context}"
 
     st.session_state.session_saved = False
 
@@ -1830,9 +1987,13 @@ def _reply(user_text: str):
             kwargs["hint_level"] = current_hint_level
 
         active_problem_for_evaluator = (
-            ""
-            if is_new_problem_turn
-            else st.session_state.get("current_problem_text", "")
+            _source_task_runtime_context(active_source_task)
+            if active_source_task
+            else (
+                ""
+                if is_new_problem_turn
+                else st.session_state.get("current_problem_text", "")
+            )
         )
         if "current_problem_text" in tutor_params:
             kwargs["current_problem_text"] = active_problem_for_evaluator
@@ -1915,7 +2076,12 @@ def _reply(user_text: str):
     # correct answers out of the count.
     counted_as_support_request = bool(
         previous_problem_text
-        and turn_type in {"response_to_current_problem", "support"}
+        and turn_type in {
+            "response_to_current_problem",
+            "support",
+            "source_task_turn",
+            "source_task_support",
+        }
         and not is_new_problem_turn
         and not is_answer_attempt_turn
         and not answer_is_correct
@@ -1968,26 +2134,43 @@ def _reply(user_text: str):
             "",
         )
 
-        deterministic_visual_plan = plan_deterministic_visual(
-            problem_text=visual_user_text,
-            concept=(
-                response_payload.get("concept")
-                or retrieval.get("concept")
-                or retrieval.get("detected_concept")
-                or st.session_state.get("signals", {}).get("concept", "")
+        # The LLM draws from the live task contract and current tutoring step.
+        # Old deterministic templates are not a selector: they are used only
+        # when the drawing agent explicitly fails to produce a usable plan.
+        visual_plan = plan_visual(
+            user_text=visual_user_text,
+            tutor_reply=answer,
+            curriculum_context=(
+                _source_task_runtime_context(active_source_task)
+                if active_source_task
+                else retrieval.get("context", "")
             ),
             hint_level=current_hint_level,
-            contextualization_context=contextualization_context_for_visual,
         )
 
-        if deterministic_visual_plan.get("needs_visual"):
-            visual_plan = deterministic_visual_plan
-        else:
-            visual_plan = plan_visual(
-                user_text=visual_user_text,
-                tutor_reply=answer,
-                curriculum_context=retrieval.get("context", ""),
+        llm_visual_failure = (
+            not visual_plan.get("needs_visual")
+            and any(
+                marker in str(visual_plan.get("reason") or "").lower()
+                for marker in (
+                    "failed safely",
+                    "unavailable",
+                    "did not return a valid",
+                    "invalid svg",
+                )
+            )
+        )
+        if llm_visual_failure:
+            visual_plan = plan_deterministic_visual(
+                problem_text=visual_user_text,
+                concept=(
+                    response_payload.get("concept")
+                    or retrieval.get("concept")
+                    or retrieval.get("detected_concept")
+                    or st.session_state.get("signals", {}).get("concept", "")
+                ),
                 hint_level=current_hint_level,
+                contextualization_context=contextualization_context_for_visual,
             )
 
     timings["visual_plan"] = time.perf_counter() - t0
@@ -2037,20 +2220,26 @@ def _reply(user_text: str):
 
     if visual_plan.get("generated_by") == "Deterministic Visual Template":
         context_used["visual_context"] = (
-            f"Reliable deterministic visual template used: {visual_template}."
+            f"LLM visual drawing was unavailable, so a fallback template was used: {visual_template}."
         )
         context_used["personalization_decision"] = (
             f"{base_context_decision} The tutor was given the learner profile, "
-            "course scope, and live learning state. The visual was selected "
-            "from a deterministic Grade 6 template for lower latency and "
-            "more stable demo behavior."
+            "course scope, and live learning state. The fallback visual was "
+            "used only because the LLM drawing step did not return a usable plan."
+        )
+    elif visual_plan.get("visual_type") == "llm_svg":
+        context_used["visual_context"] = (
+            "LLM-generated visual based on the current task and tutoring step."
+        )
+        context_used["personalization_decision"] = (
+            f"{base_context_decision} The LLM used the approved task facts, "
+            "learner profile, and live tutoring step to draw the visual."
         )
     else:
-        context_used["visual_context"] = "LLM visual planner fallback available."
+        context_used["visual_context"] = "The LLM decided no visual was needed for this turn."
         context_used["personalization_decision"] = (
             f"{base_context_decision} The tutor was given the learner profile, "
-            "course scope, and live learning state, and should preserve "
-            "Socratic flow without forcing personalization."
+            "course scope, and live learning state without forcing a visual."
         )
     st.session_state.context_used = dict(context_used)
 
@@ -2111,7 +2300,15 @@ def _reply(user_text: str):
         )
     )
 
-    if should_update_curriculum_evidence or active_source_task:
+    if active_source_task:
+        # The selected approved task remains the evidence source even when a
+        # free-text retrieval has no lexical match for a Spanish/Chinese or
+        # natural-language follow-up.
+        st.session_state.curriculum_evidence = _source_task_evidence(
+            active_source_task,
+            retrieval,
+        )
+    elif should_update_curriculum_evidence:
         st.session_state.curriculum_evidence = retrieval
 
     # -----------------------------
@@ -2368,6 +2565,10 @@ def _start_new_session():
     st.session_state.problem_solved = False
     st.session_state.context_used = {}
     st.session_state.support_request_count = 0
+    st.session_state.active_source_task_id = ""
+    st.session_state.active_source_task_micro_skill_id = ""
+    st.session_state.active_source_task_payload = {}
+    st.session_state.seen_source_task_ids = []
     _save_student_session_state(student_id)
 
     st.rerun()
@@ -2920,6 +3121,20 @@ def _render_curriculum_evidence():
     matches = evidence.get("matches", [])
 
     st.subheader("Curriculum Grounding")
+    source_task = evidence.get("source_task")
+    if isinstance(source_task, dict):
+        # This branch is intentionally independent of free-text retrieval.
+        # The selected task is already an approved curriculum source, so a
+        # multilingual follow-up must never display "no source matched."
+        st.caption("Using the selected teacher-approved task for this conversation.")
+        st.markdown(
+            f"**{source_task.get('canonical_title') or 'Reviewed class task'}**"
+        )
+        micro_skill = str(source_task.get("micro_skill_id") or "").strip()
+        if micro_skill:
+            st.caption(f"Micro-skill: {micro_skill}")
+        return
+
     st.caption("Curriculum references selected from retrieval evidence.")
 
     if not matches:
