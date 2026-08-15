@@ -15,6 +15,7 @@ def _font(size: int, bold: bool = False) -> ImageFont.ImageFont:
             [
                 "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
                 "/System/Library/Fonts/Supplemental/Helvetica Bold.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
             ]
         )
     else:
@@ -22,6 +23,7 @@ def _font(size: int, bold: bool = False) -> ImageFont.ImageFont:
             [
                 "/System/Library/Fonts/Supplemental/Arial.ttf",
                 "/System/Library/Fonts/Supplemental/Helvetica.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
             ]
         )
 
@@ -62,6 +64,13 @@ def create_visual(
     """
 
     try:
+        if visual_type == "approved_course_visual":
+            return _create_approved_course_visual(
+                visual_spec=visual_data.get("visual_spec"),
+                task_spec=visual_data.get("task_spec"),
+                stage=int(visual_data.get("stage") or 0),
+            )
+
         if visual_type == "fraction_division_bar":
             return _create_fraction_division_bar(
                 dividend=_parse_fraction(
@@ -127,6 +136,379 @@ def create_visual(
         return None
 
     return None
+
+
+# ---------------------------------------------------------------------------
+# Approved course visuals
+# ---------------------------------------------------------------------------
+# These visuals deliberately have a different entry point from the older
+# generic visual templates above.  The database record supplies both the
+# *kind* of textbook representation and the task fields that may be shown.
+# The renderer never derives a total, rate, ratio, or answer from those facts.
+# Consequently a task such as a 2-and-5 paint model cannot become an invented
+# "2:7" tape diagram merely because a student typed "?".
+
+
+def _value_at_path(record: dict[str, Any], path: str) -> Any:
+    """Read a declared dotted/list path; never evaluate an expression."""
+    current: Any = record
+    for part in str(path or "").replace("[", ".").replace("]", "").split("."):
+        if not part:
+            continue
+        if isinstance(current, dict):
+            current = current.get(part)
+        elif isinstance(current, list) and part.isdigit():
+            index = int(part)
+            current = current[index] if 0 <= index < len(current) else None
+        else:
+            return None
+    return current
+
+
+def _display_number(value: Any) -> str:
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def _text_width(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont) -> int:
+    box = draw.textbbox((0, 0), text, font=font)
+    return int(box[2] - box[0])
+
+
+def _draw_centered(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    y: int,
+    *,
+    image_width: int,
+    font: ImageFont.ImageFont,
+    fill: str = "#172033",
+) -> None:
+    draw.text(
+        ((image_width - _text_width(draw, text, font)) / 2, y),
+        text,
+        fill=fill,
+        font=font,
+    )
+
+
+def _course_canvas(title: str, height: int = 520) -> tuple[Image.Image, ImageDraw.ImageDraw, ImageFont.ImageFont, ImageFont.ImageFont, ImageFont.ImageFont]:
+    image = Image.new("RGB", (1200, height), "white")
+    draw = ImageDraw.Draw(image)
+    title_font = _font(34, bold=True)
+    body_font = _font(24)
+    small_font = _font(20)
+    _draw_centered(draw, title, 35, image_width=1200, font=title_font)
+    return image, draw, title_font, body_font, small_font
+
+
+def _draw_paint_cup(
+    draw: ImageDraw.ImageDraw,
+    *,
+    x: int,
+    y: int,
+    fill: str,
+    number: int,
+    font: ImageFont.ImageFont,
+) -> None:
+    """A simple cup icon used only when the approved spec asks for cups."""
+    width, height = 70, 82
+    draw.rounded_rectangle(
+        [x, y + 12, x + width, y + height],
+        radius=10,
+        fill=fill,
+        outline="#334155",
+        width=3,
+    )
+    draw.ellipse(
+        [x, y, x + width, y + 24],
+        fill=fill,
+        outline="#334155",
+        width=3,
+    )
+    number_text = str(number)
+    draw.text(
+        (x + (width - _text_width(draw, number_text, font)) / 2, y + 38),
+        number_text,
+        fill="#172033",
+        font=font,
+    )
+
+
+def _create_counted_objects(spec: dict[str, Any], task_spec: dict[str, Any]) -> Image.Image | None:
+    items = _value_at_path(task_spec, str(spec.get("items_path") or ""))
+    if not isinstance(items, list) or not items:
+        return None
+
+    count_field = str(spec.get("count_field") or "value")
+    label_fields = [str(value) for value in spec.get("label_fields", []) if str(value)]
+    colors = [str(value) for value in spec.get("colors", []) if str(value)]
+    if not colors:
+        return None
+
+    rows: list[tuple[dict[str, Any], int, str]] = []
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            return None
+        raw_count = item.get(count_field)
+        if not isinstance(raw_count, int) or not 0 < raw_count <= 12:
+            return None
+        label_parts = [_display_number(item.get(field)) for field in label_fields if item.get(field) not in (None, "")]
+        if not label_parts:
+            return None
+        rows.append((item, raw_count, " ".join(label_parts)))
+
+    height = 210 + 140 * len(rows)
+    image, draw, _title_font, body_font, small_font = _course_canvas(
+        str(spec.get("title") or "Approved quantity model"), height=max(500, height)
+    )
+    instruction = str(spec.get("instruction") or "Read the labels and counts before writing a relationship.")
+    _draw_centered(draw, instruction, 95, image_width=1200, font=small_font, fill="#475569")
+
+    y = 155
+    use_cups = str(spec.get("object_shape") or "").lower() == "paint_cup"
+    for index, (_item, count, label) in enumerate(rows):
+        draw.text((100, y + 25), label, fill="#172033", font=body_font)
+        start_x = 410
+        color = colors[index % len(colors)]
+        for number in range(1, count + 1):
+            x = start_x + (number - 1) * 82
+            if use_cups:
+                _draw_paint_cup(draw, x=x, y=y, fill=color, number=number, font=small_font)
+            else:
+                draw.ellipse([x, y + 8, x + 56, y + 64], fill=color, outline="#334155", width=3)
+                draw.text((x + 18, y + 23), str(number), fill="#172033", font=small_font)
+        y += 140
+    return image
+
+
+def _create_relationship_table(spec: dict[str, Any], task_spec: dict[str, Any]) -> Image.Image | None:
+    rows = _value_at_path(task_spec, str(spec.get("rows_path") or ""))
+    columns = spec.get("columns")
+    if not isinstance(rows, list) or not rows or not isinstance(columns, list) or not columns:
+        return None
+    if not all(isinstance(row, dict) for row in rows) or not all(isinstance(column, dict) for column in columns):
+        return None
+    image, draw, _title_font, body_font, small_font = _course_canvas(
+        str(spec.get("title") or "Approved relationship table"),
+        height=max(440, 190 + 68 * (len(rows) + 1)),
+    )
+    left, top, total_width, row_height = 70, 130, 1060, 62
+    column_width = total_width / len(columns)
+    for index, column in enumerate(columns):
+        x0 = left + index * column_width
+        x1 = left + (index + 1) * column_width
+        draw.rectangle([x0, top, x1, top + row_height], fill="#DDEAF7", outline="#475569", width=2)
+        label = str(column.get("label") or column.get("field") or "")
+        draw.text((x0 + 10, top + 17), label, fill="#172033", font=small_font)
+    for row_index, row in enumerate(rows, start=1):
+        y0 = top + row_index * row_height
+        for column_index, column in enumerate(columns):
+            x0 = left + column_index * column_width
+            x1 = left + (column_index + 1) * column_width
+            draw.rectangle([x0, y0, x1, y0 + row_height], fill="#FFFFFF", outline="#64748B", width=2)
+            value = _value_at_path(row, str(column.get("field") or ""))
+            if value is None:
+                value = "—"
+            text = _display_number(value).replace("_", " ")
+            draw.text((x0 + 10, y0 + 17), text[:30], fill="#172033", font=small_font)
+    instruction = str(spec.get("instruction") or "Keep the named quantities in separate columns before converting any statement.")
+    _draw_centered(draw, instruction, top + (len(rows) + 1) * row_height + 22, image_width=1200, font=small_font, fill="#475569")
+    return image
+
+
+def _create_paired_groups(spec: dict[str, Any], task_spec: dict[str, Any]) -> Image.Image | None:
+    pair = _value_at_path(task_spec, str(spec.get("pair_path") or ""))
+    if not isinstance(pair, list) or len(pair) < 2 or not all(isinstance(item, dict) for item in pair[:2]):
+        return None
+    left, right = pair[0], pair[1]
+    left_value, right_value = left.get("value"), right.get("value")
+    if not isinstance(left_value, int) or not isinstance(right_value, int) or left_value < 1 or right_value < 1 or max(left_value, right_value) > 12:
+        return None
+    image, draw, _title_font, body_font, small_font = _course_canvas(str(spec.get("title") or "Approved equal-group model"), 510)
+    _draw_centered(draw, str(spec.get("instruction") or "Match each quantity in one equal group."), 95, image_width=1200, font=small_font, fill="#475569")
+    rows = [(left, left_value, "#F4B183"), (right, right_value, "#9DC3E6")]
+    for row_index, (item, value, color) in enumerate(rows):
+        y = 170 + row_index * 145
+        label = f"{_display_number(value)} {str(item.get('name') or '')}".strip()
+        draw.text((110, y + 25), label, fill="#172033", font=body_font)
+        for number in range(value):
+            x = 480 + number * 80
+            draw.rounded_rectangle([x, y, x + 54, y + 54], radius=12, fill=color, outline="#475569", width=2)
+            draw.text((x + 19, y + 16), str(number + 1), fill="#172033", font=small_font)
+    return image
+
+
+def _create_representation_organizer(spec: dict[str, Any], task_spec: dict[str, Any]) -> Image.Image | None:
+    pair = _value_at_path(task_spec, str(spec.get("pair_path") or ""))
+    choices = spec.get("choices")
+    if not isinstance(pair, list) or len(pair) < 2 or not isinstance(choices, list) or not choices:
+        return None
+    first, second = pair[0], pair[1]
+    if not isinstance(first, dict) or not isinstance(second, dict):
+        return None
+    image, draw, _title_font, body_font, small_font = _course_canvas(str(spec.get("title") or "Approved representation organizer"), 510)
+    pair_text = f"{first.get('name', '')}: {_display_number(first.get('value'))}     {second.get('name', '')}: {_display_number(second.get('value'))}"
+    _draw_centered(draw, pair_text, 110, image_width=1200, font=body_font)
+    _draw_centered(draw, str(spec.get("instruction") or "Choose one approved representation. Keep the two quantities matched."), 155, image_width=1200, font=small_font, fill="#475569")
+    for index, choice in enumerate(choices[:4]):
+        row, col = divmod(index, 2)
+        x, y = 155 + col * 470, 235 + row * 110
+        draw.rounded_rectangle([x, y, x + 400, y + 78], radius=12, fill="#F8FAFC", outline="#64748B", width=2)
+        draw.text((x + 22, y + 25), str(choice), fill="#172033", font=body_font)
+    return image
+
+
+def _create_comparison_strips(spec: dict[str, Any], task_spec: dict[str, Any]) -> Image.Image | None:
+    items = _value_at_path(task_spec, str(spec.get("items_path") or ""))
+    metrics = spec.get("metrics")
+    if not isinstance(items, list) or not items or not isinstance(metrics, list) or not metrics:
+        return None
+    image, draw, _title_font, body_font, small_font = _course_canvas(str(spec.get("title") or "Approved comparison model"), max(480, 210 + 115 * len(items)))
+    _draw_centered(draw, str(spec.get("instruction") or "Keep the given amounts and units visible before calculating."), 95, image_width=1200, font=small_font, fill="#475569")
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            return None
+        y = 155 + index * 112
+        draw.rounded_rectangle([110, y, 1090, y + 80], radius=12, fill="#F8FAFC", outline="#64748B", width=2)
+        draw.text((140, y + 26), str(item.get(spec.get("label_field", "label"), "")), fill="#172033", font=body_font)
+        x = 410
+        for metric in metrics:
+            if not isinstance(metric, dict):
+                return None
+            value = item.get(str(metric.get("field") or ""))
+            label = str(metric.get("label") or metric.get("field") or "")
+            draw.text((x, y + 28), f"{_display_number(value)} {label}", fill="#172033", font=small_font)
+            x += 250
+    return image
+
+
+def _create_unit_rate_orientation_table(spec: dict[str, Any], task_spec: dict[str, Any]) -> Image.Image | None:
+    rows = _value_at_path(task_spec, str(spec.get("rows_path") or ""))
+    if not isinstance(rows, list) or not rows or not all(isinstance(row, dict) for row in rows):
+        return None
+    image, draw, _title_font, _body_font, small_font = _course_canvas(str(spec.get("title") or "Approved unit-rate table"), max(480, 190 + 62 * (len(rows) + 1)))
+    columns = [
+        ("Item", "item"),
+        (str(spec.get("quantity_heading") or "Quantity"), "quantity"),
+        (str(spec.get("price_heading") or "Price"), "price_dollars"),
+        ("Price per item", None),
+        ("Items per dollar", None),
+    ]
+    left, top, width, row_h = 45, 125, 1110, 58
+    cell_w = width / len(columns)
+    for index, (label, _field) in enumerate(columns):
+        x0 = left + index * cell_w
+        draw.rectangle([x0, top, x0 + cell_w, top + row_h], fill="#DDEAF7", outline="#475569", width=2)
+        draw.text((x0 + 8, top + 17), label, fill="#172033", font=small_font)
+    for row_index, row in enumerate(rows, start=1):
+        y = top + row_index * row_h
+        for col_index, (_label, field) in enumerate(columns):
+            x = left + col_index * cell_w
+            draw.rectangle([x, y, x + cell_w, y + row_h], fill="#FFFFFF", outline="#64748B", width=2)
+            if field is None:
+                value = "student work"
+            elif field == "quantity":
+                value = row.get("quantity")
+            else:
+                value = row.get(field)
+            draw.text((x + 8, y + 17), _display_number(value), fill="#64748B" if field is None else "#172033", font=small_font)
+    _draw_centered(draw, str(spec.get("instruction") or "Use the same row to decide which rate orientation answers the question."), top + (len(rows) + 1) * row_h + 20, image_width=1200, font=small_font, fill="#475569")
+    return image
+
+
+def _create_double_number_lines(spec: dict[str, Any], task_spec: dict[str, Any]) -> Image.Image | None:
+    models = _value_at_path(task_spec, str(spec.get("models_path") or ""))
+    if not isinstance(models, list) or not models or not all(isinstance(model, dict) for model in models):
+        return None
+    image, draw, _title_font, body_font, small_font = _course_canvas(str(spec.get("title") or "Approved double number lines"), max(520, 165 + 125 * len(models)))
+    _draw_centered(draw, str(spec.get("instruction") or "Read matching marks vertically; do not calculate a new value from the diagram."), 95, image_width=1200, font=small_font, fill="#475569")
+    for index, model in enumerate(models):
+        minutes, gallons = model.get("minutes"), model.get("gallons")
+        if not isinstance(minutes, (int, float)) or not isinstance(gallons, (int, float)) or minutes <= 0 or gallons < 0:
+            return None
+        y = 165 + index * 125
+        draw.text((95, y + 25), str(model.get("label") or f"model {index + 1}"), fill="#172033", font=body_font)
+        x0, x1 = 330, 1040
+        for offset, unit, value in ((0, "minutes", minutes), (45, "gallons", gallons)):
+            line_y = y + offset
+            draw.line([x0, line_y, x1, line_y], fill="#334155", width=3)
+            for fraction, text in ((0, "0"), (1, _display_number(value))):
+                x = x0 + (x1 - x0) * fraction
+                draw.line([x, line_y - 9, x, line_y + 9], fill="#334155", width=3)
+                draw.text((x - 8, line_y + 12), text, fill="#172033", font=small_font)
+            draw.text((x0 - 115, line_y - 12), unit, fill="#172033", font=small_font)
+        draw.line([x1, y, x1, y + 45], fill="#94A3B8", width=2)
+    return image
+
+
+def _create_coordinate_graphs(spec: dict[str, Any], task_spec: dict[str, Any]) -> Image.Image | None:
+    graphs = _value_at_path(task_spec, str(spec.get("graphs_path") or ""))
+    if not isinstance(graphs, list) or not graphs or not all(isinstance(graph, dict) for graph in graphs):
+        return None
+    image, draw, _title_font, _body_font, small_font = _course_canvas(str(spec.get("title") or "Approved coordinate graph"), 620)
+    graph_width = 480
+    for graph_index, graph in enumerate(graphs[:2]):
+        points = graph.get("points")
+        if not isinstance(points, list) or not points:
+            return None
+        typed_points = [point for point in points if isinstance(point, list) and len(point) == 2 and all(isinstance(value, (int, float)) for value in point)]
+        if len(typed_points) != len(points):
+            return None
+        left = 110 + graph_index * 580
+        top, bottom = 185, 505
+        right = left + graph_width
+        max_x = max(point[0] for point in typed_points)
+        max_y = max(point[1] for point in typed_points)
+        if max_x <= 0 or max_y <= 0:
+            return None
+        draw.text((left, 120), str(graph.get("context") or ""), fill="#172033", font=small_font)
+        draw.line([left, bottom, right, bottom], fill="#334155", width=3)
+        draw.line([left, bottom, left, top], fill="#334155", width=3)
+        for point in typed_points:
+            x = left + (point[0] / max_x) * (right - left - 20)
+            y = bottom - (point[1] / max_y) * (bottom - top - 20)
+            draw.ellipse([x - 6, y - 6, x + 6, y + 6], fill="#2563EB", outline="#1E3A8A")
+        draw.text((left + 145, bottom + 20), str(graph.get("x_axis") or "x"), fill="#172033", font=small_font)
+        draw.text((left - 10, top - 30), str(graph.get("y_axis") or "y"), fill="#172033", font=small_font)
+    _draw_centered(draw, str(spec.get("instruction") or "Trace from a plotted point to the labelled axes in the stated order."), 550, image_width=1200, font=small_font, fill="#475569")
+    return image
+
+
+def _create_approved_course_visual(
+    visual_spec: Any,
+    task_spec: Any,
+    stage: int,
+) -> Image.Image | None:
+    """Render only an approval-gated database visual specification.
+
+    No visual ID, source-task ID, grade, or natural-language math text is used
+    as a rendering switch.  New courses work by publishing another approved
+    ``render_spec`` using one of these generic kinds (or by adding a reviewed
+    generic kind), not by adding task-specific Python conditionals.
+    """
+    if not isinstance(visual_spec, dict) or not isinstance(task_spec, dict):
+        return None
+    spec = visual_spec.get("render_spec")
+    if not isinstance(spec, dict) or int(spec.get("schema_version") or 0) != 1:
+        return None
+    min_stage = int(spec.get("min_stage") or 0)
+    if stage < min_stage:
+        return None
+    kind = str(spec.get("kind") or "")
+    creators = {
+        "counted_objects": _create_counted_objects,
+        "relationship_table": _create_relationship_table,
+        "paired_groups": _create_paired_groups,
+        "representation_organizer": _create_representation_organizer,
+        "comparison_strips": _create_comparison_strips,
+        "unit_rate_orientation_table": _create_unit_rate_orientation_table,
+        "double_number_lines": _create_double_number_lines,
+        "coordinate_graphs": _create_coordinate_graphs,
+    }
+    creator = creators.get(kind)
+    return creator(spec, task_spec) if creator else None
 
 
 def _create_fraction_division_bar(
