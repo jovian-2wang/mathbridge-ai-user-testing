@@ -15,9 +15,6 @@ from ai.student_visual_bridge_v1_1 import (
     build_visual_runtime_state,
     resolve_student_visual,
 )
-from ai.approved_visual_runtime import (
-    plan_approved_task_visual,
-)
 from ai.deterministic_visuals import plan_deterministic_visual
 from memory.student_memory import (
     get_context_profile,
@@ -275,6 +272,54 @@ def _evaluate_approved_task_response(
         return base
 
 
+
+def _task_presentation_visual_plan(task: dict | None) -> dict:
+    """Resolve a task-start visual through Visual Contract V1.1 only.
+
+    This helper supplies runtime observations. It does not decide which
+    representation a task should use or when a curriculum visual should appear.
+    """
+    if not isinstance(task, dict):
+        return {
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+            "reason": "No active task is available for visual resolution.",
+            "reveals_answer": False,
+            "generated_by": "Visual Contract V1.1",
+            "visual_contract_attached": False,
+        }
+
+    student_id = st.session_state.get("active_student_id", "alex")
+    language_preference = _get_active_language_preference(student_id)
+    problem_text = _source_task_student_prompt(task)
+
+    runtime_state = build_visual_runtime_state(
+        user_text="",
+        problem_text=problem_text,
+        tutor_reply="",
+        language=language_preference,
+        support_level=0,
+        turn_type="task_presentation",
+        probe_count=int(
+            st.session_state.get(
+                "adaptive_probe_count",
+                0,
+            )
+        ),
+    )
+
+    # Native V1.1 contracts may reference this generic runtime observation.
+    runtime_state.setdefault("turn", {})
+    runtime_state["turn"]["task_presentation"] = True
+
+    return resolve_student_visual(
+        task=task,
+        runtime_state=runtime_state,
+        freeform_fallback=None,
+    )
+
+
 def _activate_source_task(task: dict, *, reset_conversation: bool = True) -> None:
     """Make one approved task the durable context for the student session."""
     if not isinstance(task, dict):
@@ -302,12 +347,7 @@ def _activate_source_task(task: dict, *, reset_conversation: bool = True) -> Non
     st.session_state.curriculum_evidence = _source_task_evidence(task)
 
     if reset_conversation:
-        initial_visual_plan = plan_approved_task_visual(
-            task=task,
-            hint_level=0,
-            user_text="",
-            task_presentation=True,
-        )
+        initial_visual_plan = _task_presentation_visual_plan(task)
 
         st.session_state.chat_history = [{
             "role": "assistant",
@@ -329,6 +369,17 @@ def _activate_source_task(task: dict, *, reset_conversation: bool = True) -> Non
             "representation_type": initial_visual_plan.get(
                 "representation_type",
                 "none",
+            ),
+            "generated_by": initial_visual_plan.get(
+                "generated_by",
+                "",
+            ),
+            "source_resolver": initial_visual_plan.get(
+                "source_resolver",
+            ),
+            "quality_gate": initial_visual_plan.get(
+                "quality_gate",
+                {},
             ),
         }]
 
@@ -2128,12 +2179,62 @@ def _reply(user_text: str):
             last_message.get("role") == "assistant"
             and last_message.get("content") == assistant_text
         ):
+            similar_active_task = _active_source_task()
+
+            if similar_active_task:
+                similar_visual_plan = _task_presentation_visual_plan(
+                    similar_active_task
+                )
+            else:
+                similar_visual_plan = {
+                    "needs_visual": False,
+                    "visual_type": "none",
+                    "visual_data": {},
+                    "reason": "No structured task visual was resolved.",
+                    "reveals_answer": False,
+                    "generated_by": "",
+                }
+
             st.session_state.chat_history.append({
                 "role": "assistant",
                 "content": assistant_text,
-                "needs_visual": False,
-                "visual_type": "none",
-                "visual_data": {},
+                "needs_visual": bool(
+                    similar_visual_plan.get(
+                        "needs_visual",
+                        False,
+                    )
+                ),
+                "visual_type": similar_visual_plan.get(
+                    "visual_type",
+                    "none",
+                ),
+                "visual_data": similar_visual_plan.get(
+                    "visual_data",
+                    {},
+                ),
+                "reason": similar_visual_plan.get(
+                    "reason",
+                    "",
+                ),
+                "reveals_answer": False,
+                "generated_by": similar_visual_plan.get(
+                    "generated_by",
+                    "",
+                ),
+                "visual_id": similar_visual_plan.get(
+                    "visual_id",
+                ),
+                "representation_type": similar_visual_plan.get(
+                    "representation_type",
+                    "none",
+                ),
+                "source_resolver": similar_visual_plan.get(
+                    "source_resolver",
+                ),
+                "quality_gate": similar_visual_plan.get(
+                    "quality_gate",
+                    {},
+                ),
             })
         student_record_for_context = load_student(
             st.session_state.active_student_id
@@ -2170,11 +2271,8 @@ def _reply(user_text: str):
 
         new_active_task = _active_source_task()
 
-        task_visual_plan = plan_approved_task_visual(
-            task=new_active_task,
-            hint_level=0,
-            user_text="",
-            task_presentation=True,
+        task_visual_plan = _task_presentation_visual_plan(
+            new_active_task
         )
 
         st.session_state.chat_history.append({
@@ -2197,6 +2295,17 @@ def _reply(user_text: str):
             "representation_type": task_visual_plan.get(
                 "representation_type",
                 "none",
+            ),
+            "generated_by": task_visual_plan.get(
+                "generated_by",
+                "",
+            ),
+            "source_resolver": task_visual_plan.get(
+                "source_resolver",
+            ),
+            "quality_gate": task_visual_plan.get(
+                "quality_gate",
+                {},
             ),
         })
 
@@ -2609,77 +2718,6 @@ def _reply(user_text: str):
             freeform_fallback=_freeform_visual_fallback,
         )
 
-        # ---------------------------------
-        # 1. Approved task visual FIRST
-        # ---------------------------------
-        approved_visual_plan = plan_approved_task_visual(
-            task=active_source_task,
-            hint_level=current_hint_level,
-            user_text=user_text,
-            task_presentation=False,
-        )
-
-        approved_attached = bool(
-            approved_visual_plan.get(
-                "approved_visual_attached",
-                False,
-            )
-        )
-
-        approved_show_active = bool(
-            approved_visual_plan.get(
-                "show_rule_active",
-                False,
-            )
-        )
-
-        if approved_visual_plan.get("needs_visual"):
-            visual_plan = approved_visual_plan
-
-        elif approved_attached and not approved_show_active:
-            # The task has an approved visual, but its reviewed show rule
-            # says not to display it yet.
-            # Do NOT let deterministic/LLM bypass that rule.
-            visual_plan = approved_visual_plan
-
-        else:
-            # ---------------------------------
-            # 2. Generic deterministic fallback
-            # ---------------------------------
-            visual_plan = plan_deterministic_visual(
-                problem_text=visual_user_text,
-                concept=(
-                    response_payload.get("concept")
-                    or retrieval.get("concept")
-                    or retrieval.get("detected_concept")
-                    or st.session_state.get(
-                        "signals",
-                        {},
-                    ).get("concept", "")
-                ),
-                hint_level=current_hint_level,
-                contextualization_context=(
-                    contextualization_context_for_visual
-                ),
-            )
-
-            # ---------------------------------
-            # 3. LLM is LAST fallback only
-            # ---------------------------------
-            if not visual_plan.get("needs_visual"):
-                visual_plan = plan_visual(
-                    user_text=visual_user_text,
-                    tutor_reply=answer,
-                    curriculum_context=(
-                        _source_task_runtime_context(
-                            active_source_task
-                        )
-                        if active_source_task
-                        else retrieval.get("context", "")
-                    ),
-                    hint_level=current_hint_level,
-                )
-
     timings["visual_plan"] = time.perf_counter() - t0
 
     visual_type = visual_plan.get("visual_type", "none")
@@ -2725,28 +2763,86 @@ def _reply(user_text: str):
         "Use context only when it clarifies the math.",
     )
 
-    if visual_plan.get("generated_by") == "Deterministic Visual Template":
+    visual_generated_by = str(
+        visual_plan.get("generated_by") or ""
+    )
+    source_resolver = str(
+        visual_plan.get("source_resolver") or ""
+    )
+    quality_gate = (
+        visual_plan.get("quality_gate")
+        if isinstance(
+            visual_plan.get("quality_gate"),
+            dict,
+        )
+        else {}
+    )
+
+    if visual_generated_by == "Visual Contract V1.1":
+        if visual_plan.get("needs_visual"):
+            quality_status = (
+                "quality passed"
+                if quality_gate.get("passed")
+                else "quality status unavailable"
+            )
+            resolver_text = (
+                f" · {source_resolver}"
+                if source_resolver
+                else ""
+            )
+            context_used["visual_context"] = (
+                "Structure-controlled visual"
+                f"{resolver_text} · {quality_status}"
+            )
+            context_used["personalization_decision"] = (
+                f"{base_context_decision} Mathematical visual semantics "
+                "came from Visual Contract V1.1; the selected renderer "
+                "was allowed to control presentation only."
+            )
+        elif visual_plan.get("visual_contract_attached"):
+            context_used["visual_context"] = (
+                "A Visual Contract V1.1 is attached, but its "
+                "display policy is not active for this turn."
+            )
+            context_used["personalization_decision"] = (
+                f"{base_context_decision} The structured visual policy "
+                "was preserved instead of generating a replacement visual."
+            )
+        else:
+            context_used["visual_context"] = (
+                "No structured visual contract is attached to this task."
+            )
+            context_used["personalization_decision"] = (
+                f"{base_context_decision} Free-form visual fallback remained "
+                "available because no structured visual contract owned the turn."
+            )
+
+    elif visual_generated_by == "Deterministic Visual Template":
         context_used["visual_context"] = (
-            f"LLM visual drawing was unavailable, so a fallback template was used: {visual_template}."
+            f"Free-form deterministic visual fallback: {visual_template}."
         )
         context_used["personalization_decision"] = (
-            f"{base_context_decision} The tutor was given the learner profile, "
-            "course scope, and live learning state. The fallback visual was "
-            "used only because the LLM drawing step did not return a usable plan."
+            f"{base_context_decision} No structured visual contract owned "
+            "the turn, so the deterministic free-form fallback was used."
         )
+
     elif visual_plan.get("visual_type") == "llm_svg":
         context_used["visual_context"] = (
-            "LLM-generated visual based on the current task and tutoring step."
+            "Free-form LLM visual fallback used for a problem without "
+            "a structured visual contract."
         )
         context_used["personalization_decision"] = (
-            f"{base_context_decision} The LLM used the approved task facts, "
-            "learner profile, and live tutoring step to draw the visual."
+            f"{base_context_decision} The free-form LLM visual path was "
+            "available only because no structured visual contract owned the turn."
         )
+
     else:
-        context_used["visual_context"] = "The LLM decided no visual was needed for this turn."
+        context_used["visual_context"] = (
+            "No visual was displayed for this turn."
+        )
         context_used["personalization_decision"] = (
-            f"{base_context_decision} The tutor was given the learner profile, "
-            "course scope, and live learning state without forcing a visual."
+            f"{base_context_decision} The current visual routing did not "
+            "require a displayed visual."
         )
     st.session_state.context_used = dict(context_used)
 
