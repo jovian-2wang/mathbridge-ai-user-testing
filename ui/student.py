@@ -11,6 +11,9 @@ from ai.signals import extract_signals
 from ai.tutor_chain import get_tutor_response_payload_with_context
 from ai.visual_planner import plan_visual
 from ai.visual_renderer import create_visual
+from ai.approved_visual_runtime import (
+    plan_approved_task_visual,
+)
 from ai.deterministic_visuals import plan_deterministic_visual
 from memory.student_memory import (
     get_context_profile,
