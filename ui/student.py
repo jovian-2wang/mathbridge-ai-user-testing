@@ -3122,7 +3122,6 @@ def _render_signals():
         {},
     )
 
-    st.subheader("Behind the Scenes")
     st.caption(
         "Signals captured from the session:"
     )
