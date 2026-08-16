@@ -34,7 +34,11 @@ from ai.source_task_repository import (
     get_runtime_source_task_graph,
     record_source_task_answer_evidence,
 )
-
+from ai.adaptive_diagnosis_schema_v1 import AdaptiveDiagnosisV1, empty_v1;
+from ai.adaptive_evidence_collection_v1_1 import EvidenceInputBundle;
+from ai.adaptive_difficulty_hypothesis_v1_2 import generate_and_attach_v1_2;
+from ai.adaptive_probe_selection_v1_3 import select_and_attach_v1_3;
+from ai.adaptive_diagnosis_pipeline_v1_4 import run_initial_layers_v1_4;
 
 # Keep the student-facing language selector explicit in this file.  The tutor
 # receives the normalized selected value and is still responsible for producing
