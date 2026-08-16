@@ -2699,14 +2699,33 @@ def _reply(user_text: str):
         st.session_state.current_topic = signals["concept"]
 
     update_signals(student_id, signals)
-    if active_source_task and is_answer_attempt_turn:
-        record_source_task_answer_evidence(
-            student_id=student_id,
-            source_task=active_source_task,
-            is_correct=answer_is_correct,
-            hint_level=current_hint_level,
-            strategy=student_intent or turn_type,
-        )
+    if (
+        active_source_task
+        and approved_validation.get("handled")
+        and approved_validation.get("is_answer_attempt")
+    ):
+        if is_practice_template_task(active_source_task):
+            record_practice_template_attempt(
+                student_id=student_id,
+                task=active_source_task,
+                response=user_text,
+                validation=approved_validation.get(
+                    "raw_result",
+                    {},
+                ),
+                hint_level=current_hint_level,
+            )
+
+        elif approved_validation.get("is_correct") is not None:
+            record_source_task_answer_evidence(
+                student_id=student_id,
+                source_task=active_source_task,
+                is_correct=bool(
+                    approved_validation.get("is_correct")
+                ),
+                hint_level=current_hint_level,
+                strategy=student_intent or turn_type,
+            )
     _auto_update_learning_record(student_id, signals)
 
     timings["signal_extraction"] = time.perf_counter() - t0
