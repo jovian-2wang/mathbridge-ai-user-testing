@@ -23,6 +23,9 @@ from memory.student_memory import (
     update_weekly_summary,
 )
 from ai.practice_generator import generate_similar_practice_problem
+from ai.practice_template_runtime import (
+    get_runtime_practice_task_graph,
+)
 from ai.diagnostic_agent import generate_skill_diagnosis
 from ai.contextualization import (
     build_contextualization_context,
@@ -92,10 +95,31 @@ def _source_task_student_prompt(task: dict) -> str:
 
 
 def _active_source_task() -> dict | None:
-    task_id = str(st.session_state.get("active_source_task_id") or "")
-    micro_skill_id = str(st.session_state.get("active_source_task_micro_skill_id") or "")
-    if not task_id or not micro_skill_id:
-        return None
+    source_tasks = get_runtime_source_task_graph(micro_skill_id)
+
+    task = next(
+        (
+            item
+            for item in source_tasks
+            if item.get("source_task_id") == task_id
+        ),
+        None,
+    )
+
+    # Practice templates live in a separate approved runtime view.
+    if task is None:
+        practice_tasks = get_runtime_practice_task_graph(
+            micro_skill_id
+        )
+
+        task = next(
+            (
+                item
+                for item in practice_tasks
+                if item.get("source_task_id") == task_id
+            ),
+            None,
+        )
 
     # Keep the database record that was selected at the start of the session.
     # A transient retrieval failure must not make a selected class task vanish
@@ -283,50 +307,181 @@ def _is_similar_problem_request(user_text: str) -> bool:
 
 
 
-def _next_published_source_task(source_task: dict | None) -> dict | None:
-    """Choose the next approval-gated task in the current micro-skill."""
+def _next_published_source_task(
+    source_task: dict | None,
+) -> dict | None:
+    """Return another approved task from the same micro-skill.
+
+    Priority:
+    1. another approved source task
+    2. an approved original practice template
+    3. a fresh instance of an approved practice template
+    """
+
     if not isinstance(source_task, dict):
         return None
 
-    micro_skill_id = str(source_task.get("micro_skill_id") or "").strip()
-    current_id = str(source_task.get("source_task_id") or "").strip()
-    if not micro_skill_id or not current_id:
+    micro_skill_id = str(
+        source_task.get("micro_skill_id") or ""
+    ).strip()
+
+    current_id = str(
+        source_task.get("source_task_id") or ""
+    ).strip()
+
+    if not micro_skill_id:
         return None
 
+    # --------------------------------
+    # Pool A: approved source tasks
+    # --------------------------------
     try:
-        graph = get_runtime_source_task_graph(micro_skill_id)
+        source_graph = get_runtime_source_task_graph(
+            micro_skill_id
+        )
     except Exception as exc:
-        print("SIMILAR SOURCE TASK READ ERROR:", repr(exc), flush=True)
-        return None
+        print(
+            "SIMILAR SOURCE TASK READ ERROR:",
+            repr(exc),
+            flush=True,
+        )
+        source_graph = []
 
-    ordered = sorted(
-        (task for task in graph if isinstance(task, dict)),
+    # --------------------------------
+    # Pool B: approved practice bank
+    # --------------------------------
+    try:
+        practice_graph = get_runtime_practice_task_graph(
+            micro_skill_id
+        )
+    except Exception as exc:
+        print(
+            "SIMILAR PRACTICE TASK READ ERROR:",
+            repr(exc),
+            flush=True,
+        )
+        practice_graph = []
+
+    source_graph = [
+        task
+        for task in source_graph
+        if isinstance(task, dict)
+    ]
+
+    practice_graph = [
+        task
+        for task in practice_graph
+        if isinstance(task, dict)
+    ]
+
+    # Source/class tasks first.
+    ordered_sources = sorted(
+        source_graph,
         key=lambda task: (
             int(task.get("sequence_in_skill") or 0),
             str(task.get("source_task_id") or ""),
         ),
     )
-    seen_ids = {
-        str(task_id)
-        for task_id in st.session_state.get("seen_source_task_ids", [])
-        if str(task_id)
-    }
-    current_index = next(
-        (
-            index
-            for index, task in enumerate(ordered)
-            if str(task.get("source_task_id") or "") == current_id
+
+    ordered_practice = sorted(
+        practice_graph,
+        key=lambda task: (
+            str(task.get("question_template_id") or ""),
+            str(task.get("source_task_id") or ""),
         ),
-        -1,
     )
 
-    for task in ordered[current_index + 1:]:
-        if str(task.get("source_task_id") or "") not in seen_ids:
-            return task
+    seen_ids = {
+        str(task_id)
+        for task_id in st.session_state.get(
+            "seen_source_task_ids",
+            [],
+        )
+        if str(task_id)
+    }
 
-    for task in ordered:
-        if str(task.get("source_task_id") or "") not in seen_ids:
-            return task
+    # --------------------------------
+    # 1. Another approved source task
+    # --------------------------------
+    for task in ordered_sources:
+        task_id = str(
+            task.get("source_task_id") or ""
+        )
+
+        if not task_id:
+            continue
+
+        if task_id == current_id:
+            continue
+
+        if task_id in seen_ids:
+            continue
+
+        return task
+
+    # --------------------------------
+    # 2. Unseen approved practice task
+    # --------------------------------
+    for task in ordered_practice:
+        task_id = str(
+            task.get("source_task_id") or ""
+        )
+
+        if not task_id:
+            continue
+
+        if task_id == current_id:
+            continue
+
+        if task_id in seen_ids:
+            continue
+
+        return task
+
+    # --------------------------------
+    # 3. All template IDs may already
+    #    have been seen.
+    #
+    # get_runtime_practice_task_graph()
+    # creates fresh parameterized instances,
+    # so allow another instance of the same
+    # approved template.
+    # --------------------------------
+    current_prompt = str(
+        st.session_state.get(
+            "current_problem_text",
+            "",
+        )
+    ).strip()
+
+    for _ in range(5):
+        try:
+            fresh_practice = (
+                get_runtime_practice_task_graph(
+                    micro_skill_id
+                )
+            )
+        except Exception as exc:
+            print(
+                "FRESH PRACTICE TASK READ ERROR:",
+                repr(exc),
+                flush=True,
+            )
+            break
+
+        for task in fresh_practice:
+            if not isinstance(task, dict):
+                continue
+
+            new_prompt = _source_task_student_prompt(
+                task
+            ).strip()
+
+            if (
+                new_prompt
+                and new_prompt != current_prompt
+            ):
+                return task
 
     return None
 
