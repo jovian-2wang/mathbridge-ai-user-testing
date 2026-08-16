@@ -298,12 +298,34 @@ def _activate_source_task(task: dict, *, reset_conversation: bool = True) -> Non
     st.session_state.curriculum_evidence = _source_task_evidence(task)
 
     if reset_conversation:
+        initial_visual_plan = plan_approved_task_visual(
+            task=task,
+            hint_level=0,
+            user_text="",
+            task_presentation=True,
+        )
+
         st.session_state.chat_history = [{
             "role": "assistant",
             "content": _source_task_student_prompt(task),
-            "needs_visual": False,
-            "visual_type": "none",
-            "visual_data": {},
+            "needs_visual": bool(
+                initial_visual_plan.get("needs_visual", False)
+            ),
+            "visual_type": initial_visual_plan.get(
+                "visual_type",
+                "none",
+            ),
+            "visual_data": initial_visual_plan.get(
+                "visual_data",
+                {},
+            ),
+            "reason": initial_visual_plan.get("reason", ""),
+            "reveals_answer": False,
+            "visual_id": initial_visual_plan.get("visual_id"),
+            "representation_type": initial_visual_plan.get(
+                "representation_type",
+                "none",
+            ),
         }]
 
 
