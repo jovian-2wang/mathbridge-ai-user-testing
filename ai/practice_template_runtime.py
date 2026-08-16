@@ -255,7 +255,7 @@ def evaluate_practice_template_answer(task: dict[str, Any], response: str) -> di
     instance = task.get("practice_instance") if isinstance(task.get("practice_instance"), dict) else {}
     answer_spec = template.get("answer_spec") if isinstance(template.get("answer_spec"), dict) else {}
     checked = evaluate_validation_contract(
-        contract=answer_spec.get("validation_contract"),
+        contract=answer_spec.get("validation_contract") or answer_spec,
         response=response,
         parameters=instance.get("parameters") or {},
         options=instance.get("options") or [],
