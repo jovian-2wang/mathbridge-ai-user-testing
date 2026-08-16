@@ -1244,7 +1244,10 @@ def render():
 
         st.write("")
 
-        if st.session_state.get("session_saved"):
+        if st.session_state.get(
+            "session_ended",
+            False,
+        ):
             if st.button(
                 "🆕 Start New Session",
                 use_container_width=True,
