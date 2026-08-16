@@ -2245,7 +2245,7 @@ def _reply(user_text: str):
     st.session_state.session_saved = False
 
     _append_user_turn_once(user_text)
-        # ---------------------------------
+    # ---------------------------------
     # Authoritative approved-task validation
     # ---------------------------------
     approved_validation = _evaluate_approved_task_response(
@@ -2368,8 +2368,53 @@ def _reply(user_text: str):
         response_payload.get("is_correct_answer", False)
     )
 
-    if not answer_is_correct:
-        answer_is_correct = _looks_like_correct_confirmation(answer)
+    # Approved database validation outranks the generic LLM evaluator.
+    if (
+        approved_validation.get("handled")
+        and approved_validation.get("is_answer_attempt")
+    ):
+        is_answer_attempt_turn = True
+
+        database_correctness = approved_validation.get(
+            "is_correct"
+        )
+
+        if database_correctness is not None:
+            answer_is_correct = bool(database_correctness)
+
+        response_payload["is_answer_attempt"] = True
+
+        if database_correctness is not None:
+            response_payload["is_correct_answer"] = (
+                answer_is_correct
+            )
+
+        # Safety fallback:
+        # If the tutor text contradicts the database result,
+        # use the reviewed validator feedback instead.
+        validator_feedback = str(
+            approved_validation.get("feedback") or ""
+        ).strip()
+
+        if database_correctness is True:
+            if (
+                not _looks_like_correct_confirmation(answer)
+                and validator_feedback
+            ):
+                answer = validator_feedback
+
+        elif database_correctness is False:
+            if (
+                _looks_like_correct_confirmation(answer)
+                and validator_feedback
+            ):
+                answer = validator_feedback
+
+    elif not answer_is_correct:
+        # Only free-form / non-approved problems may use this fallback.
+        answer_is_correct = _looks_like_correct_confirmation(
+            answer
+        )
 
     if answer_is_correct:
         st.session_state.problem_solved = True
