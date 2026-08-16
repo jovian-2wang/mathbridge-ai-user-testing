@@ -2759,6 +2759,24 @@ def _reply(user_text: str):
         "reason": visual_plan.get("reason", ""),
         "reveals_answer": visual_plan.get("reveals_answer", False),
         "context_used": context_used,
+        "generated_by": visual_plan.get(
+            "generated_by",
+            "",
+        ),
+        "visual_id": visual_plan.get(
+            "visual_id",
+        ),
+        "representation_type": visual_plan.get(
+            "representation_type",
+            "none",
+        ),
+        "source_resolver": visual_plan.get(
+            "source_resolver",
+        ),
+        "quality_gate": visual_plan.get(
+            "quality_gate",
+            {},
+        ),
     }
 
     # -----------------------------
