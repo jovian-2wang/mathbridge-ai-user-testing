@@ -2532,18 +2532,81 @@ def _reply(user_text: str):
             "needs_visual": False,
             "visual_type": "none",
             "visual_data": {},
-            "reason": (
-                "No new visual is needed for correct-answer confirmation "
-                "or answer-attempt feedback."
-            ),
+            "reason": "No new visual needed for answer feedback.",
             "reveals_answer": False,
+            "generated_by": "Answer-feedback guard",
         }
+
     else:
         visual_user_text = current_problem_text or user_text
 
-        contextualization_context_for_visual = kwargs.get(
-            "contextualization_context",
-            "",
+        visual_runtime_state = build_visual_runtime_state(
+            user_text=user_text,
+            problem_text=visual_user_text,
+            tutor_reply=answer,
+            language=language_preference,
+
+            # 使用真实 support request 数，而不是每个聊天 turn
+            support_level=int(
+                st.session_state.get(
+                    "support_request_count",
+                    0,
+                )
+            ),
+
+            turn_type=turn_type,
+
+            probe_count=int(
+                st.session_state.get(
+                    "adaptive_probe_count",
+                    0,
+                )
+            ),
+        )
+
+        def _freeform_visual_fallback():
+            contextualization_context_for_visual = kwargs.get(
+                "contextualization_context",
+                "",
+            )
+
+            deterministic = plan_deterministic_visual(
+                problem_text=visual_user_text,
+                concept=(
+                    response_payload.get("concept")
+                    or retrieval.get("concept")
+                    or retrieval.get("detected_concept")
+                    or st.session_state.get(
+                        "signals",
+                        {},
+                    ).get("concept", "")
+                ),
+                hint_level=current_hint_level,
+                contextualization_context=(
+                    contextualization_context_for_visual
+                ),
+            )
+
+            if deterministic.get("needs_visual"):
+                return deterministic
+
+            return plan_visual(
+                user_text=visual_user_text,
+                tutor_reply=answer,
+                curriculum_context=(
+                    _source_task_runtime_context(
+                        active_source_task
+                    )
+                    if active_source_task
+                    else retrieval.get("context", "")
+                ),
+                hint_level=current_hint_level,
+            )
+
+        visual_plan = resolve_student_visual(
+            task=active_source_task,
+            runtime_state=visual_runtime_state,
+            freeform_fallback=_freeform_visual_fallback,
         )
 
         # ---------------------------------
