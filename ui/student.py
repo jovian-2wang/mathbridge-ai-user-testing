@@ -2245,7 +2245,37 @@ def _reply(user_text: str):
     st.session_state.session_saved = False
 
     _append_user_turn_once(user_text)
+        # ---------------------------------
+    # Authoritative approved-task validation
+    # ---------------------------------
+    approved_validation = _evaluate_approved_task_response(
+        active_source_task,
+        user_text,
+    )
 
+    if (
+        approved_validation.get("handled")
+        and approved_validation.get("is_answer_attempt")
+    ):
+        force_answer_attempt = True
+
+        # Give the existing Tutor/LLM the database result as a fact.
+        # It may phrase the feedback naturally, but may not change correctness.
+        agent_user_text += (
+            "\n\nAUTHORITATIVE DATABASE VALIDATION RESULT:\n"
+            + json.dumps(
+                {
+                    "is_correct": approved_validation.get("is_correct"),
+                    "task_complete": approved_validation.get("task_complete"),
+                    "answer_status": approved_validation.get("answer_status"),
+                    "feedback": approved_validation.get("feedback"),
+                },
+                ensure_ascii=False,
+            )
+            + "\nThe database validation result is authoritative. "
+              "Do not contradict its correctness judgment. "
+              "Phrase the response naturally in the student's selected language."
+        )
     timings["preprocess"] = time.perf_counter() - t0
 
 
