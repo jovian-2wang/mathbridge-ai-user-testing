@@ -25,6 +25,13 @@ from memory.student_memory import (
 from ai.practice_generator import generate_similar_practice_problem
 from ai.practice_template_runtime import (
     get_runtime_practice_task_graph,
+    is_practice_template_task,
+    evaluate_practice_template_answer,
+    record_practice_template_attempt,
+)
+
+from ai.source_task_validator import (
+    evaluate_source_task_answer,
 )
 from ai.diagnostic_agent import generate_skill_diagnosis
 from ai.contextualization import (
