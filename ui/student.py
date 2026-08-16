@@ -163,6 +163,109 @@ def _active_source_task() -> dict | None:
             return cached
 
         return None
+        
+def _evaluate_approved_task_response(
+    task: dict | None,
+    user_text: str,
+) -> dict:
+    """Run the authoritative database validator for the active approved task."""
+
+    base = {
+        "handled": False,
+        "is_answer_attempt": False,
+        "is_correct": None,
+        "task_complete": False,
+        "answer_status": "not_an_answer_attempt",
+        "feedback": "",
+        "misconception": None,
+        "validator_source": "none",
+        "raw_result": {},
+    }
+
+    if not isinstance(task, dict):
+        return base
+
+    try:
+        # ---------------------------------
+        # Approved parameterized practice
+        # ---------------------------------
+        if is_practice_template_task(task):
+            checked = evaluate_practice_template_answer(
+                task,
+                user_text,
+            )
+
+            if not checked.get("handled"):
+                return base
+
+            return {
+                **base,
+                "handled": True,
+                "is_answer_attempt": True,
+                "is_correct": bool(checked.get("correct")),
+                "task_complete": bool(checked.get("correct")),
+                "answer_status": str(
+                    checked.get("answer_status")
+                    or "validated"
+                ),
+                "feedback": str(
+                    checked.get("feedback") or ""
+                ),
+                "misconception": checked.get("misconception"),
+                "validator_source": "practice_validation_contract",
+                "raw_result": dict(checked),
+            }
+
+        # ---------------------------------
+        # Reviewed source/class task
+        # ---------------------------------
+        checked = evaluate_source_task_answer(
+            source_task=task,
+            latest_student_message=user_text,
+        )
+
+        if not checked.get("handled"):
+            return base
+
+        # Some rich tasks are submitted for teacher evidence review.
+        teacher_review_only = (
+            checked.get("answer_status")
+            == "submitted_for_evidence_review"
+        )
+
+        return {
+            **base,
+            "handled": True,
+            "is_answer_attempt": bool(
+                checked.get("is_answer_attempt")
+            ),
+            "is_correct": (
+                None
+                if teacher_review_only
+                else bool(checked.get("evidence_is_correct"))
+            ),
+            "task_complete": bool(
+                checked.get("task_complete")
+            ),
+            "answer_status": str(
+                checked.get("answer_status")
+                or "validated"
+            ),
+            "feedback": str(
+                checked.get("feedback") or ""
+            ),
+            "misconception": checked.get("misconception"),
+            "validator_source": "source_task_validation_contract",
+            "raw_result": dict(checked),
+        }
+
+    except Exception as exc:
+        print(
+            "APPROVED TASK VALIDATOR ERROR:",
+            repr(exc),
+            flush=True,
+        )
+        return base
 
 
 def _activate_source_task(task: dict, *, reset_conversation: bool = True) -> None:
