@@ -11,6 +11,10 @@ from ai.signals import extract_signals
 from ai.tutor_chain import get_tutor_response_payload_with_context
 from ai.visual_planner import plan_visual
 from ai.visual_renderer import create_visual
+from ai.student_visual_bridge_v1_1 import (
+    build_visual_runtime_state,
+    resolve_student_visual,
+)
 from ai.approved_visual_runtime import (
     plan_approved_task_visual,
 )
