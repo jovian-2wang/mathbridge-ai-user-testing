@@ -1144,9 +1144,10 @@ def render():
         st.session_state.student_runtime_owner = student_id
 
 
-    st.caption(
-        f"Current data file: data/memory/{student_id}.json"
-    )
+    if os.getenv("DEBUG_UI", "0") == "1":
+        st.caption(
+            f"Current data file: data/memory/{student_id}.json"
+        )
 
     student = _render_contextualization_setup(
         student_id,
