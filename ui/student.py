@@ -1153,7 +1153,7 @@ def render():
         student,
     )
 
-    col_chat, col_signals = st.columns([2.2, 1])
+    col_chat, col_signals = st.columns([4, 1])
 
     with col_chat:
         signals = st.session_state.get("signals") or {}
