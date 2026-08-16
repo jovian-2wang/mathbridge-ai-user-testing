@@ -1252,8 +1252,12 @@ def render():
                 _start_new_session()
 
     with col_signals:
-        _render_signals()
-        _render_curriculum_evidence()
+        with st.expander(
+            "Behind the Scenes",
+            expanded=False,
+        ):
+            _render_signals()
+            _render_curriculum_evidence()
 
     if prompt := st.chat_input(
         "Type your answer or question here..."
