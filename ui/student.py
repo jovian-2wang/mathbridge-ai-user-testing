@@ -2524,54 +2524,83 @@ def _reply(user_text: str):
             "reveals_answer": False,
         }
     else:
-        # Visual planner should see the math problem, not the wrapped evaluator text.
         visual_user_text = current_problem_text or user_text
-
-    
 
         contextualization_context_for_visual = kwargs.get(
             "contextualization_context",
             "",
         )
 
-        # The LLM draws from the live task contract and current tutoring step.
-        # Old deterministic templates are not a selector: they are used only
-        # when the drawing agent explicitly fails to produce a usable plan.
-        visual_plan = plan_visual(
-            user_text=visual_user_text,
-            tutor_reply=answer,
-            curriculum_context=(
-                _source_task_runtime_context(active_source_task)
-                if active_source_task
-                else retrieval.get("context", "")
-            ),
+        # ---------------------------------
+        # 1. Approved task visual FIRST
+        # ---------------------------------
+        approved_visual_plan = plan_approved_task_visual(
+            task=active_source_task,
             hint_level=current_hint_level,
+            user_text=user_text,
+            task_presentation=False,
         )
 
-        llm_visual_failure = (
-            not visual_plan.get("needs_visual")
-            and any(
-                marker in str(visual_plan.get("reason") or "").lower()
-                for marker in (
-                    "failed safely",
-                    "unavailable",
-                    "did not return a valid",
-                    "invalid svg",
-                )
+        approved_attached = bool(
+            approved_visual_plan.get(
+                "approved_visual_attached",
+                False,
             )
         )
-        if llm_visual_failure:
+
+        approved_show_active = bool(
+            approved_visual_plan.get(
+                "show_rule_active",
+                False,
+            )
+        )
+
+        if approved_visual_plan.get("needs_visual"):
+            visual_plan = approved_visual_plan
+
+        elif approved_attached and not approved_show_active:
+            # The task has an approved visual, but its reviewed show rule
+            # says not to display it yet.
+            # Do NOT let deterministic/LLM bypass that rule.
+            visual_plan = approved_visual_plan
+
+        else:
+            # ---------------------------------
+            # 2. Generic deterministic fallback
+            # ---------------------------------
             visual_plan = plan_deterministic_visual(
                 problem_text=visual_user_text,
                 concept=(
                     response_payload.get("concept")
                     or retrieval.get("concept")
                     or retrieval.get("detected_concept")
-                    or st.session_state.get("signals", {}).get("concept", "")
+                    or st.session_state.get(
+                        "signals",
+                        {},
+                    ).get("concept", "")
                 ),
                 hint_level=current_hint_level,
-                contextualization_context=contextualization_context_for_visual,
+                contextualization_context=(
+                    contextualization_context_for_visual
+                ),
             )
+
+            # ---------------------------------
+            # 3. LLM is LAST fallback only
+            # ---------------------------------
+            if not visual_plan.get("needs_visual"):
+                visual_plan = plan_visual(
+                    user_text=visual_user_text,
+                    tutor_reply=answer,
+                    curriculum_context=(
+                        _source_task_runtime_context(
+                            active_source_task
+                        )
+                        if active_source_task
+                        else retrieval.get("context", "")
+                    ),
+                    hint_level=current_hint_level,
+                )
 
     timings["visual_plan"] = time.perf_counter() - t0
 
