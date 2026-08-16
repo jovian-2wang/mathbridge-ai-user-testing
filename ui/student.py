@@ -1284,6 +1284,9 @@ def _init_state():
         st.session_state.active_student_id = (
             st.session_state.get("student_id", "alex")
         )
+        
+    if "session_ended" not in st.session_state:
+        st.session_state.session_ended = False
 
 
     st.session_state.student_id = (
