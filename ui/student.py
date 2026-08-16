@@ -2153,15 +2153,36 @@ def _reply(user_text: str):
         st.session_state.session_saved = False
         _append_user_turn_once(user_text)
 
+        new_active_task = _active_source_task()
+
+        task_visual_plan = plan_approved_task_visual(
+            task=new_active_task,
+            hint_level=0,
+            user_text="",
+            task_presentation=True,
+        )
+
         st.session_state.chat_history.append({
             "role": "assistant",
-            "content": (
-                "You already solved this problem correctly. "
-                "Try a similar practice problem, or type a new math problem to keep practicing."
+            "content": assistant_text,
+            "needs_visual": bool(
+                task_visual_plan.get("needs_visual", False)
             ),
-            "needs_visual": False,
-            "visual_type": "none",
-            "visual_data": {},
+            "visual_type": task_visual_plan.get(
+                "visual_type",
+                "none",
+            ),
+            "visual_data": task_visual_plan.get(
+                "visual_data",
+                {},
+            ),
+            "reason": task_visual_plan.get("reason", ""),
+            "reveals_answer": False,
+            "visual_id": task_visual_plan.get("visual_id"),
+            "representation_type": task_visual_plan.get(
+                "representation_type",
+                "none",
+            ),
         })
 
         _save_student_session_state(st.session_state.active_student_id)
