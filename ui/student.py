@@ -95,37 +95,18 @@ def _source_task_student_prompt(task: dict) -> str:
 
 
 def _active_source_task() -> dict | None:
-    source_tasks = get_runtime_source_task_graph(micro_skill_id)
+    task_id = str(
+        st.session_state.get("active_source_task_id") or ""
+    ).strip()
+    micro_skill_id = str(
+        st.session_state.get("active_source_task_micro_skill_id") or ""
+    ).strip()
 
-    task = next(
-        (
-            item
-            for item in source_tasks
-            if item.get("source_task_id") == task_id
-        ),
-        None,
-    )
-
-    # Practice templates live in a separate approved runtime view.
-    if task is None:
-        practice_tasks = get_runtime_practice_task_graph(
-            micro_skill_id
-        )
-
-        task = next(
-            (
-                item
-                for item in practice_tasks
-                if item.get("source_task_id") == task_id
-            ),
-            None,
-        )
+    if not task_id or not micro_skill_id:
+        return None
 
     # Keep the database record that was selected at the start of the session.
-    # A transient retrieval failure must not make a selected class task vanish
-    # halfway through a student conversation.  This is a session cache only;
-    # new selections and Similar problem candidates still come from the
-    # approval-gated runtime views.
+    # A transient retrieval failure must not make a selected task vanish.
     cached = st.session_state.get("active_source_task_payload")
     if (
         isinstance(cached, dict)
@@ -135,18 +116,45 @@ def _active_source_task() -> dict | None:
         return cached
 
     try:
+        # 1. First look in the approved source-task graph.
+        source_tasks = get_runtime_source_task_graph(micro_skill_id)
         task = next(
             (
-                task for task in get_runtime_source_task_graph(micro_skill_id)
-                if task.get("source_task_id") == task_id
+                item
+                for item in source_tasks
+                if str(item.get("source_task_id") or "") == task_id
             ),
             None,
         )
+
+        # 2. If it is not a source task, look in the approved practice bank.
+        if task is None:
+            practice_tasks = get_runtime_practice_task_graph(micro_skill_id)
+            task = next(
+                (
+                    item
+                    for item in practice_tasks
+                    if str(item.get("source_task_id") or "") == task_id
+                ),
+                None,
+            )
+
         if isinstance(task, dict):
             st.session_state.active_source_task_payload = dict(task)
+
         return task
+
     except Exception as exc:
         print("SOURCE TASK READ ERROR:", repr(exc), flush=True)
+
+        # If the database read fails transiently, keep using a valid cached task.
+        if (
+            isinstance(cached, dict)
+            and str(cached.get("source_task_id") or "") == task_id
+            and str(cached.get("micro_skill_id") or "") == micro_skill_id
+        ):
+            return cached
+
         return None
 
 
