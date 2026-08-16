@@ -504,7 +504,9 @@ def _similar_practice_response() -> str:
                 "for this micro-skill yet."
             )
 
-        _activate_source_task(     next_task,     reset_conversation=False, )
+        _activate_source_task(
+            next_task,
+            reset_conversation=False, )
         return _source_task_student_prompt(next_task)
 
     current_problem = str(
