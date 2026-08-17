@@ -2749,6 +2749,74 @@ def _reply(user_text: str):
             runtime_state=visual_runtime_state,
             freeform_fallback=_freeform_visual_fallback,
         )
+        print(
+    "\n========== VISUAL V1.1 DEBUG ==========",
+    flush=True,
+)
+
+print(
+    "1. tutor needs_visual:",
+    response_payload.get("needs_visual"),
+    flush=True,
+)
+
+print(
+    "2. runtime events:",
+    visual_runtime_state.get("events"),
+    flush=True,
+)
+
+print(
+    "3. visual selection:",
+    visual_runtime_state.get("visual_selection"),
+    flush=True,
+)
+
+print(
+    "4. task visual IDs:",
+    [
+        {
+            "visual_id": visual.get("visual_id"),
+            "visual_role": visual.get("visual_role"),
+            "visual_contract": visual.get("visual_contract"),
+            "visual_spec": visual.get("visual_spec"),
+        }
+        for visual in (
+            active_source_task.get("visuals", [])
+            if isinstance(active_source_task, dict)
+            else []
+        )
+    ],
+    flush=True,
+)
+
+print(
+    "5. FINAL visual plan:",
+    {
+        "needs_visual": visual_plan.get("needs_visual"),
+        "generated_by": visual_plan.get("generated_by"),
+        "visual_id": visual_plan.get("visual_id"),
+        "representation_type": visual_plan.get(
+            "representation_type"
+        ),
+        "display_policy_active": visual_plan.get(
+            "display_policy_active"
+        ),
+        "source_resolver": visual_plan.get(
+            "source_resolver"
+        ),
+        "reason": visual_plan.get("reason"),
+        "quality_gate": visual_plan.get(
+            "quality_gate"
+        ),
+    },
+    flush=True,
+)
+
+print(
+    "========================================\n",
+    flush=True,
+)
 
     timings["visual_plan"] = time.perf_counter() - t0
 
