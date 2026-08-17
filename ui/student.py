@@ -2652,7 +2652,28 @@ def _reply(user_text: str):
 
     else:
         visual_user_text = current_problem_text or user_text
+        structured_visual_selection = {}
 
+        selected_hint_id = str(
+            retrieval.get("source_task_hint_id") or ""
+        ).strip()
+
+        if selected_hint_id and isinstance(active_source_task, dict):
+            selected_hint = next(
+            (
+                hint
+                for hint in active_source_task.get("hints", [])
+                if str(hint.get("hint_id") or "") == selected_hint_id
+            ),
+            None,
+        )
+
+        selected_visual_id = str(
+            (selected_hint or {}).get("visual_id") or ""
+        ).strip()
+
+        if selected_visual_id:
+            structured_visual_selection["visual_id"] = selected_visual_id
         visual_runtime_state = build_visual_runtime_state(
             user_text=user_text,
             problem_text=visual_user_text,
