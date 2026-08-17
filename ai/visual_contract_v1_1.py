@@ -197,7 +197,19 @@ def legacy_visual_to_v1_1(entry: Mapping[str, Any]) -> dict[str, Any]:
         "caption": str(spec.get("caption") or entry.get("caption") or ""),
         "representation": {"renderer": renderer, "parameters": params},
         "asset": asset,
-        "display_policy": _legacy_show_to_policy(str(spec.get("show") or entry.get("show") or "")),
+        "display_policy": (
+            _legacy_show_to_policy(
+                str(spec.get("show") or entry.get("show") or "")
+            )
+            if str(spec.get("show") or entry.get("show") or "").strip()
+            else {
+                "when": {
+                "path": "visual_selection.visual_id",
+                "op": "eq",
+                "value": visual_id,
+                }
+            }
+)        ),
         "source_policy": {
             "priority": ["task_asset", "approved_renderer", "constrained_llm_renderer"],
         },
