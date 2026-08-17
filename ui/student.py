@@ -2483,6 +2483,9 @@ def _reply(user_text: str):
 
         if "response_language" in tutor_params:
             kwargs["response_language"] = language_preference
+            
+        if "source_task" in tutor_params:
+            kwargs["source_task"] = active_source_task
 
         student_record_for_context = None
         if (
