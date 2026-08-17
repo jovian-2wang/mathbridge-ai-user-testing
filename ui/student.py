@@ -2689,6 +2689,7 @@ def _reply(user_text: str):
             ),
 
             turn_type=turn_type,
+            visual_selection=structured_visual_selection,
 
             # Semantic visual event from the tutor pipeline.
             # Do NOT inspect words such as "plot", "draw", "show me", etc.
