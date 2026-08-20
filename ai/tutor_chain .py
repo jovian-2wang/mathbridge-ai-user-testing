@@ -1,0 +1,1184 @@
+"""Data-governed MathBridge tutor runtime.
+
+Approved curriculum tasks provide the authoritative vocabulary, visual, hint,
+misconception, and validation records.  When a course has not been connected
+yet, the tutor still has a useful untracked math-conversation mode; it simply
+does not claim curriculum alignment, diagnosis, mastery, or deterministic
+answer validation that the database has not supplied.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+from typing import Any
+
+from ai.contextualization import (
+    build_language_instruction,
+    enforce_response_language,
+    normalize_language_preference,
+)
+from ai.source_task_repository import get_runtime_micro_skill
+from ai.source_task_repository import get_runtime_learning_workflow
+from ai.source_task_repository import get_runtime_prerequisite_diagnostics
+from ai.source_task_validator import evaluate_source_task_answer
+from ai.practice_template_runtime import (
+    evaluate_practice_template_answer,
+    is_practice_template_task,
+)
+from ai.evidence_contract import evaluate_validation_contract, is_question_like
+from ai.curriculum_grounding import (
+    apply_workflow_outcome,
+    current_step,
+    current_step_kind,
+    next_step_support,
+    normalise_learning_state,
+    set_confirmed_misconception,
+    set_possible_misconception,
+    set_vocabulary_state,
+    workflow_is_usable,
+)
+from ai.vocabulary_diagnosis import (
+    approved_rephrased_prompt,
+    build_vocabulary_probe_payload,
+    evaluate_vocabulary_probe,
+)
+from config import LLM_MODEL, LLM_TEMPERATURE
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_openai import ChatOpenAI
+
+
+_SYSTEM = """\
+You are MathBridge, a patient K–12 math tutor.
+
+Profile language instruction:
+{language_instruction}
+
+When an approved source-task graph is present, use it as the authority for
+curriculum knowledge, vocabulary, examples, misconceptions, quantities,
+representations, hints, and answer expectations. Keep your normal flexible,
+Socratic tutoring: interpret the learner's wording, decide whether a visual or
+vocabulary support would clarify the next step, and phrase the support
+naturally. Never invent task facts or curriculum records, infer mastery, or
+make a correctness claim; the database validator handles correctness.
+
+If the approved graph includes visual candidates, you may choose at most one
+of their exact IDs in ``selected_visual_id``. Leave it empty when no visual
+would help. You may likewise name only listed vocabulary or misconception IDs.
+Those fields are requests for database validation, not diagnoses.
+
+Never call one wrong answer a missing prerequisite. A prerequisite conclusion
+requires the learner to respond to the active, approved prerequisite diagnostic
+and for its database validation contract to be unsuccessful. If no released
+diagnostic exists, say the evidence is insufficient and continue task support.
+
+When no task graph is present, provide a helpful general-math explanation or
+ask a focused clarification. Mark it as general conversation. Do not claim a
+TEKS/micro-skill, diagnosis, mastery, or validated correctness.
+
+Current approved hint level: {hint_level}
+Current reviewed learning step: {learning_step}
+
+Give one concise Socratic next step. For an early hint, do not reveal the final
+answer. End with one question or concrete next action. Return ONLY valid JSON:
+{{"answer": "student-facing response", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation", "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty"}}
+
+Important intent rules:
+- A learner asking whether a proposed value is right or wrong is asking an
+  answer-check question, not submitting an answer attempt.
+- A learner asking for a visual representation uses ``visual_support``.
+- ``visual_support`` is distinct from ``request_hint``. Student intent describes
+  what the learner asked for; the reviewed learning workflow separately decides
+  the scaffold step and how much support was actually used.
+- Do not label a support request as ``answer_attempt`` merely because it is
+  phrased as a question.
+
+{curriculum_context}
+"""
+
+
+def _estimate_hint_level(history: list[dict[str, Any]]) -> int:
+    return min(
+        sum(1 for message in history if message.get("role") in {"assistant", "ai"}),
+        5,
+    )
+
+
+def _source_task_tutor_context(
+    source_task: dict[str, Any] | None, hint_level: int,
+    workflow: dict[str, Any] | None = None,
+    learning_state: dict[str, Any] | None = None,
+) -> tuple[str, dict[str, Any] | None]:
+    if not isinstance(source_task, dict) or not source_task.get("source_task_id"):
+        return "", None
+
+    reviewed_step = current_step(workflow, learning_state)
+    reviewed_hint_id = str(reviewed_step.get("hint_id") or "").strip()
+    reviewed_hint_level = reviewed_step.get("hint_level")
+
+    active_hint = next(
+        (
+            hint
+            for hint in source_task.get("hints") or []
+            if isinstance(hint, dict)
+            and (
+                (
+                    reviewed_hint_id
+                    and str(hint.get("hint_id") or "").strip() == reviewed_hint_id
+                )
+                or (
+                    not reviewed_hint_id
+                    and reviewed_hint_level is not None
+                    and int(hint.get("level") or -1) == int(reviewed_hint_level)
+                )
+            )
+        ),
+        None,
+    )
+
+    # Legacy/untracked fallback only when the reviewed workflow does not name
+    # a hint. Approved workflow routing remains authoritative when available.
+    if active_hint is None and not reviewed_step:
+        requested_level = min(max(int(hint_level), 0) + 1, 5)
+        active_hint = next(
+            (
+                hint
+                for hint in source_task.get("hints") or []
+                if isinstance(hint, dict)
+                and int(hint.get("level") or 0) == requested_level
+            ),
+            None,
+        )
+    try:
+        micro_skill = get_runtime_micro_skill(
+            str(source_task.get("micro_skill_id") or "")
+        )
+    except Exception as exc:
+        print("MICRO-SKILL READ ERROR:", repr(exc), flush=True)
+        micro_skill = {}
+    graph = {
+        "source_task_id": source_task.get("source_task_id"),
+        "micro_skill_id": source_task.get("micro_skill_id"),
+        "micro_skill": micro_skill,
+        "title": source_task.get("canonical_title"),
+        "summary": source_task.get("task_summary"),
+        "task_spec": source_task.get("task_spec") or {},
+        "prerequisites": source_task.get("prerequisites") or [],
+        "vocabulary": source_task.get("vocabulary") or [],
+        "misconceptions": source_task.get("misconceptions") or [],
+        "prerequisite_diagnostics": source_task.get("prerequisite_diagnostics") or [],
+        "visual_candidates": [
+            {
+                "visual_id": item.get("visual_id"),
+                "visual_role": item.get("visual_role"),
+                "canonical_name": item.get("canonical_name"),
+                "student_description": item.get("student_description"),
+            }
+            for item in source_task.get("visuals") or []
+            if isinstance(item, dict) and item.get("visual_id")
+        ],
+        "active_hint": active_hint or {},
+        "evidence_rules": source_task.get("evidence_rules") or [],
+        "learning_workflow": workflow or {},
+        "current_learning_step": current_step(workflow, learning_state),
+    }
+    return (
+        "Approved source-task graph:\n"
+        f"{json.dumps(graph, ensure_ascii=False)}\n\n"
+        "Use only these records. If a needed detail is absent, say that the "
+        "teacher-approved task record does not provide it.",
+        active_hint if isinstance(active_hint, dict) else None,
+    )
+
+
+def _required_vocabulary_item(source_task: dict[str, Any]) -> dict[str, Any] | None:
+    """Read the task's own pre-procedural vocabulary link, if it has one."""
+    for item in source_task.get("vocabulary") or []:
+        if not isinstance(item, dict):
+            continue
+        if not item.get("is_required_before_procedural_hint"):
+            continue
+        term = str(item.get("canonical_term") or item.get("term") or "").strip()
+        definition = str(
+            item.get("student_friendly_definition_en") or item.get("definition") or ""
+        ).strip()
+        if term and definition:
+            return {"vocabulary_id": item.get("vocabulary_id"), "term": term, "definition": definition}
+    return None
+
+
+def _vocabulary_gate_payload(
+    *, source_task: dict[str, Any], hint_level: int, response_language: str | None
+) -> dict[str, Any] | None:
+    """Use the database vocabulary before a first procedural hint.
+
+    This does not score whether a child has "learned" the word. It simply
+    prevents the tutor from jumping past a vocabulary record that the teacher
+    explicitly marked as required before procedural support.
+    """
+    if int(hint_level) != 0:
+        return None
+    vocabulary = _required_vocabulary_item(source_task)
+    if not vocabulary:
+        return None
+    answer = (
+        f"Before the next task hint, use this approved task word: "
+        f"{vocabulary['term']}. {vocabulary['definition']} "
+        "Which quantities in this task does that word help you compare?"
+    )
+    return {
+        "answer": enforce_response_language(
+            answer, response_language, context_note="source-task vocabulary support"
+        ),
+        "student_intent": "vocabulary_support",
+        "needs_visual": False,
+        "visual_type": "none",
+        "visual_data": {},
+        "is_answer_attempt": False,
+        "is_correct_answer": False,
+        "evidence_is_correct": False,
+        "answer_status": "vocabulary_support",
+        "matched_relationship_ids": [],
+        "explanation_quality": "not_yet_validated",
+        "vocabulary_id": vocabulary.get("vocabulary_id"),
+        "should_stop_hinting": False,
+    }
+
+
+def _misconception_check(source_task: dict[str, Any]) -> dict[str, str] | None:
+    """Return an authored diagnostic check, never an LLM-inferred label."""
+    candidates = [
+        item
+        for item in source_task.get("misconceptions") or []
+        if isinstance(item, dict) and str(item.get("confirm_question") or "").strip()
+    ]
+    if not candidates:
+        return None
+    selected = next(
+        (item for item in candidates if item.get("confirmation_required")), candidates[0]
+    )
+    return {
+        "misconception_id": str(selected.get("misconception_id") or ""),
+        "error_pattern": str(selected.get("error_pattern") or "").strip(),
+        "confirm_question": str(selected.get("confirm_question") or "").strip(),
+    }
+
+
+def _task_misconception(source_task: dict[str, Any], misconception_id: str) -> dict[str, Any]:
+    """Return only an explicitly linked misconception record."""
+    normalized = str(misconception_id or "").strip()
+    return next(
+        (
+            item for item in source_task.get("misconceptions") or []
+            if isinstance(item, dict)
+            and normalized
+            and str(item.get("misconception_id") or "") == normalized
+        ),
+        {},
+    )
+
+
+def _active_prerequisite_diagnostic(source_task: dict[str, Any]) -> dict[str, Any]:
+    """Return the first reviewed prerequisite check, never a raw candidate."""
+    return next(
+        (
+            item for item in source_task.get("prerequisite_diagnostics") or []
+            if isinstance(item, dict)
+            and str(item.get("diagnostic_prompt") or "").strip()
+            and isinstance(item.get("validation_contract"), dict)
+        ),
+        {},
+    )
+
+
+def _workflow_payload(
+    *, source_task: dict[str, Any], workflow: dict[str, Any],
+    learning_state: dict[str, Any], response_language: str | None,
+    message_prefix: str = "",
+) -> dict[str, Any]:
+    """Serve the current reviewed step without creating a new lesson path."""
+    step = current_step(workflow, learning_state)
+    kind = str(step.get("step_kind") or "")
+    if kind == "vocabulary_check":
+        probe = build_vocabulary_probe_payload(source_task)
+        if probe:
+            answer = (
+                f"{message_prefix}Before we decide whether this is a math error, "
+                "let's check one task word. "
+                f"{probe['prompt']}"
+            )
+            return {
+                "answer": enforce_response_language(answer, response_language, context_note="vocabulary access check"),
+                "student_intent": "vocabulary_support",
+                "learning_event_type": "vocabulary_probe_prompted",
+                "learning_outcome": "vocabulary_check_prompted",
+                "vocabulary_id": probe.get("vocabulary_id"),
+                "is_answer_attempt": False,
+                "is_correct_answer": False,
+                "evidence_is_correct": False,
+                "answer_status": "vocabulary_access_check_required",
+                "matched_relationship_ids": [],
+                "explanation_quality": "vocabulary_access_not_yet_checked",
+                "should_stop_hinting": False,
+            }
+        return {
+            "answer": enforce_response_language(
+                message_prefix + "This approved task has no released vocabulary-access check yet, so I will not treat language access as a math mastery result.",
+                response_language,
+                context_note="missing vocabulary check",
+            ),
+            "student_intent": "vocabulary_support",
+            "learning_event_type": "vocabulary_check_unavailable",
+            "learning_outcome": "vocabulary_insufficient_evidence",
+            "is_answer_attempt": False,
+            "is_correct_answer": False,
+            "evidence_is_correct": False,
+            "answer_status": "vocabulary_check_not_released",
+            "matched_relationship_ids": [],
+            "explanation_quality": "vocabulary_access_not_released",
+            "should_stop_hinting": False,
+        }
+
+    if kind == "rephrased_attempt":
+        vocabulary_ids = list(learning_state.get("vocabulary_ids") or [])
+        rephrase = approved_rephrased_prompt(source_task, vocabulary_ids[0] if vocabulary_ids else None)
+        vocabulary = next(
+            (
+                item for item in source_task.get("vocabulary") or []
+                if isinstance(item, dict)
+                and (not vocabulary_ids or str(item.get("vocabulary_id") or "") in vocabulary_ids)
+            ),
+            {},
+        )
+        term = str(vocabulary.get("canonical_term") or vocabulary.get("term") or "").strip()
+        definition = str(vocabulary.get("student_friendly_definition_en") or vocabulary.get("definition") or "").strip()
+        support = rephrase or (
+            f"Use the approved meaning of {term}: {definition}. Then read the original task again and submit the relationship or value you get."
+            if term and definition else
+            "Use the approved task wording again and show the mathematical relationship you find."
+        )
+        return {
+            "answer": enforce_response_language(message_prefix + support, response_language, context_note="approved vocabulary rephrase"),
+            "student_intent": "vocabulary_support",
+            "learning_event_type": "vocabulary_rephrase_presented",
+            "learning_outcome": "rephrased_attempt_requested",
+            "is_answer_attempt": False,
+            "is_correct_answer": False,
+            "evidence_is_correct": False,
+            "answer_status": "awaiting_rephrased_attempt",
+            "matched_relationship_ids": [],
+            "explanation_quality": "vocabulary_support_presented",
+            "should_stop_hinting": False,
+        }
+
+    if kind == "misconception_confirmation":
+        candidate = _task_misconception(source_task, str(learning_state.get("possible_misconception_id") or ""))
+        question = str(candidate.get("confirm_question") or "").strip()
+        if question:
+            return {
+                "answer": enforce_response_language(message_prefix + question, response_language, context_note="misconception confirmation"),
+                "student_intent": "concept_question",
+                "learning_event_type": "misconception_confirmation_prompted",
+                "learning_outcome": "misconception_confirmation_prompted",
+                "misconception_id": candidate.get("misconception_id"),
+                "misconception_check": {
+                    "misconception_id": candidate.get("misconception_id"),
+                    "error_pattern": candidate.get("error_pattern"),
+                    "confirm_question": question,
+                },
+                "is_answer_attempt": False,
+                "is_correct_answer": False,
+                "evidence_is_correct": False,
+                "answer_status": "misconception_confirmation_required",
+                "matched_relationship_ids": [],
+                "explanation_quality": "possible_misconception_requires_confirmation",
+                "should_stop_hinting": False,
+            }
+
+    if kind == "prerequisite":
+        diagnostic = _active_prerequisite_diagnostic(source_task)
+        prompt = str(diagnostic.get("diagnostic_prompt") or "").strip()
+        if prompt:
+            return {
+                "answer": enforce_response_language(
+                    message_prefix + prompt, response_language,
+                    context_note="approved prerequisite diagnostic",
+                ),
+                "student_intent": "concept_question",
+                "learning_event_type": "prerequisite_diagnostic_prompted",
+                "learning_outcome": "prerequisite_check_prompted",
+                "prerequisite_diagnostic_id": diagnostic.get("diagnostic_id"),
+                "prerequisite_id": diagnostic.get("prerequisite_id"),
+                "is_answer_attempt": False,
+                "is_correct_answer": False,
+                "evidence_is_correct": False,
+                "answer_status": "prerequisite_check_required",
+                "matched_relationship_ids": [],
+                "explanation_quality": "prerequisite_not_yet_checked",
+                "should_stop_hinting": False,
+            }
+
+    support = next_step_support(task=source_task, workflow=workflow, state=learning_state)
+    prompt = str(support.get("student_prompt") or "").strip()
+    if prompt:
+        answer = message_prefix + prompt
+        status = "approved_scaffold_presented"
+    else:
+        answer = message_prefix + "The approved task record does not yet provide the next scaffold for this step."
+        status = "approved_scaffold_not_released"
+    visual = support.get("visual") if isinstance(support.get("visual"), dict) else {}
+    return {
+        "answer": enforce_response_language(answer, response_language, context_note="approved scaffold"),
+        "student_intent": "request_hint",
+        "learning_event_type": "scaffold_presented",
+        "learning_outcome": status,
+        "requested_visual_id": visual.get("visual_id"),
+        "requested_visual_role": (support.get("step") or {}).get("visual_role"),
+        "is_answer_attempt": False,
+        "is_correct_answer": False,
+        "evidence_is_correct": False,
+        "answer_status": status,
+        "matched_relationship_ids": [],
+        "explanation_quality": "approved_scaffold",
+        "should_stop_hinting": False,
+    }
+
+
+def _vocabulary_probe_result_payload(
+    *, source_task: dict[str, Any], workflow: dict[str, Any], learning_state: dict[str, Any],
+    response: str, response_language: str | None,
+) -> tuple[dict[str, Any], dict[str, Any], str]:
+    """Process a vocabulary response before any mathematical validator runs."""
+    checked = evaluate_vocabulary_probe(source_task, response)
+    status = str(checked.get("status") or "insufficient_evidence")
+    vocabulary_id = str(checked.get("vocabulary_id") or "")
+    state = set_vocabulary_state(
+        learning_state,
+        status=status,
+        vocabulary_ids=[vocabulary_id] if vocabulary_id else [],
+        math_performance="language_barrier_unresolved" if status != "vocabulary_access_clear" else "not_yet_classified",
+    )
+    outcome = status if status in {
+        "vocabulary_access_clear", "vocabulary_support_needed", "vocabulary_insufficient_evidence"
+    } else "vocabulary_insufficient_evidence"
+    state, transition = apply_workflow_outcome(workflow=workflow, state=state, outcome=outcome)
+    if status == "vocabulary_access_clear":
+        prefix = "Thanks. The task word appears accessible, so we can check the mathematical idea next. "
+    elif status == "vocabulary_support_needed":
+        prefix = "Thanks for showing that this word may be getting in the way. "
+    else:
+        prefix = "I do not have enough approved vocabulary evidence yet to call this a mathematical difficulty. "
+    payload = _workflow_payload(
+        source_task=source_task, workflow=workflow, learning_state=state,
+        response_language=response_language, message_prefix=prefix,
+    )
+    payload.update({
+        "vocabulary_id": vocabulary_id,
+        "vocabulary_status": status,
+        "math_performance": state.get("math_performance"),
+        "learning_state": state,
+        "workflow_transition": transition,
+        "learning_event_type": "vocabulary_probe_response",
+        "learning_outcome": outcome,
+    })
+    return payload, state, outcome
+
+
+def _misconception_confirmation_result(
+    *, source_task: dict[str, Any], workflow: dict[str, Any], learning_state: dict[str, Any],
+    response: str, response_language: str | None,
+) -> tuple[dict[str, Any], dict[str, Any], str]:
+    """Confirm a misconception only through its authored confirmation contract."""
+    candidate = _task_misconception(source_task, str(learning_state.get("possible_misconception_id") or ""))
+    contract = candidate.get("confirmation_contract")
+    if not isinstance(contract, dict):
+        contract = candidate.get("confirmation_validation_contract")
+    result = evaluate_validation_contract(contract=contract, response=response) if isinstance(contract, dict) else {}
+    expected = str(candidate.get("confirm_if") or "correct").strip().casefold()
+    is_confirmed = bool(result.get("evidence_is_correct")) if expected == "correct" else not bool(result.get("evidence_is_correct"))
+    if not candidate:
+        outcome = "misconception_not_indicated"
+    else:
+        outcome = "misconception_confirmed" if is_confirmed else "misconception_not_confirmed"
+    state = set_confirmed_misconception(
+        learning_state, str(candidate.get("misconception_id") or "") if is_confirmed else ""
+    )
+    state, transition = apply_workflow_outcome(workflow=workflow, state=state, outcome=outcome)
+    prefix = (
+        "That pattern is now confirmed by the approved check. " if is_confirmed else
+        "That possible misconception was not confirmed, so we will use the next approved support. "
+    )
+    payload = _workflow_payload(
+        source_task=source_task, workflow=workflow, learning_state=state,
+        response_language=response_language, message_prefix=prefix,
+    )
+    payload.update({
+        "learning_state": state,
+        "workflow_transition": transition,
+        "learning_event_type": "misconception_confirmation_response",
+        "learning_outcome": outcome,
+        "misconception_id": candidate.get("misconception_id"),
+        "possible_misconception_id": candidate.get("misconception_id"),
+        "confirmed_misconception_id": candidate.get("misconception_id") if is_confirmed else "",
+    })
+    return payload, state, outcome
+
+
+def _prerequisite_diagnostic_result(
+    *, source_task: dict[str, Any], workflow: dict[str, Any], learning_state: dict[str, Any],
+    response: str, response_language: str | None,
+) -> tuple[dict[str, Any], dict[str, Any], str]:
+    """Interpret one released prerequisite check; never infer a deficit."""
+    diagnostic = _active_prerequisite_diagnostic(source_task)
+    contract = diagnostic.get("validation_contract") if isinstance(diagnostic, dict) else {}
+    checked = evaluate_validation_contract(contract=contract, response=response)
+    is_clear = bool(checked.get("handled") and checked.get("evidence_is_correct"))
+    outcome = "prerequisite_clear" if is_clear else "prerequisite_support_needed"
+    state = dict(learning_state or {})
+    state["math_performance"] = (
+        "g6_conceptual_support_needed" if is_clear else "prerequisite_support_needed"
+    )
+    state, transition = apply_workflow_outcome(
+        workflow=workflow, state=state, outcome=outcome
+    )
+    if is_clear:
+        answer = (
+            "Your response shows this prerequisite is available. "
+            "Let’s return to the Grade 6 idea and use the next approved support."
+        )
+        status = "prerequisite_clear"
+    else:
+        answer = str(diagnostic.get("bridge_support_prompt") or "").strip()
+        if not answer:
+            answer = (
+                "This one check is not enough to label a long-term gap. "
+                "Use the next approved bridge support before returning to the task."
+            )
+        status = "prerequisite_support_needed"
+    return {
+        "answer": enforce_response_language(
+            answer, response_language, context_note="approved prerequisite diagnostic"
+        ),
+        "student_intent": "concept_question",
+        "learning_event_type": "prerequisite_diagnostic_response",
+        "learning_outcome": outcome,
+        "answer_status": status,
+        "prerequisite_diagnostic_id": diagnostic.get("diagnostic_id"),
+        "prerequisite_id": diagnostic.get("prerequisite_id"),
+        "is_answer_attempt": False,
+        "is_correct_answer": False,
+        "evidence_is_correct": is_clear,
+        "explanation_quality": "prerequisite_check_evidence",
+        "learning_state": state,
+        "workflow_transition": transition,
+        "math_performance": state.get("math_performance"),
+        "should_stop_hinting": False,
+    }, state, outcome
+
+
+def _build_messages(
+    *,
+    user_message: str,
+    history: list[dict[str, Any]],
+    curriculum_context: str,
+    hint_level: int,
+    contextualization_context: str,
+    response_language: str | None,
+    learning_step: str = "",
+) -> list[Any]:
+    language_mode = normalize_language_preference(response_language)
+    context = curriculum_context
+    if contextualization_context:
+        context += "\n\nLearner-profile wording notes (do not alter task facts):\n" + contextualization_context
+    system = _SYSTEM.format(
+        language_instruction=build_language_instruction(language_mode),
+        hint_level=min(max(int(hint_level), 0), 5),
+        learning_step=str(learning_step or "not_available"),
+        curriculum_context=context,
+    )
+    messages: list[Any] = [SystemMessage(content=system)]
+    for message in history:
+        content = str(message.get("content") or "")
+        if message.get("role") == "user":
+            messages.append(HumanMessage(content=content))
+        elif content:
+            messages.append(AIMessage(content=content))
+    messages.append(HumanMessage(content=user_message))
+    return messages
+
+
+def _parse_json_response(raw_content: Any) -> dict[str, Any]:
+    raw = str(raw_content or "").strip()
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE)
+    try:
+        parsed = json.loads(cleaned)
+    except json.JSONDecodeError:
+        first, last = cleaned.find("{"), cleaned.rfind("}")
+        try:
+            parsed = json.loads(cleaned[first:last + 1]) if first >= 0 and last > first else {}
+        except json.JSONDecodeError:
+            parsed = {}
+    if not isinstance(parsed, dict):
+        parsed = {}
+    answer = str(parsed.get("answer") or raw).strip()
+    if not answer:
+        answer = "Read the approved task information, then state one quantity or relationship you notice."
+    return {
+        "answer": answer,
+        "student_intent": str(parsed.get("student_intent") or "learning_support"),
+        "selected_visual_id": str(parsed.get("selected_visual_id") or "").strip(),
+        "selected_vocabulary_ids": (
+            [str(value).strip() for value in parsed.get("selected_vocabulary_ids") or [] if str(value).strip()]
+            if isinstance(parsed.get("selected_vocabulary_ids"), list) else []
+        ),
+        "possible_misconception_id": str(parsed.get("possible_misconception_id") or "").strip(),
+        "needs_visual": False,
+        "visual_type": "none",
+        "visual_data": {},
+        "is_answer_attempt": False,
+        "is_correct_answer": False,
+        "evidence_is_correct": False,
+        "answer_status": "not_yet_validated",
+        "matched_relationship_ids": [],
+        "explanation_quality": "not_yet_validated",
+        "should_stop_hinting": False,
+    }
+
+
+def _validate_llm_curriculum_choices(
+    payload: dict[str, Any], source_task: dict[str, Any]
+) -> dict[str, Any]:
+    """Keep only exact curriculum IDs returned by the model.
+
+    The model is free to decide whether a representation or vocabulary support
+    would help.  The runtime does not rank options or manufacture a decision;
+    it only rejects IDs that do not belong to the active teacher-approved task.
+    """
+    validated = dict(payload)
+    visual_ids = {
+        str(item.get("visual_id") or "")
+        for item in source_task.get("visuals") or []
+        if isinstance(item, dict) and str(item.get("visual_id") or "")
+    }
+    vocabulary_ids = {
+        str(item.get("vocabulary_id") or "")
+        for item in source_task.get("vocabulary") or []
+        if isinstance(item, dict) and str(item.get("vocabulary_id") or "")
+    }
+    misconception_ids = {
+        str(item.get("misconception_id") or "")
+        for item in source_task.get("misconceptions") or []
+        if isinstance(item, dict) and str(item.get("misconception_id") or "")
+    }
+    visual_id = str(validated.get("selected_visual_id") or "").strip()
+    validated["requested_visual_id"] = visual_id if visual_id in visual_ids else ""
+    selected_vocabulary = validated.get("selected_vocabulary_ids") or []
+    validated["vocabulary_ids"] = [
+        str(value) for value in selected_vocabulary
+        if str(value) in vocabulary_ids
+    ]
+    misconception_id = str(validated.get("possible_misconception_id") or "").strip()
+    validated["possible_misconception_id"] = (
+        misconception_id if misconception_id in misconception_ids else ""
+    )
+    return validated
+
+
+def _retain_llm_tutoring(
+    payload: dict[str, Any], tutor_answer: str
+) -> dict[str, Any]:
+    """Keep the model's Socratic wording alongside an approved workflow step.
+
+    A workflow decides *which* authored check or support comes next.  It does
+    not turn the student experience into canned text: the model's response is
+    retained, while the required database prompt remains visible and
+    authoritative.
+    """
+    approved_answer = str(payload.get("answer") or "").strip()
+    model_answer = str(tutor_answer or "").strip()
+    if not model_answer or model_answer == approved_answer:
+        return payload
+    return {**payload, "answer": f"{model_answer}\n\n{approved_answer}"}
+
+
+_KNOWN_INTENTS = {
+    "answer_attempt",
+    "request_hint",
+    "visual_support",
+    "concept_question",
+    "answer_check_question",
+    "language_support",
+    "platform_help",
+    "general_conversation",
+}
+
+# These are semantic requests for instructional support. They do not encode
+# curriculum content or hint levels. The reviewed workflow decides which step
+# follows and whether that step counts as procedural support.
+_INSTRUCTIONAL_SUPPORT_INTENTS = {
+    "request_hint",
+    "visual_support",
+    "concept_question",
+    "language_support",
+}
+
+
+def _normalise_intent(value: Any, message: str) -> str:
+    """Keep semantic intent separate from scoring and scaffold progression."""
+    intent = str(value or "").strip().casefold()
+    legacy_aliases = {
+        "learning_support": "request_hint",
+        "curriculum_task_required": "general_conversation",
+    }
+    intent = legacy_aliases.get(intent, intent)
+
+    if intent in _KNOWN_INTENTS:
+        return intent
+
+    return "answer_check_question" if is_question_like(message) else "answer_attempt"
+
+
+def _call_tutor(
+    *,
+    user_message: str,
+    history: list[dict[str, Any]],
+    curriculum_context: str,
+    hint_level: int,
+    contextualization_context: str,
+    response_language: str | None,
+    learning_step: str = "",
+) -> tuple[dict[str, Any], float]:
+    started = time.perf_counter()
+    try:
+        llm = ChatOpenAI(
+            model=LLM_MODEL,
+            temperature=LLM_TEMPERATURE,
+            api_key=os.getenv("OPENAI_API_KEY"),
+        )
+        raw = llm.invoke(
+            _build_messages(
+                user_message=user_message,
+                history=history,
+                curriculum_context=curriculum_context,
+                hint_level=hint_level,
+                contextualization_context=contextualization_context,
+                response_language=response_language,
+                learning_step=learning_step,
+            )
+        ).content
+        payload = _parse_json_response(raw)
+    except Exception as exc:
+        print("TUTOR RESPONSE ERROR:", repr(exc), flush=True)
+        payload = {
+            "answer": (
+                "Tell me what you tried and what part feels uncertain. "
+                "I can help you reason through the next step."
+            ),
+            "student_intent": "answer_check_question" if is_question_like(user_message) else "answer_attempt",
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+            "is_answer_attempt": False,
+            "is_correct_answer": False,
+            "evidence_is_correct": False,
+            "answer_status": "not_yet_validated",
+            "matched_relationship_ids": [],
+            "explanation_quality": "tutor_service_unavailable",
+            "should_stop_hinting": False,
+        }
+    payload["student_intent"] = _normalise_intent(
+        payload.get("student_intent"), user_message
+    )
+    payload["answer"] = enforce_response_language(
+        str(payload.get("answer") or ""), response_language, context_note="math tutoring"
+    )
+    return payload, time.perf_counter() - started
+
+
+def _validation_payload(
+    *,
+    checked: dict[str, Any],
+    base_payload: dict[str, Any],
+    response_language: str | None,
+    practice: bool,
+) -> dict[str, Any]:
+    """Overlay a database verdict onto an already-classified student turn."""
+    correct = bool(checked.get("correct")) if practice else bool(checked.get("task_complete"))
+    evidence_correct = bool(checked.get("correct")) if practice else bool(checked.get("evidence_is_correct"))
+    status = str(checked.get("answer_status") or "not_yet_validated")
+    misconception = checked.get("misconception")
+    misconception = misconception if isinstance(misconception, dict) else {}
+    feedback = str(checked.get("feedback") or "").strip()
+    if not feedback:
+        feedback = (
+            "Your response matches the approved task rule."
+            if evidence_correct
+            else "Your response does not match the approved task rule. Try the next supported step."
+        )
+    if not evidence_correct and misconception.get("confirm_question"):
+        feedback += "\n\n" + str(misconception["confirm_question"])
+    return {
+        **base_payload,
+        "answer": enforce_response_language(
+            feedback, response_language, context_note="database validation"
+        ),
+        "student_intent": "answer_attempt",
+        "is_answer_attempt": True,
+        "is_correct_answer": correct,
+        "evidence_is_correct": evidence_correct,
+        "answer_status": status,
+        "matched_relationship_ids": list(checked.get("matched_relationship_ids") or checked.get("matched_evidence_ids") or []),
+        "explanation_quality": str(checked.get("explanation_quality") or "deterministic_validation"),
+        "misconception_id": misconception.get("misconception_id"),
+        "misconception_check": misconception,
+        "source_task_evaluation": True,
+        "practice_template_validation": checked if practice else None,
+        "should_stop_hinting": correct,
+    }
+
+
+def get_tutor_response_payload_with_context(
+    user_message: str,
+    history: list[dict[str, Any]],
+    hint_level: int | None = None,
+    current_problem_text: str | None = None,
+    force_answer_attempt: bool = False,
+    contextualization_context: str = "",
+    response_language: str | None = None,
+    source_task: dict[str, Any] | None = None,
+    student_intent_override: str | None = None,
+    learning_state: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Run the reviewed evidence workflow before assigning math evidence.
+
+    Intent remains separate from answer validation. When a task has a released
+    workflow, a wrong first attempt is routed through its vocabulary/diagnostic
+    steps before it is treated as mathematical evidence.
+    """
+    started = time.perf_counter()
+    level = _estimate_hint_level(history) if hint_level is None else min(max(int(hint_level), 0), 5)
+    has_task = isinstance(source_task, dict) and bool(source_task.get("source_task_id"))
+    if has_task:
+        try:
+            workflow = get_runtime_learning_workflow(str(source_task.get("micro_skill_id") or ""))
+        except Exception as exc:
+            print("LEARNING WORKFLOW READ ERROR:", repr(exc), flush=True)
+            workflow = {}
+        try:
+            source_task = {
+                **source_task,
+                "prerequisite_diagnostics": get_runtime_prerequisite_diagnostics(
+                    str(source_task.get("micro_skill_id") or "")
+                ),
+            }
+        except Exception as exc:
+            print("PREREQUISITE DIAGNOSTIC READ ERROR:", repr(exc), flush=True)
+        state = normalise_learning_state(learning_state, workflow)
+        source_context, active_hint = _source_task_tutor_context(
+            source_task, level, workflow=workflow, learning_state=state
+        )
+        retrieval = {
+            "context": source_context,
+            "matches": [],
+            "retrieval_method": "approved_source_task_graph",
+            "source_task_id": source_task.get("source_task_id"),
+            "source_task_hint_id": (active_hint or {}).get("hint_id"),
+            "source_task": source_task,
+            "learning_workflow": workflow,
+            "learning_state": state,
+        }
+    else:
+        source_context = (
+            "No reviewed curriculum task is selected. Provide general, untracked "
+            "math support and do not make claims about a curriculum record."
+        )
+        retrieval = {
+            "context": source_context,
+            "matches": [],
+            "retrieval_method": "untracked_general_math_support",
+        }
+        workflow = {}
+        state = {}
+
+    # Intent comes before validation. This is what prevents a question about a
+    # value from becoming an incorrect attempt in the evidence ledger.
+    payload, llm_seconds = _call_tutor(
+        user_message=user_message,
+        history=history,
+        curriculum_context=source_context,
+        hint_level=level,
+        contextualization_context=contextualization_context,
+        response_language=response_language,
+        learning_step=current_step_kind(workflow, state) if has_task else "untracked",
+    )
+    if has_task:
+        payload = _validate_llm_curriculum_choices(payload, source_task)
+    llm_tutor_answer = str(payload.get("answer") or "")
+    llm_requested_visual_id = str(payload.get("requested_visual_id") or "")
+    if student_intent_override in _KNOWN_INTENTS:
+        payload["student_intent"] = student_intent_override
+    intent = str(payload.get("student_intent") or "")
+    step_kind = current_step_kind(workflow, state) if has_task else ""
+    # During a reviewed vocabulary or misconception check, any non-question
+    # learner response is evidence for that check, not a mathematical answer.
+    workflow_response = bool(
+        has_task
+        and workflow_is_usable(workflow)
+        and step_kind in {"vocabulary_check", "misconception_confirmation", "prerequisite"}
+        and not is_question_like(user_message)
+        and intent not in (_INSTRUCTIONAL_SUPPORT_INTENTS | {"platform_help"})
+    )
+    answer_attempt = bool(force_answer_attempt or intent == "answer_attempt")
+    validator_seconds = 0.0
+
+    if has_task and workflow_response and step_kind == "vocabulary_check":
+        payload, state, outcome = _vocabulary_probe_result_payload(
+            source_task=source_task, workflow=workflow, learning_state=state,
+            response=user_message, response_language=response_language,
+        )
+        retrieval.update({
+            "retrieval_method": "approved_vocabulary_access_check",
+            "learning_state": state,
+            "workflow_outcome": outcome,
+        })
+    elif has_task and workflow_response and step_kind == "misconception_confirmation":
+        payload, state, outcome = _misconception_confirmation_result(
+            source_task=source_task, workflow=workflow, learning_state=state,
+            response=user_message, response_language=response_language,
+        )
+        retrieval.update({
+            "retrieval_method": "approved_misconception_confirmation",
+            "learning_state": state,
+            "workflow_outcome": outcome,
+        })
+    elif has_task and workflow_response and step_kind == "prerequisite":
+        if _active_prerequisite_diagnostic(source_task):
+            payload, state, outcome = _prerequisite_diagnostic_result(
+                source_task=source_task, workflow=workflow, learning_state=state,
+                response=user_message, response_language=response_language,
+            )
+            retrieval.update({
+                "retrieval_method": "approved_prerequisite_diagnostic",
+                "learning_state": state,
+                "workflow_outcome": outcome,
+            })
+        else:
+            payload = _workflow_payload(
+                source_task=source_task, workflow=workflow, learning_state=state,
+                response_language=response_language,
+            )
+            payload.update({
+                "learning_state": state,
+                "learning_event_type": "prerequisite_diagnostic_unavailable",
+                "learning_outcome": "prerequisite_insufficient_evidence",
+                "answer_status": "prerequisite_check_not_released",
+            })
+    elif (
+        has_task
+        and intent in _INSTRUCTIONAL_SUPPORT_INTENTS
+        and workflow_is_usable(workflow)
+    ):
+        original_support_intent = intent
+        state, transition = apply_workflow_outcome(
+            workflow=workflow, state=state, outcome="support_requested"
+        )
+        payload = _workflow_payload(
+            source_task=source_task,
+            workflow=workflow,
+            learning_state=state,
+            response_language=response_language,
+        )
+        payload.update({
+            "student_intent": original_support_intent,
+            "learning_state": state,
+            "workflow_transition": transition,
+            "instructional_support": {
+                "requested": True,
+                "intent": original_support_intent,
+                "current_step_id": str(
+                    current_step(workflow, state).get("step_id") or ""
+                ),
+                "step_kind": current_step_kind(workflow, state),
+                "hint_level": int(state.get("hint_level") or 0),
+                "counts_as_procedural_hint": bool(
+                    current_step(workflow, state).get(
+                        "counts_as_procedural_hint"
+                    )
+                ),
+            },
+        })
+        retrieval.update({
+            "retrieval_method": "approved_instructional_workflow",
+            "learning_state": state,
+            "workflow_outcome": "support_requested",
+        })
+    elif has_task and answer_attempt:
+        validator_started = time.perf_counter()
+        if is_practice_template_task(source_task):
+            check = evaluate_practice_template_answer(source_task, str(user_message))
+            practice = True
+        else:
+            check = evaluate_source_task_answer(
+                source_task=source_task, latest_student_message=str(user_message)
+            )
+            practice = False
+        validator_seconds = time.perf_counter() - validator_started
+        if check.get("handled"):
+            payload = _validation_payload(
+                checked=check,
+                base_payload=payload,
+                response_language=response_language,
+                practice=practice,
+            )
+            # A validator is authoritative about this response, but the
+            # workflow decides whether it is already mathematical-mastery
+            # evidence or must first be checked for vocabulary access.
+            if workflow_is_usable(workflow):
+                correct = bool(payload.get("is_correct_answer"))
+                evidence_correct = bool(payload.get("evidence_is_correct"))
+                misconception = payload.get("misconception_check") if isinstance(payload.get("misconception_check"), dict) else {}
+                if correct:
+                    if step_kind == "rephrased_attempt":
+                        state = set_vocabulary_state(
+                            state,
+                            status="successful_after_rephrasing",
+                            vocabulary_ids=state.get("vocabulary_ids") or [],
+                            math_performance="successful_after_rephrasing",
+                        )
+                    else:
+                        state = set_vocabulary_state(
+                            state,
+                            status=str(state.get("vocabulary_status") or "not_checked"),
+                            vocabulary_ids=state.get("vocabulary_ids") or [],
+                            math_performance="independent_success" if int(state.get("hint_level") or 0) == 0 else "teacher_review_required",
+                        )
+                    completed_outcome = str(current_step(workflow, state).get("success_outcome") or "answer_complete")
+                    state, transition = apply_workflow_outcome(
+                        workflow=workflow, state=state, outcome=completed_outcome
+                    )
+                    payload["workflow_transition"] = transition
+                    payload["learning_event_type"] = (
+                        "transfer_attempt" if step_kind == "transfer" else
+                        "similar_attempt" if step_kind == "similar" else
+                        "rephrased_answer_attempt" if step_kind == "rephrased_attempt" else
+                        "answer_attempt"
+                    )
+                    payload["learning_outcome"] = completed_outcome
+                elif evidence_correct:
+                    # Correct partial evidence remains positive evidence, but
+                    # the task's completion rule—not the LLM—keeps the learner
+                    # on the same reviewed step.
+                    state = set_vocabulary_state(
+                        state,
+                        status=str(state.get("vocabulary_status") or "not_checked"),
+                        vocabulary_ids=state.get("vocabulary_ids") or [],
+                        math_performance="teacher_review_required",
+                    )
+                    payload["learning_event_type"] = "answer_attempt"
+                    payload["learning_outcome"] = "answer_partial_evidence"
+                elif step_kind == "rephrased_attempt":
+                    state = set_vocabulary_state(
+                        state,
+                        status=str(state.get("vocabulary_status") or "vocabulary_support_needed"),
+                        vocabulary_ids=state.get("vocabulary_ids") or [],
+                        math_performance="mathematical_difficulty",
+                    )
+                    if misconception.get("misconception_id"):
+                        state = set_possible_misconception(state, misconception.get("misconception_id"))
+                    state, transition = apply_workflow_outcome(
+                        workflow=workflow, state=state, outcome="answer_incorrect"
+                    )
+                    payload["workflow_transition"] = transition
+                    next_payload = _workflow_payload(
+                        source_task=source_task, workflow=workflow, learning_state=state,
+                        response_language=response_language,
+                        message_prefix="The supported rephrasing did not yet lead to a matching answer. ",
+                    )
+                    payload = {**payload, **next_payload, "is_answer_attempt": True,
+                               "evidence_is_correct": False, "is_correct_answer": False,
+                               "answer_status": "mathematical_difficulty_after_rephrasing",
+                               "learning_event_type": "rephrased_answer_attempt",
+                               "learning_outcome": "answer_incorrect"}
+                else:
+                    # Do not call a first miss a math-mastery failure while the
+                    # reviewed workflow still needs to check language access.
+                    state = set_vocabulary_state(
+                        state,
+                        status="not_checked",
+                        vocabulary_ids=[],
+                        math_performance="language_barrier_unresolved",
+                    )
+                    if misconception.get("misconception_id"):
+                        state = set_possible_misconception(state, misconception.get("misconception_id"))
+                    state, transition = apply_workflow_outcome(
+                        workflow=workflow, state=state, outcome="answer_incorrect"
+                    )
+                    payload["workflow_transition"] = transition
+                    next_payload = _workflow_payload(
+                        source_task=source_task, workflow=workflow, learning_state=state,
+                        response_language=response_language,
+                        message_prefix="I have a matching check for the response, but I will not treat it as a math mastery result yet. ",
+                    )
+                    payload = {**payload, **next_payload, "is_answer_attempt": True,
+                               "evidence_is_correct": False, "is_correct_answer": False,
+                               "answer_status": "vocabulary_access_check_required",
+                               "possible_misconception_id": misconception.get("misconception_id"),
+                               "learning_event_type": "answer_attempt",
+                               "learning_outcome": "answer_incorrect"}
+                payload["learning_state"] = state
+                payload["math_performance"] = state.get("math_performance")
+                payload["vocabulary_status"] = state.get("vocabulary_status")
+            retrieval["retrieval_method"] = (
+                "approved_practice_validation_contract"
+                if practice else "approved_source_validation_contract"
+            )
+            retrieval["answer_status"] = payload["answer_status"]
+            retrieval["learning_state"] = state
+    elif has_task and intent in _INSTRUCTIONAL_SUPPORT_INTENTS:
+        original_support_intent = intent
+        vocabulary_payload = _vocabulary_gate_payload(
+            source_task=source_task,
+            hint_level=level,
+            response_language=response_language,
+        )
+        if vocabulary_payload:
+            payload = {
+                **vocabulary_payload,
+                "student_intent": original_support_intent,
+            }
+            retrieval["retrieval_method"] = "approved_source_task_vocabulary"
+            retrieval["vocabulary_id"] = vocabulary_payload.get("vocabulary_id")
+
+    if has_task and workflow_is_usable(workflow):
+        payload.setdefault("learning_state", state)
+        retrieval.setdefault("learning_state", state)
+        retrieval.setdefault("learning_workflow", workflow)
+    if has_task:
+        # Keep an approved LLM-selected visual unless the authored workflow
+        # explicitly supplied a different visual for this step.
+        if not str(payload.get("requested_visual_id") or "").strip():
+            payload["requested_visual_id"] = llm_requested_visual_id
+        if payload.get("source_task_evaluation") or payload.get("learning_event_type"):
+            payload = _retain_llm_tutoring(payload, llm_tutor_answer)
+
+    payload["_timings"] = {
+        "validation_contract": validator_seconds,
+        "tutor_llm": llm_seconds,
+        "total": time.perf_counter() - started,
+    }
+    return payload, retrieval
+
+
+def get_tutor_response_with_context(
+    user_input: str, chat_history: list[dict[str, Any]] | None = None
+) -> str:
+    payload, _ = get_tutor_response_payload_with_context(user_input, chat_history or [])
+    return str(payload.get("answer") or "")
+
+
+def get_tutor_response(
+    user_input: str, chat_history: list[dict[str, Any]] | None = None
+) -> str:
+    return get_tutor_response_with_context(user_input, chat_history)
