@@ -112,6 +112,13 @@ def _active_source_task() -> dict | None:
     if not bool(st.session_state.get("course_mode", False)):
         return None
 
+    # A related new problem can temporarily become the active tutoring context
+    # while the student remains inside Course Mode. Keep the approved course
+    # task as the anchor, but do not let its validator/hints/visual contract
+    # contaminate the related problem.
+    if bool(st.session_state.get("course_related_problem_active", False)):
+        return None
+
     task_id = str(
         st.session_state.get("active_source_task_id") or ""
     ).strip()
@@ -337,6 +344,10 @@ def _activate_source_task(task: dict, *, reset_conversation: bool = True) -> Non
     if not task_id or not micro_skill_id:
         return
 
+    st.session_state.course_related_problem_active = False
+    st.session_state.course_related_problem_text = ""
+    st.session_state.course_related_problem_bridge = ""
+
     st.session_state.active_source_task_id = task_id
     st.session_state.active_source_task_micro_skill_id = micro_skill_id
     st.session_state.active_source_task_payload = dict(task)
@@ -459,15 +470,35 @@ def _enter_course_mode() -> None:
     """Enter structured curriculum mode without changing tutor logic."""
     st.session_state.course_mode = True
     st.session_state.course_switch_panel_open = False
+    st.session_state.course_related_problem_active = False
+    st.session_state.course_related_problem_text = ""
+    st.session_state.course_related_problem_bridge = ""
     st.session_state.hint_level = 0
     st.session_state.support_request_count = 0
     st.session_state.problem_solved = False
+
+
+def _return_to_course_anchor_problem() -> None:
+    """Leave a related side problem and restore the anchored course task."""
+    anchor = st.session_state.get("active_source_task_payload")
+    st.session_state.course_related_problem_active = False
+    st.session_state.course_related_problem_text = ""
+    st.session_state.course_related_problem_bridge = ""
+    st.session_state.problem_solved = False
+    st.session_state.hint_level = 0
+    st.session_state.support_request_count = 0
+
+    if isinstance(anchor, dict) and anchor:
+        st.session_state.current_problem_text = _source_task_student_prompt(anchor)
 
 
 def _exit_course_mode() -> None:
     """Return to general math help and release the structured course task."""
     st.session_state.course_mode = False
     st.session_state.course_switch_panel_open = False
+    st.session_state.course_related_problem_active = False
+    st.session_state.course_related_problem_text = ""
+    st.session_state.course_related_problem_bridge = ""
     st.session_state.active_source_task_id = ""
     st.session_state.active_source_task_micro_skill_id = ""
     st.session_state.active_source_task_payload = {}
@@ -1231,6 +1262,9 @@ def render():
         st.session_state.seen_source_task_ids = []
         st.session_state.course_mode = False
         st.session_state.course_switch_panel_open = False
+        st.session_state.course_related_problem_active = False
+        st.session_state.course_related_problem_text = ""
+        st.session_state.course_related_problem_bridge = ""
         st.session_state.student_runtime_owner = student_id
 
 
@@ -1305,12 +1339,27 @@ def render():
                 )
                 _render_source_task_picker()
             else:
-                active_course_task = _active_source_task()
-                if isinstance(active_course_task, dict):
+                if st.session_state.get("course_related_problem_active", False):
+                    related_text = str(
+                        st.session_state.get("course_related_problem_text") or ""
+                    ).strip()
                     st.caption(
-                        "Current course problem: "
-                        f"{active_course_task.get('canonical_title') or 'Course task'}"
+                        "Related question in Course Mode"
+                        + (f": {related_text}" if related_text else "")
                     )
+                    if st.button(
+                        "↩ Return to Course Problem",
+                        key="return_to_course_anchor_problem",
+                    ):
+                        _return_to_course_anchor_problem()
+                        st.rerun()
+                else:
+                    active_course_task = _active_source_task()
+                    if isinstance(active_course_task, dict):
+                        st.caption(
+                            "Current course problem: "
+                            f"{active_course_task.get('canonical_title') or 'Course task'}"
+                        )
 
         signals = st.session_state.get("signals") or student.get("signals") or {}
 
@@ -1442,6 +1491,15 @@ def _init_state():
     if "last_problem_relationship" not in st.session_state:
         st.session_state.last_problem_relationship = {}
 
+    if "course_related_problem_active" not in st.session_state:
+        st.session_state.course_related_problem_active = False
+
+    if "course_related_problem_text" not in st.session_state:
+        st.session_state.course_related_problem_text = ""
+
+    if "course_related_problem_bridge" not in st.session_state:
+        st.session_state.course_related_problem_bridge = ""
+
 
     st.session_state.student_id = (
         st.session_state.active_student_id
@@ -1547,6 +1605,15 @@ def _save_student_session_state(student_id: str):
         "seen_source_task_ids": list(
             st.session_state.get("seen_source_task_ids", [])
         ),
+        "course_related_problem_active": bool(
+            st.session_state.get("course_related_problem_active", False)
+        ),
+        "course_related_problem_text": str(
+            st.session_state.get("course_related_problem_text", "")
+        ),
+        "course_related_problem_bridge": str(
+            st.session_state.get("course_related_problem_bridge", "")
+        ),
     }
 
 
@@ -1629,6 +1696,15 @@ def _on_student_change():
     )
     st.session_state.seen_source_task_ids = list(
         new_state.get("seen_source_task_ids", [])
+    )
+    st.session_state.course_related_problem_active = bool(
+        new_state.get("course_related_problem_active", False)
+    )
+    st.session_state.course_related_problem_text = str(
+        new_state.get("course_related_problem_text", "")
+    )
+    st.session_state.course_related_problem_bridge = str(
+        new_state.get("course_related_problem_bridge", "")
     )
 
     st.session_state.active_student_id = new_student_id
@@ -2430,16 +2506,16 @@ def _reply(user_text: str):
     ).strip()
 
     # ---------------------------------------------------------
-    # Problem Relationship V1 — SHADOW MODE ONLY
+    # Problem Relationship V1 — active context routing
     # ---------------------------------------------------------
-    # This observes the relationship between the latest student message and
-    # the current active problem. It does NOT change routing, validation,
-    # hint level, diagnosis, visuals, course mode, or student-facing UI yet.
     relationship_current_problem = (
         _source_task_student_prompt(active_source_task)
         if active_source_task
         else previous_problem_text
     )
+
+    relationship_result = {}
+    related_bridge_text = ""
 
     if relationship_current_problem:
         relationship_result = classify_problem_relationship(
@@ -2472,7 +2548,7 @@ def _reply(user_text: str):
         )
 
         print(
-            "[PROBLEM_RELATIONSHIP_SHADOW]",
+            "[PROBLEM_RELATIONSHIP]",
             json.dumps(
                 {
                     "student_message": user_text,
@@ -2483,6 +2559,35 @@ def _reply(user_text: str):
             ),
             flush=True,
         )
+
+    relationship_type = str(
+        relationship_result.get("relationship_type") or ""
+    ).strip()
+
+    # A mathematically related NEW problem becomes the active tutoring
+    # context, but Course Mode itself stays on. The approved source task is
+    # retained as the anchor and can be restored with the UI button.
+    if (
+        active_source_task
+        and st.session_state.get("course_mode", False)
+        and relationship_type == "related_new_problem"
+    ):
+        related_bridge_text = str(
+            relationship_result.get("bridge_text") or ""
+        ).strip()
+
+        st.session_state.course_related_problem_active = True
+        st.session_state.course_related_problem_text = user_text.strip()
+        st.session_state.course_related_problem_bridge = related_bridge_text
+        st.session_state.current_problem_text = user_text.strip()
+        st.session_state.problem_solved = False
+        st.session_state.hint_level = 0
+        st.session_state.support_request_count = 0
+
+        # Critical boundary: the old course task must not validate, diagnose,
+        # hint, or choose visuals for the newly active related problem.
+        active_source_task = None
+        previous_problem_text = user_text.strip()
 
     is_support_only_turn = _is_control_prompt(user_text)
 
@@ -2502,7 +2607,9 @@ def _reply(user_text: str):
             previous_problem_text,
         )
 
-        if is_support_only_turn:
+        if relationship_type == "related_new_problem":
+            turn_type = "new_problem"
+        elif is_support_only_turn:
             turn_type = "support"
         elif looks_like_explicit_new_problem or looks_like_new_problem:
             turn_type = "new_problem"
@@ -2565,6 +2672,19 @@ def _reply(user_text: str):
     st.session_state.session_saved = False
 
     _append_user_turn_once(user_text)
+
+    if related_bridge_text:
+        st.session_state.chat_history.append({
+            "role": "assistant",
+            "content": related_bridge_text,
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+            "reason": "Problem relationship bridge",
+            "reveals_answer": False,
+            "generated_by": "Problem Relationship V1",
+        })
+
     # ---------------------------------
     # Authoritative approved-task validation
     # ---------------------------------
