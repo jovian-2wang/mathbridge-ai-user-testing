@@ -7,6 +7,7 @@ Owns:
 - generic visual-contract normalization
 - generic runtime condition evaluation
 - legacy visual-spec migration
+- normalization of transient/free-mode contracts into the SAME V1.1 schema
 
 Does NOT own curriculum decisions, task IDs, micro-skills, or representation choice.
 """
@@ -47,7 +48,10 @@ def _compare(actual: Any, op: str, expected: Any) -> bool:
     return False
 
 
-def evaluate_condition(condition: Any, runtime_state: Mapping[str, Any] | None) -> bool:
+def evaluate_condition(
+    condition: Any,
+    runtime_state: Mapping[str, Any] | None,
+) -> bool:
     if condition is None:
         return False
     if isinstance(condition, bool):
@@ -58,12 +62,21 @@ def evaluate_condition(condition: Any, runtime_state: Mapping[str, Any] | None) 
         return bool(condition.get("const"))
     if "all" in condition:
         items = condition.get("all") or []
-        return bool(items) and all(evaluate_condition(x, runtime_state) for x in items)
+        return bool(items) and all(
+            evaluate_condition(x, runtime_state)
+            for x in items
+        )
     if "any" in condition:
         items = condition.get("any") or []
-        return bool(items) and any(evaluate_condition(x, runtime_state) for x in items)
+        return bool(items) and any(
+            evaluate_condition(x, runtime_state)
+            for x in items
+        )
     if "not" in condition:
-        return not evaluate_condition(condition.get("not"), runtime_state)
+        return not evaluate_condition(
+            condition.get("not"),
+            runtime_state,
+        )
     path = str(condition.get("path") or "")
     if not path:
         return False
@@ -74,9 +87,19 @@ def evaluate_condition(condition: Any, runtime_state: Mapping[str, Any] | None) 
     )
 
 
-def evaluate_display_policy(contract: Mapping[str, Any], runtime_state: Mapping[str, Any] | None) -> bool:
-    policy = contract.get("display_policy") if isinstance(contract.get("display_policy"), Mapping) else {}
-    return evaluate_condition(policy.get("when"), runtime_state)
+def evaluate_display_policy(
+    contract: Mapping[str, Any],
+    runtime_state: Mapping[str, Any] | None,
+) -> bool:
+    policy = (
+        contract.get("display_policy")
+        if isinstance(contract.get("display_policy"), Mapping)
+        else {}
+    )
+    return evaluate_condition(
+        policy.get("when"),
+        runtime_state,
+    )
 
 
 def _defaults() -> dict[str, Any]:
@@ -90,9 +113,17 @@ def _defaults() -> dict[str, Any]:
             "parameters": {},
         },
         "asset": {},
-        "display_policy": {"when": {"const": False}},
+        "display_policy": {
+            "when": {
+                "const": False,
+            }
+        },
         "source_policy": {
-            "priority": ["task_asset", "approved_renderer", "constrained_llm_renderer"],
+            "priority": [
+                "task_asset",
+                "approved_renderer",
+                "constrained_llm_renderer",
+            ],
         },
         "llm_render_policy": {
             "allowed": True,
@@ -142,44 +173,159 @@ def _defaults() -> dict[str, Any]:
     }
 
 
-def normalize_contract(value: Mapping[str, Any]) -> dict[str, Any]:
+def normalize_contract(
+    value: Mapping[str, Any],
+) -> dict[str, Any]:
     out = _defaults()
     out["schema_version"] = SCHEMA_VERSION
-    out["visual_id"] = str(value.get("visual_id") or "")
-    out["role"] = str(value.get("role") or "support")
-    out["caption"] = str(value.get("caption") or "")
+    out["visual_id"] = str(
+        value.get("visual_id")
+        or ""
+    )
+    out["role"] = str(
+        value.get("role")
+        or "support"
+    )
+    out["caption"] = str(
+        value.get("caption")
+        or ""
+    )
 
-    rep = value.get("representation") if isinstance(value.get("representation"), Mapping) else {}
+    rep = (
+        value.get("representation")
+        if isinstance(
+            value.get("representation"),
+            Mapping,
+        )
+        else {}
+    )
     out["representation"] = {
-        "renderer": str(rep.get("renderer") or ""),
-        "parameters": deepcopy(rep.get("parameters") if isinstance(rep.get("parameters"), Mapping) else {}),
+        "renderer": str(
+            rep.get("renderer")
+            or ""
+        ),
+        "parameters": deepcopy(
+            rep.get("parameters")
+            if isinstance(
+                rep.get("parameters"),
+                Mapping,
+            )
+            else {}
+        ),
     }
 
-    for key in ("asset", "display_policy", "source_policy", "llm_render_policy", "quality_gate", "metadata"):
+    for key in (
+        "asset",
+        "display_policy",
+        "source_policy",
+        "llm_render_policy",
+        "quality_gate",
+        "metadata",
+    ):
         if isinstance(value.get(key), Mapping):
-            merged = deepcopy(out[key]) if isinstance(out.get(key), Mapping) else {}
-            merged.update(deepcopy(value[key]))
+            merged = (
+                deepcopy(out[key])
+                if isinstance(out.get(key), Mapping)
+                else {}
+            )
+            merged.update(
+                deepcopy(value[key])
+            )
             out[key] = merged
+
     return out
 
 
-# Legacy mapping is deliberately isolated here. The pure executor never reads old "show" strings.
-def _legacy_show_to_policy(show: str) -> dict[str, Any]:
-    rule = str(show or "").strip().casefold()
-    if rule in {"always", "on_load", "on_task_start"}:
-        return {"when": {"const": True}}
-    if rule in {"on_hint_level_3_or_request", "hint_level_3_or_request", "on_hint_3_or_request"}:
+def transient_visual_to_v1_1(
+    value: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Normalize a free-mode/transient visual into the native V1.1 contract.
+
+    This function is intentionally generic.  It does not inspect problem text,
+    colors, curriculum IDs, micro-skills, grades, or representation names.
+    """
+    if not isinstance(value, Mapping):
+        return {}
+
+    contract = normalize_contract(value)
+
+    metadata = (
+        contract.get("metadata")
+        if isinstance(
+            contract.get("metadata"),
+            Mapping,
+        )
+        else {}
+    )
+    contract["metadata"] = {
+        **dict(metadata),
+        "contract_origin": str(
+            metadata.get("contract_origin")
+            or "transient"
+        ),
+        "transient": True,
+    }
+
+    return contract
+
+
+def _legacy_show_to_policy(
+    show: str,
+) -> dict[str, Any]:
+    rule = str(
+        show or ""
+    ).strip().casefold()
+
+    if rule in {
+        "always",
+        "on_load",
+        "on_task_start",
+    }:
+        return {
+            "when": {
+                "const": True,
+            }
+        }
+
+    if rule in {
+        "on_hint_level_3_or_request",
+        "hint_level_3_or_request",
+        "on_hint_3_or_request",
+    }:
         return {
             "when": {
                 "any": [
-                    {"path": "events.student_requests_visual", "op": "eq", "value": True},
-                    {"path": "metrics.support_level", "op": "gte", "value": 3},
+                    {
+                        "path": "events.student_requests_visual",
+                        "op": "eq",
+                        "value": True,
+                    },
+                    {
+                        "path": "metrics.support_level",
+                        "op": "gte",
+                        "value": 3,
+                    },
                 ]
             }
         }
-    if rule in {"on_request", "request_only"}:
-        return {"when": {"path": "events.student_requests_visual", "op": "eq", "value": True}}
-    return {"when": {"const": False}}
+
+    if rule in {
+        "on_request",
+        "request_only",
+    }:
+        return {
+            "when": {
+                "path": "events.student_requests_visual",
+                "op": "eq",
+                "value": True,
+            }
+        }
+
+    return {
+        "when": {
+            "const": False,
+        }
+    }
 
 
 def _legacy_display_policy(
@@ -188,17 +334,6 @@ def _legacy_display_policy(
     spec: Mapping[str, Any],
     visual_id: str,
 ) -> dict[str, Any]:
-    """Translate only the legacy data that already exists.
-
-    If the legacy record has its own `show` rule, preserve that rule through
-    the migration adapter.
-
-    If it has no `show` rule, the visual is displayed only when an upstream
-    structured workflow explicitly selects this exact visual_id.
-
-    The executor itself remains unaware of question IDs, micro-skills,
-    representations, or curriculum-specific thresholds.
-    """
     legacy_show = str(
         spec.get("show")
         or entry.get("show")
@@ -206,7 +341,9 @@ def _legacy_display_policy(
     ).strip()
 
     if legacy_show:
-        return _legacy_show_to_policy(legacy_show)
+        return _legacy_show_to_policy(
+            legacy_show
+        )
 
     if visual_id:
         return {
@@ -224,10 +361,15 @@ def _legacy_display_policy(
     }
 
 
-def legacy_visual_to_v1_1(entry: Mapping[str, Any]) -> dict[str, Any]:
+def legacy_visual_to_v1_1(
+    entry: Mapping[str, Any],
+) -> dict[str, Any]:
     spec = (
         entry.get("visual_spec")
-        if isinstance(entry.get("visual_spec"), Mapping)
+        if isinstance(
+            entry.get("visual_spec"),
+            Mapping,
+        )
         else entry
     )
 
@@ -245,17 +387,22 @@ def legacy_visual_to_v1_1(entry: Mapping[str, Any]) -> dict[str, Any]:
         or ""
     ).strip()
 
-    # Preserve renderer inputs from legacy structured visual specs.
-    # If an explicit parameters mapping exists, use it; otherwise the entire
-    # structured visual_spec is the renderer input.
-    if isinstance(spec.get("parameters"), Mapping):
-        params = deepcopy(spec.get("parameters"))
+    # Preserve structured renderer inputs from legacy records.
+    if isinstance(
+        spec.get("parameters"),
+        Mapping,
+    ):
+        params = deepcopy(
+            spec.get("parameters")
+        )
     else:
         params = deepcopy(spec)
 
     asset: dict[str, Any] = {}
-
-    if str(spec.get("svg") or "").strip():
+    if str(
+        spec.get("svg")
+        or ""
+    ).strip():
         asset["inline_svg"] = str(
             spec.get("svg")
         ).strip()
@@ -267,7 +414,10 @@ def legacy_visual_to_v1_1(entry: Mapping[str, Any]) -> dict[str, Any]:
     ).strip()
 
     return normalize_contract({
-        "visual_id": visual_id or renderer,
+        "visual_id": (
+            visual_id
+            or renderer
+        ),
         "role": str(
             entry.get("visual_role")
             or "support"
@@ -285,7 +435,10 @@ def legacy_visual_to_v1_1(entry: Mapping[str, Any]) -> dict[str, Any]:
         "display_policy": _legacy_display_policy(
             entry=entry,
             spec=spec,
-            visual_id=visual_id or renderer,
+            visual_id=(
+                visual_id
+                or renderer
+            ),
         ),
         "source_policy": {
             "priority": [
@@ -306,35 +459,61 @@ def legacy_visual_to_v1_1(entry: Mapping[str, Any]) -> dict[str, Any]:
     })
 
 
-def visual_entry_to_contract(entry: Mapping[str, Any]) -> dict[str, Any]:
+def visual_entry_to_contract(
+    entry: Mapping[str, Any],
+) -> dict[str, Any]:
     if not isinstance(entry, Mapping):
         return {}
 
-    if isinstance(entry.get("visual_contract"), Mapping):
-        contract = normalize_contract(entry["visual_contract"])
+    if isinstance(
+        entry.get("visual_contract"),
+        Mapping,
+    ):
+        contract = normalize_contract(
+            entry["visual_contract"]
+        )
 
         representation = (
             contract.get("representation")
-            if isinstance(contract.get("representation"), Mapping)
+            if isinstance(
+                contract.get("representation"),
+                Mapping,
+            )
             else {}
         )
         existing_params = (
             representation.get("parameters")
-            if isinstance(representation.get("parameters"), Mapping)
+            if isinstance(
+                representation.get("parameters"),
+                Mapping,
+            )
             else {}
         )
 
         legacy_spec = (
             entry.get("visual_spec")
-            if isinstance(entry.get("visual_spec"), Mapping)
+            if isinstance(
+                entry.get("visual_spec"),
+                Mapping,
+            )
             else {}
         )
 
-        if not existing_params and legacy_spec:
-            if isinstance(legacy_spec.get("parameters"), Mapping):
-                migrated_params = deepcopy(legacy_spec.get("parameters"))
+        if (
+            not existing_params
+            and legacy_spec
+        ):
+            if isinstance(
+                legacy_spec.get("parameters"),
+                Mapping,
+            ):
+                migrated_params = deepcopy(
+                    legacy_spec.get("parameters")
+                )
             else:
-                migrated_params = deepcopy(legacy_spec)
+                migrated_params = deepcopy(
+                    legacy_spec
+                )
 
             contract["representation"] = {
                 **dict(representation),
@@ -343,21 +522,63 @@ def visual_entry_to_contract(entry: Mapping[str, Any]) -> dict[str, Any]:
 
         return contract
 
-    if str(entry.get("schema_version") or "") in {SCHEMA_VERSION, "visual_contract.v1"}:
+    if str(
+        entry.get("schema_version")
+        or ""
+    ) in {
+        SCHEMA_VERSION,
+        "visual_contract.v1",
+    }:
         return normalize_contract(entry)
 
-    return legacy_visual_to_v1_1(entry)
+    return legacy_visual_to_v1_1(
+        entry
+    )
 
 
-def task_visual_contracts(task: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+def task_visual_contracts(
+    task: Mapping[str, Any] | None,
+) -> list[dict[str, Any]]:
     if not isinstance(task, Mapping):
         return []
+
     result = []
-    for entry in task.get("visuals") or []:
-        if isinstance(entry, Mapping):
-            contract = visual_entry_to_contract(entry)
-            if contract.get("visual_id") or contract.get("representation", {}).get("renderer"):
-                result.append(contract)
+    for entry in (
+        task.get("visuals")
+        or []
+    ):
+        if not isinstance(entry, Mapping):
+            continue
+
+        contract = (
+            visual_entry_to_contract(
+                entry
+            )
+        )
+
+        representation = (
+            contract.get(
+                "representation",
+                {},
+            )
+            if isinstance(
+                contract.get(
+                    "representation",
+                    {},
+                ),
+                Mapping,
+            )
+            else {}
+        )
+
+        if (
+            contract.get("visual_id")
+            or representation.get(
+                "renderer"
+            )
+        ):
+            result.append(contract)
+
     return result
 
 
@@ -368,5 +589,6 @@ __all__ = [
     "legacy_visual_to_v1_1",
     "normalize_contract",
     "task_visual_contracts",
+    "transient_visual_to_v1_1",
     "visual_entry_to_contract",
 ]
