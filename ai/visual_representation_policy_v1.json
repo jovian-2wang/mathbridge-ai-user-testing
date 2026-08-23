@@ -1,0 +1,213 @@
+{
+  "schema_version": "visual_representation_policy.v1",
+  "principle": "Select from mathematical structure and instructional goal, never from task IDs, colors, names, or curriculum-specific keywords.",
+  "representations": [
+    {
+      "representation_id": "counted_objects",
+      "renderer_name": "named_count_model",
+      "status": "implemented",
+      "best_for": [
+        "discrete count comparison",
+        "two or more explicitly countable groups",
+        "part-to-part comparison using countable objects",
+        "part-to-whole using a finite set"
+      ],
+      "avoid_when": [
+        "the quantities are continuous measurements",
+        "the main goal is showing repeated proportional pairs",
+        "equal partition of one whole is the key idea"
+      ],
+      "required_semantics": [
+        "groups",
+        "group labels",
+        "whole-number counts"
+      ],
+      "instructional_goals": [
+        "compare counted quantities",
+        "show part-to-part",
+        "show part-to-whole"
+      ]
+    },
+    {
+      "representation_id": "fraction_bar",
+      "renderer_name": "fraction_bar",
+      "status": "planned",
+      "best_for": [
+        "one whole partitioned into equal parts",
+        "fraction magnitude",
+        "equivalent fractions",
+        "fraction comparison",
+        "simple fraction operation support"
+      ],
+      "avoid_when": [
+        "two independent quantities are being compared multiplicatively",
+        "the relationship is primarily a rate",
+        "the problem requires several proportional value pairs"
+      ],
+      "required_semantics": [
+        "whole",
+        "equal partition count",
+        "selected or shaded parts"
+      ],
+      "instructional_goals": [
+        "show equal parts of a whole",
+        "compare fraction size",
+        "show fraction equivalence"
+      ]
+    },
+    {
+      "representation_id": "tape_diagram",
+      "renderer_name": "tape_diagram",
+      "status": "planned",
+      "best_for": [
+        "multiplicative comparison between quantities",
+        "word-problem quantity relationships",
+        "part-whole or comparison structure where segment lengths carry meaning"
+      ],
+      "avoid_when": [
+        "the input simply names counts of discrete objects",
+        "equal partition of one whole is the main mathematical idea",
+        "many proportional value pairs need to be shown"
+      ],
+      "required_semantics": [
+        "quantities",
+        "relationship between segments",
+        "labels or values"
+      ],
+      "instructional_goals": [
+        "show multiplicative comparison",
+        "show quantity decomposition",
+        "organize a word-problem relationship"
+      ]
+    },
+    {
+      "representation_id": "ratio_table",
+      "renderer_name": "ratio_table",
+      "status": "implemented",
+      "best_for": [
+        "equivalent ratios",
+        "scale up or scale down",
+        "missing-value proportional pairs",
+        "unit-rate reasoning from paired values"
+      ],
+      "avoid_when": [
+        "only one fraction magnitude is being shown",
+        "the problem is only a single count comparison with no scaling",
+        "aligned continuous scales are instructionally more important than tabular pairs"
+      ],
+      "required_semantics": [
+        "two paired quantities",
+        "ordered value pairs",
+        "quantity labels",
+        "units when applicable"
+      ],
+      "instructional_goals": [
+        "show repeated equivalent pairs",
+        "show scaling",
+        "find a missing proportional value",
+        "support unit-rate reasoning"
+      ]
+    },
+    {
+      "representation_id": "double_number_line",
+      "renderer_name": "double_number_line",
+      "status": "implemented",
+      "best_for": [
+        "two quantities covarying proportionally",
+        "rates and unit rates",
+        "measurement conversions",
+        "percent relationships",
+        "aligned equivalent ratio values"
+      ],
+      "avoid_when": [
+        "the main idea is a finite set of discrete objects",
+        "the main idea is equal parts of a single whole",
+        "there is no meaningful correspondence between two scales"
+      ],
+      "required_semantics": [
+        "two aligned quantity scales",
+        "paired tick values",
+        "quantity labels",
+        "units when applicable"
+      ],
+      "instructional_goals": [
+        "show covariation",
+        "show aligned proportional values",
+        "show rate or conversion structure"
+      ]
+    },
+    {
+      "representation_id": "fraction_number_line",
+      "renderer_name": "fraction_number_line",
+      "status": "planned",
+      "best_for": [
+        "fraction magnitude",
+        "fraction ordering",
+        "equivalent fraction positions",
+        "fraction-decimal connection"
+      ],
+      "avoid_when": [
+        "part-to-part ratio is the primary relationship",
+        "the task is mainly discrete object counting"
+      ],
+      "required_semantics": [
+        "numeric interval",
+        "tick spacing",
+        "target values"
+      ],
+      "instructional_goals": [
+        "locate fraction values",
+        "compare magnitudes",
+        "show equivalence on a scale"
+      ]
+    },
+    {
+      "representation_id": "area_model",
+      "renderer_name": "area_model",
+      "status": "planned",
+      "best_for": [
+        "multiplication decomposition",
+        "fraction multiplication",
+        "area-based fraction reasoning",
+        "partitioning two dimensions"
+      ],
+      "avoid_when": [
+        "rate or proportional covariation is the primary idea",
+        "a one-dimensional number line is more natural"
+      ],
+      "required_semantics": [
+        "rows or columns or dimensional partitions",
+        "region labels or shading"
+      ],
+      "instructional_goals": [
+        "show product structure",
+        "show fraction multiplication",
+        "show two-dimensional partitioning"
+      ]
+    },
+    {
+      "representation_id": "proportional_graph",
+      "renderer_name": "proportional_graph",
+      "status": "planned",
+      "best_for": [
+        "ordered pairs from proportional relationships",
+        "constant-rate relationships",
+        "connecting ratio tables to coordinate representations"
+      ],
+      "avoid_when": [
+        "only one count comparison is needed",
+        "a student first needs a concrete object or fraction model"
+      ],
+      "required_semantics": [
+        "x quantity",
+        "y quantity",
+        "ordered pairs",
+        "axis units"
+      ],
+      "instructional_goals": [
+        "show proportional relationship on a coordinate plane",
+        "connect tables to graphs"
+      ]
+    }
+  ]
+}

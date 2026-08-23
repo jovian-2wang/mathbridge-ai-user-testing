@@ -1,0 +1,195 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Mapping
+
+from ai import tutor_chain as _tutor_llm
+from ai.visual_renderer_registry_v1_1 import RENDERERS
+
+
+_POLICY_PATH = Path(__file__).with_name("visual_representation_policy_v1.json")
+
+
+def _load_policy() -> dict[str, Any]:
+    try:
+        data = json.loads(_POLICY_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _fallback(reason: str) -> dict[str, Any]:
+    return {
+        "selector_status": "fallback",
+        "mathematical_structure": {},
+        "instructional_goal": "",
+        "recommended_representation": "",
+        "renderer_name": "",
+        "renderer_available": False,
+        "confidence": 0.0,
+        "reason": reason,
+    }
+
+
+def _safe_json(raw: str) -> dict[str, Any]:
+    text = str(raw or "").strip()
+    if text.startswith("```"):
+        text = text.strip("`")
+        if text.lower().startswith("json"):
+            text = text[4:].strip()
+
+    try:
+        value = json.loads(text)
+        return value if isinstance(value, dict) else {}
+    except Exception:
+        first, last = text.find("{"), text.rfind("}")
+        if first >= 0 and last > first:
+            try:
+                value = json.loads(text[first:last + 1])
+                return value if isinstance(value, dict) else {}
+            except Exception:
+                return {}
+        return {}
+
+
+def select_visual_representation(
+    *,
+    problem_text: str,
+    student_message: str = "",
+    tutor_reply: str = "",
+    inferred_concept: str = "",
+    instructional_goal: str = "",
+) -> dict[str, Any]:
+    """
+    Free-mode representation selector.
+
+    This module does NOT render SVG, does NOT change Course Mode, and does NOT
+    contain task IDs, curriculum IDs, colors, item names, or lesson-specific
+    keyword rules.
+
+    It interprets mathematical structure, then chooses only from the external
+    representation policy file.
+    """
+    problem_text = str(problem_text or "").strip()
+    if not problem_text:
+        return _fallback("No problem text was provided.")
+
+    policy = _load_policy()
+    reps = policy.get("representations")
+    if not isinstance(reps, list) or not reps:
+        return _fallback("Representation policy is unavailable.")
+
+    allowed_ids = {
+        str(item.get("representation_id") or "")
+        for item in reps
+        if isinstance(item, Mapping)
+    }
+
+    system_prompt = """
+You are a mathematical representation selector for a K-6 tutoring system.
+
+Do NOT solve the problem.
+Do NOT choose a visual from surface keywords, object names, colors, task IDs,
+grade IDs, or curriculum IDs.
+
+First infer the mathematical structure and instructional goal.
+Then choose the single best representation ONLY from the supplied policy.
+
+Important distinctions:
+- A finite set of explicitly countable groups is not automatically a tape diagram.
+- A fraction bar requires one whole partitioned into equal parts.
+- A tape diagram uses segment structure to represent quantity relationships.
+- A ratio table is strongest when repeated paired values, scaling, or missing
+  proportional values are the teaching goal.
+- A double number line is strongest when aligned covarying quantities, rates,
+  conversions, or percent relationships are the teaching goal.
+- If no policy entry is instructionally appropriate, return an empty
+  recommended_representation instead of forcing a match.
+
+Return ONLY valid JSON:
+{
+  "mathematical_structure": {
+    "quantity_type": "",
+    "relationship_type": "",
+    "discrete_or_continuous": "",
+    "equal_partition_required": false,
+    "covarying_quantities": false,
+    "multiple_paired_values_useful": false
+  },
+  "instructional_goal": "",
+  "recommended_representation": "",
+  "confidence": 0.0,
+  "reason": ""
+}
+""".strip()
+
+    payload = {
+        "problem_text": problem_text,
+        "student_message": str(student_message or ""),
+        "tutor_reply": str(tutor_reply or ""),
+        "inferred_concept": str(inferred_concept or ""),
+        "requested_instructional_goal": str(instructional_goal or ""),
+        "representation_policy": policy,
+    }
+
+    try:
+        llm = _tutor_llm.ChatOpenAI(
+            model=_tutor_llm.LLM_MODEL,
+            temperature=0,
+        )
+        response = llm.invoke([
+            _tutor_llm.SystemMessage(content=system_prompt),
+            _tutor_llm.HumanMessage(
+                content=json.dumps(payload, ensure_ascii=False, default=str)
+            ),
+        ])
+        data = _safe_json(getattr(response, "content", ""))
+    except Exception as exc:
+        return _fallback(
+            f"Representation selector failed: {type(exc).__name__}: {exc}"
+        )
+
+    rep_id = str(data.get("recommended_representation") or "").strip()
+    if rep_id and rep_id not in allowed_ids:
+        return _fallback(
+            f"Selector returned a representation outside policy: {rep_id!r}."
+        )
+
+    chosen = {}
+    for item in reps:
+        if (
+            isinstance(item, Mapping)
+            and str(item.get("representation_id") or "") == rep_id
+        ):
+            chosen = dict(item)
+            break
+
+    renderer_name = str(chosen.get("renderer_name") or "")
+    renderer_available = bool(renderer_name and renderer_name in RENDERERS)
+
+    try:
+        confidence = float(data.get("confidence", 0.0))
+    except Exception:
+        confidence = 0.0
+    confidence = max(0.0, min(confidence, 1.0))
+
+    return {
+        "selector_status": "ok",
+        "mathematical_structure": (
+            data.get("mathematical_structure")
+            if isinstance(data.get("mathematical_structure"), Mapping)
+            else {}
+        ),
+        "instructional_goal": str(data.get("instructional_goal") or ""),
+        "recommended_representation": rep_id,
+        "renderer_name": renderer_name,
+        "renderer_available": renderer_available,
+        "representation_status": str(chosen.get("status") or ""),
+        "required_semantics": list(chosen.get("required_semantics") or []),
+        "confidence": confidence,
+        "reason": str(data.get("reason") or ""),
+    }
+
+
+__all__ = ["select_visual_representation"]
