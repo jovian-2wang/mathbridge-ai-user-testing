@@ -1,0 +1,221 @@
+{
+  "schema_version": "visual_representation_policy.v1",
+  "principle": "Select from mathematical structure and instructional goal, never from task IDs, colors, object names, lesson IDs, or curriculum-specific keywords.",
+  "representations": [
+    {
+      "representation_id": "counted_objects",
+      "renderer_name": "named_count_model",
+      "status": "implemented",
+      "best_for": [
+        "discrete count comparison",
+        "countable groups",
+        "part-to-part",
+        "part-to-whole using a finite set"
+      ],
+      "avoid_when": [
+        "continuous measurement",
+        "equal partition of one whole is the key idea"
+      ],
+      "required_semantics": [
+        "groups"
+      ],
+      "parameter_schema": {
+        "groups": [
+          {
+            "label": "string",
+            "count": "nonnegative integer",
+            "color": "optional string"
+          }
+        ]
+      }
+    },
+    {
+      "representation_id": "fraction_bar",
+      "renderer_name": "fraction_bar",
+      "status": "implemented",
+      "best_for": [
+        "one whole partitioned into equal parts",
+        "fraction magnitude",
+        "equivalent fractions",
+        "fraction comparison"
+      ],
+      "avoid_when": [
+        "two independent quantities are compared multiplicatively",
+        "rate is the primary relationship"
+      ],
+      "required_semantics": [
+        "bars"
+      ],
+      "parameter_schema": {
+        "bars": [
+          {
+            "numerator": "integer >= 0",
+            "denominator": "integer > 0",
+            "label": "optional string"
+          }
+        ],
+        "show_fraction_labels": "optional boolean"
+      },
+      "quality_rules": [
+        "equal-width partitions",
+        "numerator <= denominator for one whole",
+        "shaded count equals numerator",
+        "partition count equals denominator",
+        "comparison bars use equal whole width"
+      ]
+    },
+    {
+      "representation_id": "tape_diagram",
+      "renderer_name": "tape_diagram",
+      "status": "implemented",
+      "best_for": [
+        "multiplicative comparison",
+        "word-problem quantity relationships"
+      ],
+      "avoid_when": [
+        "simple discrete counts",
+        "equal partition of one whole"
+      ],
+      "required_semantics": [
+        "bars"
+      ],
+      "parameter_schema": {
+        "bars": [
+          {
+            "label": "optional string",
+            "segments": [
+              {
+                "value": "positive number",
+                "label": "optional string"
+              }
+            ]
+          }
+        ],
+        "show_segment_values": "optional boolean"
+      },
+      "quality_rules": [
+        "each bar contains at least one segment",
+        "all segment values are positive",
+        "segment widths are proportional to their values",
+        "segments within a bar are contiguous",
+        "comparison bars use the same scale when values are meant to be compared"
+      ]
+    },
+    {
+      "representation_id": "ratio_table",
+      "renderer_name": "ratio_table",
+      "status": "implemented",
+      "best_for": [
+        "equivalent ratios",
+        "scaling",
+        "missing proportional value",
+        "unit-rate reasoning"
+      ],
+      "avoid_when": [
+        "single fraction magnitude",
+        "single count comparison with no scaling"
+      ],
+      "required_semantics": [
+        "two paired quantities",
+        "ordered value pairs"
+      ]
+    },
+    {
+      "representation_id": "double_number_line",
+      "renderer_name": "double_number_line",
+      "status": "implemented",
+      "best_for": [
+        "covarying proportional quantities",
+        "rates",
+        "conversions",
+        "percent"
+      ],
+      "avoid_when": [
+        "finite discrete set",
+        "equal parts of one whole"
+      ],
+      "required_semantics": [
+        "two aligned quantity scales",
+        "paired tick values"
+      ]
+    },
+    {
+      "representation_id": "fraction_number_line",
+      "renderer_name": "fraction_number_line",
+      "status": "implemented",
+      "best_for": [
+        "fraction magnitude",
+        "ordering",
+        "equivalent positions",
+        "fraction-decimal connection"
+      ],
+      "avoid_when": [
+        "part-to-part ratio",
+        "discrete object counting"
+      ],
+      "required_semantics": [
+        "start",
+        "end",
+        "partition_count",
+        "targets"
+      ],
+      "parameter_schema": {
+        "start": "number, default 0",
+        "end": "number greater than start, default 1",
+        "partition_count": "positive integer; equal intervals between start and end",
+        "targets": [
+          {
+            "value": "number within [start, end]",
+            "label": "optional string such as 3/4"
+          }
+        ],
+        "show_tick_labels": "optional boolean"
+      },
+      "quality_rules": [
+        "tick count equals partition_count + 1",
+        "tick spacing is uniform",
+        "ticks map linearly to numeric values",
+        "target markers are positioned at the correct numeric location",
+        "equivalent target values share the same position",
+        "targets stay within the configured interval",
+        "displayed fraction labels agree with target values"
+      ]
+    },
+    {
+      "representation_id": "area_model",
+      "renderer_name": "area_model",
+      "status": "planned",
+      "best_for": [
+        "multiplication decomposition",
+        "fraction multiplication",
+        "area-based fraction reasoning"
+      ],
+      "avoid_when": [
+        "rate or proportional covariation is primary"
+      ],
+      "required_semantics": [
+        "dimensional partitions",
+        "region selection"
+      ]
+    },
+    {
+      "representation_id": "proportional_graph",
+      "renderer_name": "proportional_graph",
+      "status": "planned",
+      "best_for": [
+        "ordered pairs from proportional relationships",
+        "constant rate",
+        "table-to-graph connection"
+      ],
+      "avoid_when": [
+        "single count comparison",
+        "concrete object/fraction model is the instructional goal"
+      ],
+      "required_semantics": [
+        "x quantity",
+        "y quantity",
+        "ordered pairs"
+      ]
+    }
+  ]
+}
