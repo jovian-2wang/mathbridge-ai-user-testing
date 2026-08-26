@@ -9,6 +9,15 @@ import streamlit as st
 import streamlit.components.v1 as components
 from ai.signals import extract_signals
 from ai.tutor_chain import get_tutor_response_payload_with_context
+from ai.prerequisite_routing_runtime_v1_1 import (
+    route_after_prerequisite_probe,
+    route_after_remediation_independent_check,
+)
+from ai.prerequisite_remediation_runtime_v1_2 import (
+    evaluate_remediation_anchor,
+    evaluate_independent_check,
+    independent_check_from_bundle,
+)
 from ai.problem_relationship import classify_problem_relationship
 from ai.visual_planner import plan_visual
 from ai.visual_renderer import create_visual
@@ -49,7 +58,7 @@ from ai.source_task_repository import (
     get_runtime_source_task_graph,
     record_source_task_answer_evidence,
 )
-from ai.adaptive_diagnosis_schema_v1 import AdaptiveDiagnosisV1, empty_v1;
+from ai.adaptive_diagnosis_schema_v1_1 import AdaptiveDiagnosisV1, empty_v1;
 from ai.adaptive_evidence_collection_v1_1 import EvidenceInputBundle;
 from ai.adaptive_difficulty_hypothesis_v1_2 import generate_and_attach_v1_2;
 from ai.adaptive_probe_selection_v1_3 import select_and_attach_v1_3;
@@ -106,7 +115,446 @@ def _source_task_student_prompt(task: dict) -> str:
     return "\n".join(lines)
 
 
+
+def _build_prerequisite_remediation_task(bundle: dict) -> dict:
+    """Adapt one reviewed remediation bundle to the existing task-shaped context.
+
+    This adapter does not invent curriculum content.  It only repackages the
+    approved node/support records returned by the prerequisite repository so
+    the existing tutor context can use them while the original G6 task remains
+    saved as a return anchor.
+    """
+    if not isinstance(bundle, dict) or not bundle.get("found"):
+        return {}
+
+    micro_skill_id = str(bundle.get("micro_skill_id") or "").strip()
+    node = bundle.get("node") if isinstance(bundle.get("node"), dict) else {}
+    node_payload = node.get("payload") if isinstance(node.get("payload"), dict) else {}
+
+    source_records = [
+        item for item in (bundle.get("source_tasks") or [])
+        if isinstance(item, dict)
+    ]
+    source = source_records[0] if source_records else {}
+    source_task_id = str(
+        source.get("source_task_id")
+        or source.get("record_id")
+        or f"{micro_skill_id}.REMEDIATION"
+    ).strip()
+
+    student_prompt = str(
+        source.get("student_prompt")
+        or source.get("prompt")
+        or node_payload.get("learning_target")
+        or node_payload.get("label")
+        or ""
+    ).strip()
+
+    task_spec = {
+        "context": student_prompt,
+        "answer_spec": source.get("answer_spec") or {},
+        "instructional_role": "prerequisite_remediation",
+    }
+
+    return {
+        "source_task_id": source_task_id,
+        "micro_skill_id": micro_skill_id,
+        "canonical_title": str(
+            node_payload.get("label")
+            or node.get("instructional_role")
+            or "Prerequisite support"
+        ),
+        "task_summary": str(
+            node_payload.get("learning_target")
+            or student_prompt
+            or "Reviewed prerequisite remediation."
+        ),
+        "task_spec": task_spec,
+        "prerequisites": bundle.get("routes") or [],
+        "vocabulary": bundle.get("vocabulary") or [],
+        "misconceptions": bundle.get("misconceptions") or [],
+        "hints": bundle.get("hints") or [],
+        "visuals": [],
+        "evidence_rules": bundle.get("evidence_rules") or [],
+        "prerequisite_diagnostics": bundle.get("diagnostics") or [],
+        "_prerequisite_remediation_bundle": dict(bundle),
+        "_is_prerequisite_remediation": True,
+    }
+
+
+def _activate_prerequisite_remediation(directive: dict) -> bool:
+    """Switch to reviewed prerequisite support while preserving the G6 anchor."""
+    if not isinstance(directive, dict):
+        return False
+    if str(directive.get("action") or "") != "activate_prerequisite_remediation":
+        return False
+
+    bundle = (
+        directive.get("remediation_bundle")
+        if isinstance(directive.get("remediation_bundle"), dict)
+        else {}
+    )
+    remediation_task = _build_prerequisite_remediation_task(bundle)
+    if not remediation_task:
+        return False
+
+    # Preserve the original course task only once.  A later G5 -> G4 descent
+    # keeps the same top-level anchor instead of overwriting it.
+    if not bool(st.session_state.get("prerequisite_remediation_active", False)):
+        st.session_state.prerequisite_return_anchor = {
+            "active_source_task_id": str(
+                st.session_state.get("active_source_task_id") or ""
+            ),
+            "active_source_task_micro_skill_id": str(
+                st.session_state.get("active_source_task_micro_skill_id") or ""
+            ),
+            "active_source_task_payload": dict(
+                st.session_state.get("active_source_task_payload") or {}
+            ),
+            "current_problem_text": str(
+                st.session_state.get("current_problem_text") or ""
+            ),
+            "course_mode": bool(st.session_state.get("course_mode", False)),
+        }
+
+    update = (
+        directive.get("prerequisite_update")
+        if isinstance(directive.get("prerequisite_update"), dict)
+        else {}
+    )
+
+    st.session_state.prerequisite_remediation_active = True
+    st.session_state.prerequisite_remediation_micro_skill_id = str(
+        directive.get("target_micro_skill_id")
+        or remediation_task.get("micro_skill_id")
+        or ""
+    )
+    st.session_state.prerequisite_remediation_task_payload = remediation_task
+    st.session_state.prerequisite_return_target_micro_skill_id = str(
+        update.get("return_target_micro_skill_id")
+        or directive.get("source_micro_skill_id")
+        or ""
+    )
+    st.session_state.prerequisite_runtime_directive = dict(directive)
+    st.session_state.prerequisite_remediation_phase = "support"
+
+    stack = list(st.session_state.get("prerequisite_remediation_stack", []))
+    current_mid = str(remediation_task.get("micro_skill_id") or "")
+    if not stack or str(stack[-1].get("micro_skill_id") or "") != current_mid:
+        stack.append({
+            "micro_skill_id": current_mid,
+            "task_payload": dict(remediation_task),
+            "bundle": dict(bundle),
+            "return_target_micro_skill_id": str(
+                st.session_state.get(
+                    "prerequisite_return_target_micro_skill_id", ""
+                )
+            ),
+            "phase": "support",
+        })
+    st.session_state.prerequisite_remediation_stack = stack
+
+    # Keep the durable G6 active_source_task_* fields untouched.  During
+    # remediation, _active_source_task() temporarily returns the remediation
+    # task instead, exactly as the related-problem boundary temporarily
+    # suppresses the old task.
+    st.session_state.current_problem_text = _source_task_student_prompt(
+        remediation_task
+    )
+    st.session_state.problem_solved = False
+    st.session_state.hint_level = 0
+    st.session_state.support_request_count = 0
+    return True
+
+
+def _restore_prerequisite_return_anchor() -> bool:
+    """Restore the saved G6 task after prerequisite remediation clears."""
+    anchor = st.session_state.get("prerequisite_return_anchor")
+    if not isinstance(anchor, dict) or not anchor:
+        return False
+
+    st.session_state.active_source_task_id = str(
+        anchor.get("active_source_task_id") or ""
+    )
+    st.session_state.active_source_task_micro_skill_id = str(
+        anchor.get("active_source_task_micro_skill_id") or ""
+    )
+    st.session_state.active_source_task_payload = dict(
+        anchor.get("active_source_task_payload") or {}
+    )
+    st.session_state.current_problem_text = str(
+        anchor.get("current_problem_text") or ""
+    )
+    st.session_state.course_mode = bool(anchor.get("course_mode", True))
+
+    st.session_state.prerequisite_remediation_active = False
+    st.session_state.prerequisite_remediation_micro_skill_id = ""
+    st.session_state.prerequisite_remediation_task_payload = {}
+    st.session_state.prerequisite_return_target_micro_skill_id = ""
+    st.session_state.prerequisite_runtime_directive = {}
+    st.session_state.prerequisite_return_anchor = {}
+    st.session_state.prerequisite_remediation_phase = ""
+    st.session_state.prerequisite_remediation_stack = []
+
+    st.session_state.problem_solved = False
+    st.session_state.hint_level = 0
+    st.session_state.support_request_count = 0
+    return True
+
+
+
+def _current_prerequisite_bundle() -> dict:
+    task = st.session_state.get("prerequisite_remediation_task_payload")
+    if isinstance(task, dict):
+        bundle = task.get("_prerequisite_remediation_bundle")
+        if isinstance(bundle, dict):
+            return bundle
+    return {}
+
+
+def _present_independent_prerequisite_check() -> str:
+    bundle = _current_prerequisite_bundle()
+    check = independent_check_from_bundle(bundle)
+    prompt = str(check.get("prompt") or "").strip()
+    if not prompt:
+        return ""
+    st.session_state.prerequisite_remediation_phase = "independent_check"
+    st.session_state.current_problem_text = prompt
+
+    stack = list(st.session_state.get("prerequisite_remediation_stack", []))
+    if stack:
+        stack[-1] = {**stack[-1], "phase": "independent_check"}
+        st.session_state.prerequisite_remediation_stack = stack
+    return prompt
+
+
+def _restore_parent_remediation_after_lower_clear() -> str:
+    """Pop a cleared lower skill and return to its parent remediation check."""
+    stack = list(st.session_state.get("prerequisite_remediation_stack", []))
+    if len(stack) <= 1:
+        _restore_prerequisite_return_anchor()
+        return ""
+
+    stack.pop()
+    parent = stack[-1]
+    st.session_state.prerequisite_remediation_stack = stack
+    st.session_state.prerequisite_remediation_active = True
+    st.session_state.prerequisite_remediation_micro_skill_id = str(
+        parent.get("micro_skill_id") or ""
+    )
+    st.session_state.prerequisite_remediation_task_payload = dict(
+        parent.get("task_payload") or {}
+    )
+    st.session_state.prerequisite_return_target_micro_skill_id = str(
+        parent.get("return_target_micro_skill_id") or ""
+    )
+    st.session_state.prerequisite_remediation_phase = "independent_check"
+
+    bundle = parent.get("bundle") if isinstance(parent.get("bundle"), dict) else {}
+    check = independent_check_from_bundle(bundle)
+    prompt = str(check.get("prompt") or "").strip()
+    if prompt:
+        st.session_state.current_problem_text = prompt
+    return prompt
+
+
+def _handle_prerequisite_remediation_turn(user_text: str) -> dict:
+    """Handle deterministic remediation/probe transitions before normal tutor flow."""
+    if not bool(st.session_state.get("prerequisite_remediation_active", False)):
+        return {"handled": False}
+
+    phase = str(
+        st.session_state.get("prerequisite_remediation_phase") or "support"
+    )
+    bundle = _current_prerequisite_bundle()
+    active_mid = str(
+        st.session_state.get("prerequisite_remediation_micro_skill_id") or ""
+    )
+    return_mid = str(
+        st.session_state.get("prerequisite_return_target_micro_skill_id") or ""
+    )
+
+    if phase == "support":
+        checked = evaluate_remediation_anchor(bundle, user_text)
+        if not checked.get("handled"):
+            return {"handled": False}
+        if not checked.get("evidence_is_correct"):
+            return {
+                "handled": True,
+                "answer": (
+                    "This prerequisite skill still needs support. "
+                    "Use the next approved hint or visual, then try again."
+                ),
+                "directive": {},
+                "evidence_is_correct": False,
+            }
+
+        prompt = _present_independent_prerequisite_check()
+        if not prompt:
+            return {
+                "handled": True,
+                "answer": (
+                    "The remediation response matched the approved rule, but "
+                    "no released independent check is available yet."
+                ),
+                "directive": {},
+                "evidence_is_correct": True,
+            }
+        return {
+            "handled": True,
+            "answer": (
+                "Good. Now try one independent check without the scaffold:\n\n"
+                + prompt
+            ),
+            "directive": {},
+            "evidence_is_correct": True,
+        }
+
+    if phase == "independent_check":
+        checked = evaluate_independent_check(bundle, user_text)
+        if not checked.get("handled"):
+            return {"handled": False}
+
+        directive = route_after_remediation_independent_check(
+            active_prerequisite_micro_skill_id=active_mid,
+            return_target_micro_skill_id=return_mid,
+            evidence_is_correct=bool(checked.get("evidence_is_correct")),
+        )
+        action = str(directive.get("action") or "")
+
+        if action == "return_upward":
+            if len(st.session_state.get("prerequisite_remediation_stack", [])) > 1:
+                prompt = _restore_parent_remediation_after_lower_clear()
+                return {
+                    "handled": True,
+                    "answer": (
+                        "That lower prerequisite is now clear. "
+                        "Return to the previous prerequisite and check it independently again."
+                        + (f"\n\n{prompt}" if prompt else "")
+                    ),
+                    "directive": directive,
+                    "evidence_is_correct": True,
+                }
+
+            _restore_prerequisite_return_anchor()
+            return {
+                "handled": True,
+                "answer": (
+                    "The prerequisite is now clear on an independent check. "
+                    "Let’s return to the original Grade 6 problem."
+                ),
+                "directive": directive,
+                "evidence_is_correct": True,
+            }
+
+        if action == "present_lower_prerequisite_probe":
+            diagnostic = directive.get("diagnostic")
+            diagnostic = diagnostic if isinstance(diagnostic, dict) else {}
+            prompt = str(diagnostic.get("diagnostic_prompt") or "").strip()
+            st.session_state.prerequisite_remediation_phase = "lower_probe"
+            st.session_state.prerequisite_pending_lower_probe = dict(directive)
+            if prompt:
+                st.session_state.current_problem_text = prompt
+            return {
+                "handled": True,
+                "answer": (
+                    "The independent check still shows a prerequisite issue. "
+                    "Before adding lower-grade support, answer this approved prerequisite probe:"
+                    + (f"\n\n{prompt}" if prompt else "")
+                ),
+                "directive": directive,
+                "evidence_is_correct": False,
+            }
+
+        return {
+            "handled": True,
+            "answer": (
+                "The independent check did not clear the prerequisite, and no "
+                "lower approved prerequisite probe is released yet."
+            ),
+            "directive": directive,
+            "evidence_is_correct": False,
+        }
+
+    if phase == "lower_probe":
+        pending = st.session_state.get("prerequisite_pending_lower_probe")
+        pending = pending if isinstance(pending, dict) else {}
+        diagnostic = pending.get("diagnostic")
+        diagnostic = diagnostic if isinstance(diagnostic, dict) else {}
+        contract = diagnostic.get("validation_contract")
+        from ai.evidence_contract import evaluate_validation_contract
+
+        checked = evaluate_validation_contract(
+            contract=contract if isinstance(contract, dict) else {},
+            response=user_text,
+        )
+        is_clear = bool(
+            checked.get("handled") and checked.get("evidence_is_correct")
+        )
+
+        directive = route_after_prerequisite_probe(
+            source_micro_skill_id=str(
+                pending.get("from_micro_skill_id")
+                or active_mid
+            ),
+            prerequisite_micro_skill_id=str(
+                pending.get("target_micro_skill_id") or ""
+            ),
+            prerequisite_id=str(
+                (pending.get("route") or {}).get("route_id") or ""
+            ) or None,
+            diagnostic_id=str(
+                diagnostic.get("diagnostic_id") or ""
+            ) or None,
+            evidence_is_correct=is_clear,
+        )
+
+        if is_clear:
+            st.session_state.prerequisite_remediation_phase = "independent_check"
+            st.session_state.prerequisite_pending_lower_probe = {}
+            check = independent_check_from_bundle(bundle)
+            prompt = str(check.get("prompt") or "").strip()
+            if prompt:
+                st.session_state.current_problem_text = prompt
+            return {
+                "handled": True,
+                "answer": (
+                    "That lower prerequisite is available, so we do not need "
+                    "lower-grade remediation. Try the current prerequisite independently again."
+                    + (f"\n\n{prompt}" if prompt else "")
+                ),
+                "directive": directive,
+                "evidence_is_correct": True,
+            }
+
+        activated = _activate_prerequisite_remediation(directive)
+        st.session_state.prerequisite_pending_lower_probe = {}
+        return {
+            "handled": True,
+            "answer": (
+                "That probe did not clear the lower prerequisite. "
+                "We’ll use the approved lower prerequisite support next."
+            ),
+            "directive": directive,
+            "evidence_is_correct": False,
+            "context_switched": bool(activated),
+        }
+
+    return {"handled": False}
+
+
 def _active_source_task() -> dict | None:
+    # A reviewed prerequisite remediation can temporarily own the tutoring
+    # context while the original G6 task remains stored as a return anchor.
+    if bool(st.session_state.get("prerequisite_remediation_active", False)):
+        remediation_task = st.session_state.get(
+            "prerequisite_remediation_task_payload"
+        )
+        if isinstance(remediation_task, dict) and remediation_task.get(
+            "micro_skill_id"
+        ):
+            return remediation_task
+
     # Free Math Help is the default. Structured source tasks are active only
     # after the student explicitly enters Course Mode.
     if not bool(st.session_state.get("course_mode", False)):
@@ -506,6 +954,12 @@ def _exit_course_mode() -> None:
     st.session_state.problem_solved = False
     st.session_state.hint_level = 0
     st.session_state.support_request_count = 0
+    st.session_state.prerequisite_remediation_active = False
+    st.session_state.prerequisite_remediation_micro_skill_id = ""
+    st.session_state.prerequisite_remediation_task_payload = {}
+    st.session_state.prerequisite_return_target_micro_skill_id = ""
+    st.session_state.prerequisite_runtime_directive = {}
+    st.session_state.prerequisite_return_anchor = {}
 
 
 def _render_source_task_picker() -> dict | None:
@@ -1265,6 +1719,15 @@ def render():
         st.session_state.course_related_problem_active = False
         st.session_state.course_related_problem_text = ""
         st.session_state.course_related_problem_bridge = ""
+        st.session_state.prerequisite_remediation_active = False
+        st.session_state.prerequisite_remediation_micro_skill_id = ""
+        st.session_state.prerequisite_remediation_task_payload = {}
+        st.session_state.prerequisite_return_target_micro_skill_id = ""
+        st.session_state.prerequisite_runtime_directive = {}
+        st.session_state.prerequisite_return_anchor = {}
+        st.session_state.prerequisite_remediation_phase = ""
+        st.session_state.prerequisite_remediation_stack = []
+        st.session_state.prerequisite_pending_lower_probe = {}
         st.session_state.student_runtime_owner = student_id
 
 
@@ -1339,7 +1802,17 @@ def render():
                 )
                 _render_source_task_picker()
             else:
-                if st.session_state.get("course_related_problem_active", False):
+                if st.session_state.get("prerequisite_remediation_active", False):
+                    remediation_mid = str(
+                        st.session_state.get(
+                            "prerequisite_remediation_micro_skill_id", ""
+                        )
+                    ).strip()
+                    st.caption(
+                        "Prerequisite support in Course Mode"
+                        + (f": {remediation_mid}" if remediation_mid else "")
+                    )
+                elif st.session_state.get("course_related_problem_active", False):
                     related_text = str(
                         st.session_state.get("course_related_problem_text") or ""
                     ).strip()
@@ -1500,6 +1973,33 @@ def _init_state():
     if "course_related_problem_bridge" not in st.session_state:
         st.session_state.course_related_problem_bridge = ""
 
+    if "prerequisite_remediation_active" not in st.session_state:
+        st.session_state.prerequisite_remediation_active = False
+
+    if "prerequisite_remediation_micro_skill_id" not in st.session_state:
+        st.session_state.prerequisite_remediation_micro_skill_id = ""
+
+    if "prerequisite_remediation_task_payload" not in st.session_state:
+        st.session_state.prerequisite_remediation_task_payload = {}
+
+    if "prerequisite_return_target_micro_skill_id" not in st.session_state:
+        st.session_state.prerequisite_return_target_micro_skill_id = ""
+
+    if "prerequisite_runtime_directive" not in st.session_state:
+        st.session_state.prerequisite_runtime_directive = {}
+
+    if "prerequisite_return_anchor" not in st.session_state:
+        st.session_state.prerequisite_return_anchor = {}
+
+    if "prerequisite_remediation_phase" not in st.session_state:
+        st.session_state.prerequisite_remediation_phase = ""
+
+    if "prerequisite_remediation_stack" not in st.session_state:
+        st.session_state.prerequisite_remediation_stack = []
+
+    if "prerequisite_pending_lower_probe" not in st.session_state:
+        st.session_state.prerequisite_pending_lower_probe = {}
+
 
     st.session_state.student_id = (
         st.session_state.active_student_id
@@ -1614,6 +2114,33 @@ def _save_student_session_state(student_id: str):
         "course_related_problem_bridge": str(
             st.session_state.get("course_related_problem_bridge", "")
         ),
+        "prerequisite_remediation_active": bool(
+            st.session_state.get("prerequisite_remediation_active", False)
+        ),
+        "prerequisite_remediation_micro_skill_id": str(
+            st.session_state.get("prerequisite_remediation_micro_skill_id", "")
+        ),
+        "prerequisite_remediation_task_payload": dict(
+            st.session_state.get("prerequisite_remediation_task_payload", {})
+        ),
+        "prerequisite_return_target_micro_skill_id": str(
+            st.session_state.get("prerequisite_return_target_micro_skill_id", "")
+        ),
+        "prerequisite_runtime_directive": dict(
+            st.session_state.get("prerequisite_runtime_directive", {})
+        ),
+        "prerequisite_return_anchor": dict(
+            st.session_state.get("prerequisite_return_anchor", {})
+        ),
+        "prerequisite_remediation_phase": str(
+            st.session_state.get("prerequisite_remediation_phase", "")
+        ),
+        "prerequisite_remediation_stack": list(
+            st.session_state.get("prerequisite_remediation_stack", [])
+        ),
+        "prerequisite_pending_lower_probe": dict(
+            st.session_state.get("prerequisite_pending_lower_probe", {})
+        ),
     }
 
 
@@ -1705,6 +2232,33 @@ def _on_student_change():
     )
     st.session_state.course_related_problem_bridge = str(
         new_state.get("course_related_problem_bridge", "")
+    )
+    st.session_state.prerequisite_remediation_active = bool(
+        new_state.get("prerequisite_remediation_active", False)
+    )
+    st.session_state.prerequisite_remediation_micro_skill_id = str(
+        new_state.get("prerequisite_remediation_micro_skill_id", "")
+    )
+    st.session_state.prerequisite_remediation_task_payload = dict(
+        new_state.get("prerequisite_remediation_task_payload", {})
+    )
+    st.session_state.prerequisite_return_target_micro_skill_id = str(
+        new_state.get("prerequisite_return_target_micro_skill_id", "")
+    )
+    st.session_state.prerequisite_runtime_directive = dict(
+        new_state.get("prerequisite_runtime_directive", {})
+    )
+    st.session_state.prerequisite_return_anchor = dict(
+        new_state.get("prerequisite_return_anchor", {})
+    )
+    st.session_state.prerequisite_remediation_phase = str(
+        new_state.get("prerequisite_remediation_phase", "")
+    )
+    st.session_state.prerequisite_remediation_stack = list(
+        new_state.get("prerequisite_remediation_stack", [])
+    )
+    st.session_state.prerequisite_pending_lower_probe = dict(
+        new_state.get("prerequisite_pending_lower_probe", {})
     )
 
     st.session_state.active_student_id = new_student_id
@@ -2320,6 +2874,30 @@ def _reply(user_text: str):
     timings = {}
     total_start = time.perf_counter()
 
+    remediation_turn = _handle_prerequisite_remediation_turn(user_text)
+    if remediation_turn.get("handled"):
+        st.session_state.session_saved = False
+        _append_user_turn_once(user_text)
+        answer = str(remediation_turn.get("answer") or "").strip()
+        st.session_state.chat_history.append({
+            "role": "assistant",
+            "content": answer,
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+            "reason": "Prerequisite remediation runtime V1.2",
+            "reveals_answer": False,
+            "generated_by": "Prerequisite Remediation Runtime V1.2",
+            "runtime_directive": dict(
+                remediation_turn.get("directive")
+                if isinstance(remediation_turn.get("directive"), dict)
+                else {}
+            ),
+        })
+        _save_student_session_state(st.session_state.active_student_id)
+        st.rerun()
+        return
+
     if _is_similar_problem_request(user_text):
         t0 = time.perf_counter()
 
@@ -2786,6 +3364,31 @@ def _reply(user_text: str):
             )
         )
 
+    runtime_directive = (
+        response_payload.get("runtime_directive")
+        if isinstance(response_payload.get("runtime_directive"), dict)
+        else {}
+    )
+    prerequisite_context_switched = False
+
+    if runtime_directive:
+        action = str(runtime_directive.get("action") or "").strip()
+        st.session_state.prerequisite_runtime_directive = dict(
+            runtime_directive
+        )
+
+        if action == "activate_prerequisite_remediation":
+            prerequisite_context_switched = _activate_prerequisite_remediation(
+                runtime_directive
+            )
+
+        elif action in {"return_to_source_skill", "return_upward"}:
+            # Only restore the top-level G6 anchor when a remediation context
+            # is actually active. A successful first G5 probe simply leaves
+            # the existing G6 task in place.
+            if st.session_state.get("prerequisite_remediation_active", False):
+                _restore_prerequisite_return_anchor()
+
     timings["tutor_chain"] = time.perf_counter() - t0
     tutor_inner_timings = response_payload.get("_timings", {})
 
@@ -2859,7 +3462,7 @@ def _reply(user_text: str):
             answer
         )
 
-    if answer_is_correct:
+    if answer_is_correct and not prerequisite_context_switched:
         st.session_state.problem_solved = True
 
     # Hint usage is counted from the tutoring pipeline outcome, not from a
@@ -3191,6 +3794,10 @@ def _reply(user_text: str):
         "quality_gate": visual_plan.get(
             "quality_gate",
             {},
+        ),
+        "runtime_directive": dict(runtime_directive),
+        "prerequisite_context_switched": bool(
+            prerequisite_context_switched
         ),
     }
 
@@ -3549,6 +4156,15 @@ def _start_new_session():
     st.session_state.active_source_task_micro_skill_id = ""
     st.session_state.active_source_task_payload = {}
     st.session_state.seen_source_task_ids = []
+    st.session_state.prerequisite_remediation_active = False
+    st.session_state.prerequisite_remediation_micro_skill_id = ""
+    st.session_state.prerequisite_remediation_task_payload = {}
+    st.session_state.prerequisite_return_target_micro_skill_id = ""
+    st.session_state.prerequisite_runtime_directive = {}
+    st.session_state.prerequisite_return_anchor = {}
+    st.session_state.prerequisite_remediation_phase = ""
+    st.session_state.prerequisite_remediation_stack = []
+    st.session_state.prerequisite_pending_lower_probe = {}
     _save_student_session_state(student_id)
 
     st.rerun()
