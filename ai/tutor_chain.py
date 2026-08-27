@@ -1176,6 +1176,157 @@ def get_tutor_response_with_context(
 ) -> str:
     payload, _ = get_tutor_response_payload_with_context(user_input, chat_history or [])
     return str(payload.get("answer") or "")
+def _misconception_confirmation_result(
+    *, source_task: dict[str, Any], workflow: dict[str, Any],
+    learning_state: dict[str, Any], response: str,
+    response_language: str | None,
+) -> tuple[dict[str, Any], dict[str, Any], str]:
+    candidate = _task_misconception(
+        source_task,
+        str(learning_state.get("possible_misconception_id") or ""),
+    )
+
+    contract = candidate.get("confirmation_contract")
+    if not isinstance(contract, dict):
+        contract = candidate.get("confirmation_validation_contract")
+
+    checked = (
+        evaluate_validation_contract(contract=contract, response=response)
+        if isinstance(contract, dict)
+        else {}
+    )
+
+    rule_result = evaluate_tutor_misconception_confirmation(
+        source_task=source_task,
+        candidate=candidate,
+        confirmation_contract_result=checked,
+        confirmation_probe_id=str(
+            candidate.get("confirmation_probe_id")
+            or candidate.get("misconception_id")
+            or ""
+        ),
+    )
+
+    if rule_result.get("handled"):
+        is_confirmed = bool(rule_result.get("confirmed"))
+        outcome = (
+            "misconception_confirmed"
+            if is_confirmed
+            else "misconception_confirmation_required"
+        )
+
+        state = set_confirmed_misconception(
+            learning_state,
+            str(candidate.get("misconception_id") or "")
+            if is_confirmed else "",
+        )
+
+        if not is_confirmed and candidate.get("misconception_id"):
+            state = set_possible_misconception(
+                state,
+                str(candidate.get("misconception_id") or ""),
+            )
+
+        state, transition = apply_workflow_outcome(
+            workflow=workflow,
+            state=state,
+            outcome=outcome,
+        )
+
+        prefix = (
+            "That pattern now meets the approved misconception confirmation rule. "
+            if is_confirmed
+            else
+            "That response is still evidence for a possible misconception, "
+            "but it does not yet meet the approved confirmation threshold. "
+        )
+
+        payload = _workflow_payload(
+            source_task=source_task,
+            workflow=workflow,
+            learning_state=state,
+            response_language=response_language,
+            message_prefix=prefix,
+        )
+        payload.update({
+            "learning_state": state,
+            "workflow_transition": transition,
+            "learning_event_type": "misconception_confirmation_response",
+            "learning_outcome": outcome,
+            "misconception_id": candidate.get("misconception_id"),
+            "possible_misconception_id": candidate.get("misconception_id"),
+            "confirmed_misconception_id": (
+                candidate.get("misconception_id") if is_confirmed else ""
+            ),
+            "misconception_rule_result": dict(rule_result),
+            "diagnostic_tags": (
+                [rule_result.get("error_pattern_key")]
+                if rule_result.get("error_pattern_key")
+                else []
+            ),
+        })
+        return payload, state, outcome
+
+    # Compatibility fallback while V1 candidate rules are still pending/disabled.
+    expected = str(
+        candidate.get("confirm_if") or "correct"
+    ).strip().casefold()
+
+    is_confirmed = (
+        bool(checked.get("evidence_is_correct"))
+        if expected == "correct"
+        else not bool(checked.get("evidence_is_correct"))
+    )
+
+    if not candidate:
+        outcome = "misconception_not_indicated"
+    else:
+        outcome = (
+            "misconception_confirmed"
+            if is_confirmed
+            else "misconception_not_confirmed"
+        )
+
+    state = set_confirmed_misconception(
+        learning_state,
+        str(candidate.get("misconception_id") or "")
+        if is_confirmed else "",
+    )
+
+    state, transition = apply_workflow_outcome(
+        workflow=workflow,
+        state=state,
+        outcome=outcome,
+    )
+
+    prefix = (
+        "That pattern is now confirmed by the approved check. "
+        if is_confirmed
+        else
+        "That possible misconception was not confirmed, "
+        "so we will use the next approved support. "
+    )
+
+    payload = _workflow_payload(
+        source_task=source_task,
+        workflow=workflow,
+        learning_state=state,
+        response_language=response_language,
+        message_prefix=prefix,
+    )
+    payload.update({
+        "learning_state": state,
+        "workflow_transition": transition,
+        "learning_event_type": "misconception_confirmation_response",
+        "learning_outcome": outcome,
+        "misconception_id": candidate.get("misconception_id"),
+        "possible_misconception_id": candidate.get("misconception_id"),
+        "confirmed_misconception_id": (
+            candidate.get("misconception_id") if is_confirmed else ""
+        ),
+    })
+    return payload, state, outcome
+
 
 
 def get_tutor_response(
