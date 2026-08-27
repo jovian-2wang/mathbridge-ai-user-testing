@@ -17,7 +17,7 @@ prerequisite check and an authoritative validation result exists.
 
 from typing import Any
 
-from ai.adaptive_diagnosis_schema_v1_1 import PrerequisiteDiagnosisUpdate
+from ai.adaptive_diagnosis_schema_v1 import PrerequisiteDiagnosisUpdate
 from ai.prerequisite_repository import (
     get_runtime_prerequisite_plan,
     get_runtime_prerequisite_remediation_bundle,
