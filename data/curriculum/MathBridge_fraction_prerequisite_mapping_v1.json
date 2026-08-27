@@ -1,0 +1,85 @@
+{
+  "G6.M2.R1": {
+    "mapping_status": "conditional",
+    "fraction_relevance": "supporting_prerequisite_family",
+    "primary_prerequisite_micro_skill_id": "G5.PR.R1",
+    "fallback_prerequisite_micro_skill_id": "G4.PR.R1",
+    "trigger_hypotheses": [
+      "part_whole_confusion",
+      "comparison_order_confusion"
+    ],
+    "do_not_trigger_for": [
+      "simple arithmetic error",
+      "student merely reverses wording once without repeated evidence"
+    ],
+    "fraction_connection": "Use fraction/part-whole reasoning only when the evidence shows the student is confusing part-to-whole structure or comparison orientation.",
+    "approved_fraction_visual_families": [
+      "fraction_bar",
+      "fraction_number_line"
+    ],
+    "preferred_visual_when_fraction_evidence_is_active": "fraction_bar"
+  },
+  "G6.M2.R2": {
+    "mapping_status": "strong_candidate",
+    "fraction_relevance": "direct_prerequisite_family",
+    "primary_prerequisite_micro_skill_id": "G5.PR.R2",
+    "fallback_prerequisite_micro_skill_id": "G4.PR.R2",
+    "trigger_hypotheses": [
+      "additive_scaling",
+      "does_not_preserve_multiplicative_equivalence",
+      "cannot_generate_equivalent_relationship"
+    ],
+    "do_not_trigger_for": [
+      "isolated computation slip",
+      "ratio order error without scaling evidence"
+    ],
+    "fraction_connection": "Fraction equivalence and multiplicative scaling provide a direct conceptual bridge to equivalent ratios.",
+    "approved_fraction_visual_families": [
+      "fraction_bar",
+      "fraction_number_line",
+      "area_model"
+    ],
+    "preferred_visual_when_fraction_evidence_is_active": "fraction_bar"
+  },
+  "G6.M2.R3": {
+    "mapping_status": "limited",
+    "fraction_relevance": "secondary_only",
+    "primary_prerequisite_micro_skill_id": "G5.PR.R3",
+    "fallback_prerequisite_micro_skill_id": "G4.PR.R3",
+    "trigger_hypotheses": [
+      "per_one_reasoning_gap",
+      "equal_groups_division_gap"
+    ],
+    "do_not_trigger_for": [
+      "fraction equivalence difficulty by itself",
+      "representation preference only"
+    ],
+    "fraction_connection": "The main prerequisite is equal-group and division reasoning. Fraction models may support division meaning, but fraction equivalence should not be treated as the default prerequisite for unit rate.",
+    "approved_fraction_visual_families": [
+      "fraction_bar",
+      "area_model"
+    ],
+    "preferred_visual_when_fraction_evidence_is_active": "area_model"
+  },
+  "G6.M2.R4": {
+    "mapping_status": "conditional",
+    "fraction_relevance": "representation_bridge",
+    "primary_prerequisite_micro_skill_id": "G5.PR.R4",
+    "fallback_prerequisite_micro_skill_id": "G4.PR.R4",
+    "trigger_hypotheses": [
+      "representation_access_gap",
+      "cannot_read_aligned_values",
+      "cannot_connect_fraction_magnitude_to_scaled_relationship"
+    ],
+    "do_not_trigger_for": [
+      "student already reads paired values correctly",
+      "pure calculation error"
+    ],
+    "fraction_connection": "Fraction number lines and fraction bars can be used as representation bridges when the difficulty is reading magnitude/equivalence, not as the default representation for every ratio comparison.",
+    "approved_fraction_visual_families": [
+      "fraction_number_line",
+      "fraction_bar"
+    ],
+    "preferred_visual_when_fraction_evidence_is_active": "fraction_number_line"
+  }
+}
