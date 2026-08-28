@@ -24,7 +24,35 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from config import LLM_MODEL
-from ai.response_language import language_instruction, normalize_response_language
+
+
+def _language_instruction(value: str | None = None) -> str:
+    """Build a presentation-language instruction without adding a project dependency."""
+    language = str(value or "English").strip()
+
+    instructions = {
+        "English": (
+            "Write the student-facing problem in clear natural English."
+        ),
+        "Spanish": (
+            "Write the student-facing problem in natural student-friendly Spanish."
+        ),
+        "Chinese": (
+            "Write the student-facing problem in natural student-friendly Chinese."
+        ),
+        "English/Spanish": (
+            "Write the student-facing problem bilingually in English and Spanish, "
+            "keeping the wording concise and mathematically equivalent."
+        ),
+        "English/Chinese": (
+            "Write the student-facing problem bilingually in English and Chinese, "
+            "keeping the wording concise and mathematically equivalent."
+        ),
+    }
+    return instructions.get(
+        language,
+        f"Write the student-facing problem in {language}.",
+    )
 
 
 SURPRISE_CONTEXTS = [
@@ -206,7 +234,7 @@ def personalize_problem_context(
             "reason": "OPENAI_API_KEY unavailable; original problem retained.",
         }
 
-    language = normalize_response_language(response_language)
+    language = str(response_language or "English").strip()
     llm = ChatOpenAI(
         model=LLM_MODEL,
         temperature=0.35,
@@ -217,7 +245,7 @@ def personalize_problem_context(
         payload = {
             "original_problem": original,
             "student_interest_context": context,
-            "response_language_instruction": language_instruction(language),
+            "response_language_instruction": _language_instruction(language),
             "attempt_number": attempt + 1,
             "instruction": (
                 "Rewrite only the story/presentation context. "
@@ -227,7 +255,7 @@ def personalize_problem_context(
         try:
             response = llm.invoke([
                 SystemMessage(
-                    content=_SYSTEM_PROMPT + "\n\n" + language_instruction(language)
+                    content=_SYSTEM_PROMPT + "\n\n" + _language_instruction(language)
                 ),
                 HumanMessage(
                     content=json.dumps(payload, ensure_ascii=False, indent=2)
