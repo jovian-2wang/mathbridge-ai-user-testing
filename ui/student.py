@@ -3040,27 +3040,15 @@ def _reply(user_text: str):
         print("GRADE SCOPE GUARD ERROR:", repr(exc), flush=True)
         scope_result = {"handled": False}
 
-    if scope_result.get("handled"):
-        st.session_state.session_saved = False
-        _append_user_turn_once(user_text)
-        st.session_state.chat_history.append({
-            "role": "assistant",
-            "content": str(scope_result.get("student_message") or "").strip(),
-            "needs_visual": False,
-            "visual_type": "none",
-            "visual_data": {},
-            "reason": "Grade Scope Guard",
-            "reveals_answer": False,
-            "generated_by": "Grade Scope Guard",
-            "grade_scope": {
-                "status": scope_result.get("scope_status"),
-                "confidence": scope_result.get("confidence"),
-                "reason": scope_result.get("reason"),
-            },
-        })
-        _save_student_session_state(st.session_state.active_student_id)
-        st.rerun()
-        return
+    # A clearly above-grade request is NOT blocked.
+    # Keep a small student-facing notice and continue through the normal tutor
+    # so the student still receives an explanation.
+    grade_scope_notice = ""
+    grade_scope_above = bool(scope_result.get("handled"))
+    if grade_scope_above:
+        grade_scope_notice = str(
+            scope_result.get("student_message") or ""
+        ).strip()
 
     remediation_turn = _handle_prerequisite_remediation_turn(user_text)
     if remediation_turn.get("handled"):
@@ -3659,6 +3647,13 @@ def _reply(user_text: str):
             answer
         )
 
+    if grade_scope_notice:
+        answer = (
+            grade_scope_notice
+            + "\n\n"
+            + answer
+        )
+
     if answer_is_correct and not prerequisite_context_switched:
         st.session_state.problem_solved = True
 
@@ -3808,6 +3803,13 @@ def _reply(user_text: str):
             if deterministic.get("needs_visual"):
                 return deterministic
 
+            # Preserve the original Free Mode routing:
+            # 1) stable Grade-6 / curriculum-like deterministic visual first;
+            # 2) only when no stable template matches, use the LLM SVG planner.
+            #
+            # The LLM path itself is now protected by the shared robust
+            # visual_quality_gate_v1_1, so we improve quality without changing
+            # the original visual-source priority.
             return plan_visual(
                 user_text=visual_user_text,
                 tutor_reply=answer,
@@ -3840,6 +3842,11 @@ def _reply(user_text: str):
                 "display_policy_active": visual_plan.get("display_policy_active"),
                 "reason": visual_plan.get("reason"),
                 "quality_gate": visual_plan.get("quality_gate"),
+                "free_mode_route": (
+                    "deterministic_then_llm"
+                    if not active_source_task
+                    else "approved_visual_contract"
+                ),
             },
             flush=True,
         )
@@ -4004,6 +4011,12 @@ def _reply(user_text: str):
         "prerequisite_context_switched": bool(
             prerequisite_context_switched
         ),
+        "grade_scope": {
+            "status": scope_result.get("scope_status"),
+            "confidence": scope_result.get("confidence"),
+            "reason": scope_result.get("reason"),
+            "notice_shown": bool(grade_scope_notice),
+        },
     }
 
     # -----------------------------
