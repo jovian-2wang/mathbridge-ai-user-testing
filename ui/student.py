@@ -41,6 +41,7 @@ from memory.student_memory import (
 )
 from ai.practice_generator import generate_similar_practice_problem
 from ai.problem_personalization_adapter import personalize_problem_context
+from ai.grade_scope_guard import check_grade_scope
 from ai.practice_template_runtime import (
     get_runtime_practice_task_graph,
     is_practice_template_task,
@@ -3005,6 +3006,61 @@ def _looks_like_division_problem_text(text: str) -> bool:
 def _reply(user_text: str):
     timings = {}
     total_start = time.perf_counter()
+
+    # ---------------------------------------------------------
+    # Grade Scope Guard
+    # ---------------------------------------------------------
+    # This is routing only. It does not judge correctness, change the active
+    # task, diagnose misconceptions, or alter prerequisite/hint/visual state.
+    try:
+        scope_student_id = st.session_state.get("active_student_id", "alex")
+        scope_student = load_student(scope_student_id)
+        scope_profile = get_context_profile(scope_student)
+        scope_learner = (
+            scope_profile.get("learner", {})
+            if isinstance(scope_profile, dict)
+            else {}
+        )
+        scope_grade = str(
+            scope_learner.get("grade_level")
+            or "6"
+        ).strip()
+        scope_language = _get_active_language_preference(scope_student_id)
+
+        scope_result = check_grade_scope(
+            latest_student_message=user_text,
+            active_grade_level=scope_grade,
+            current_problem=str(
+                st.session_state.get("current_problem_text") or ""
+            ),
+            response_language=scope_language,
+            course_mode=bool(st.session_state.get("course_mode", False)),
+        )
+    except Exception as exc:
+        print("GRADE SCOPE GUARD ERROR:", repr(exc), flush=True)
+        scope_result = {"handled": False}
+
+    if scope_result.get("handled"):
+        st.session_state.session_saved = False
+        _append_user_turn_once(user_text)
+        st.session_state.chat_history.append({
+            "role": "assistant",
+            "content": str(scope_result.get("student_message") or "").strip(),
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+            "reason": "Grade Scope Guard",
+            "reveals_answer": False,
+            "generated_by": "Grade Scope Guard",
+            "grade_scope": {
+                "status": scope_result.get("scope_status"),
+                "confidence": scope_result.get("confidence"),
+                "reason": scope_result.get("reason"),
+            },
+        })
+        _save_student_session_state(st.session_state.active_student_id)
+        st.rerun()
+        return
 
     remediation_turn = _handle_prerequisite_remediation_turn(user_text)
     if remediation_turn.get("handled"):
