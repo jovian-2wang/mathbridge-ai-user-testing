@@ -19,6 +19,10 @@ V1.1 layout protections include:
 - minimum text ↔ geometry gap
 - safe canvas margins
 - visual density / clutter
+- geometry fully inside canvas
+- minimum font size
+- minimum text-to-text spacing
+- text padding inside rectangles
 - numeric text consistency
 - required text presence
 
@@ -372,6 +376,31 @@ def _geometry_nodes(root):
             })
 
     return items
+
+
+
+def _bbox_inside(outer, inner, *, tolerance: float = 0.0) -> bool:
+    if not outer or not inner:
+        return False
+    return (
+        inner[0] >= outer[0] - tolerance
+        and inner[1] >= outer[1] - tolerance
+        and inner[2] <= outer[2] + tolerance
+        and inner[3] <= outer[3] + tolerance
+    )
+
+
+def _orthogonal_gap(a, b) -> tuple[float, float]:
+    """Return horizontal and vertical gaps between two boxes.
+
+    A zero gap on an axis means the boxes overlap on that axis.
+    """
+    if not a or not b:
+        return math.inf, math.inf
+
+    hgap = max(a[0] - b[2], b[0] - a[2], 0.0)
+    vgap = max(a[1] - b[3], b[1] - a[3], 0.0)
+    return hgap, vgap
 
 
 # ---------------------------------------------------------------------------
@@ -1266,6 +1295,126 @@ def evaluate_visual_quality(
                 violations.append(
                     f"text_inside_unsafe_margin:{str(node['text'])[:24]}"
                 )
+
+    # -----------------------------
+    # Geometry bounds
+    # -----------------------------
+    if "geometry_bounds" in checks and vb:
+        minx, miny, w, h = vb
+        canvas_box = (minx, miny, minx + w, miny + h)
+        tolerance = float(qg.get("geometry_bounds_tolerance") or 1.0)
+
+        for geometry in geometries:
+            gbox = geometry.get("bbox")
+            if not _bbox_inside(canvas_box, gbox, tolerance=tolerance):
+                violations.append(
+                    f"geometry_out_of_bounds:{geometry.get('tag', 'shape')}"
+                )
+
+    # -----------------------------
+    # Minimum font size
+    # -----------------------------
+    if "minimum_font_size" in checks:
+        min_font_size = float(qg.get("min_font_size") or 13.0)
+
+        for node in texts:
+            fs = float(node.get("font_size") or 16.0)
+            if fs < min_font_size:
+                violations.append(
+                    f"font_too_small:{str(node.get('text') or '')[:24]}:{fs:.1f}px"
+                )
+
+    # -----------------------------
+    # Minimum text ↔ text spacing
+    # -----------------------------
+    if "minimum_text_text_gap" in checks:
+        min_text_gap = float(qg.get("min_text_text_gap") or 6.0)
+
+        boxes = [
+            (_text_bbox(node), str(node.get("text") or ""))
+            for node in texts
+            if str(node.get("text") or "").strip()
+        ]
+
+        crowded = 0
+        for i in range(len(boxes)):
+            for j in range(i + 1, len(boxes)):
+                a, ta = boxes[i]
+                b, tb = boxes[j]
+                if not a or not b:
+                    continue
+
+                # Actual overlap is handled separately by text_overlap.
+                if _bbox_intersection(a, b):
+                    continue
+
+                hgap, vgap = _orthogonal_gap(a, b)
+
+                # Vertically stacked labels with overlapping x-ranges.
+                vertical_crowding = (
+                    _x_overlap(a, b)
+                    and 0.0 < vgap < min_text_gap
+                )
+
+                # Horizontally adjacent labels with overlapping y-ranges.
+                y_overlap = min(a[3], b[3]) > max(a[1], b[1])
+                horizontal_crowding = (
+                    y_overlap
+                    and 0.0 < hgap < min_text_gap
+                )
+
+                if vertical_crowding or horizontal_crowding:
+                    violations.append(
+                        f"text_too_crowded:{ta[:18]}|{tb[:18]}"
+                    )
+                    crowded += 1
+
+                    if crowded >= 8:
+                        break
+            if crowded >= 8:
+                break
+
+    # -----------------------------
+    # Text inside rectangle padding
+    # -----------------------------
+    if "text_inside_shape_padding" in checks:
+        min_inner_padding = float(
+            qg.get("min_inner_text_padding") or 8.0
+        )
+        max_inner_text_chars = int(
+            qg.get("max_inner_text_chars") or 24
+        )
+
+        rects = [
+            item for item in geometries
+            if item.get("tag") == "rect"
+        ]
+
+        for node in texts:
+            text_value = str(node.get("text") or "").strip()
+            tbox = _text_bbox(node)
+            if not text_value or not tbox:
+                continue
+
+            for rect in rects:
+                rbox = rect.get("bbox")
+                if not _contains(rbox, tbox, inset=0.0):
+                    continue
+
+                if len(text_value) > max_inner_text_chars:
+                    violations.append(
+                        f"text_inside_shape_too_long:{text_value[:24]}"
+                    )
+
+                if not _contains(
+                    rbox,
+                    tbox,
+                    inset=min_inner_padding,
+                ):
+                    violations.append(
+                        f"text_inside_shape_too_tight:{text_value[:24]}"
+                    )
+                break
 
     # -----------------------------
     # Text ↔ text overlap
