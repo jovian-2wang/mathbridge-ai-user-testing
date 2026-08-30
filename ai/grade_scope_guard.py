@@ -36,6 +36,17 @@ Your only task is routing. Decide whether the student's LATEST MESSAGE is
 clearly asking to learn or solve mathematics that is usually taught beyond the
 ACTIVE GRADE LEVEL.
 
+For ACTIVE GRADE LEVEL 6, use this boundary:
+- Grade-6-level or below includes arithmetic, fractions/decimals/percents,
+  ratios and unit rates, rational-number reasoning, basic expressions,
+  coordinate-plane work, area/volume/statistics, and simple one-variable
+  equations appropriate for Grade 6.
+- Clearly above Grade 6 includes, for example, multi-step linear equations with
+  variables on both sides, systems of equations, slope/intercept-line analysis,
+  exponent laws beyond Grade-6 foundations, quadratics, polynomials,
+  functions taught after Grade 6, geometry/trigonometry beyond Grade 6,
+  and other clearly later-course topics.
+
 Important:
 1. A short answer, calculation, explanation request, hint request, language
    request, clarification, or follow-up about the CURRENT PROBLEM is NOT an
@@ -46,13 +57,15 @@ Important:
    "not_applicable".
 4. If the grade boundary is uncertain or varies by curriculum, return
    "unclear". Do not block.
-5. Return "above_scope" only when the new request is clearly beyond the active
-   grade.
-6. Return "within_scope" when it is clearly appropriate for the active grade
+5. Return "above_scope" when the underlying mathematical topic is beyond the
+   active grade, even if the arithmetic inside the problem is easy.
+6. For Grade 6, an equation with variable terms on both sides is an
+   above-scope algebra topic; do not downgrade it to within_scope merely
+   because it can be solved in a few steps.
+7. Return "within_scope" when it is clearly appropriate for the active grade
    or below.
-7. Do not solve the problem.
-8. Do not diagnose the student.
-9. Return ONLY valid JSON:
+8. Do not solve the problem.
+9. Do not diagnose the student.\n10. Return ONLY valid JSON:
 {
   "scope_status": "within_scope | above_scope | unclear | not_applicable",
   "confidence": "high | medium | low",
@@ -89,8 +102,8 @@ def _student_message(language: str, grade_level: str) -> str:
 
     english = (
         f"This topic is usually taught beyond Grade {grade}. "
-        f"I can help you with the Grade {grade} ideas that prepare you for it, "
-        f"or we can continue with a Grade {grade} math problem."
+        f"I can still help you work through it step by step, and I’ll connect it "
+        f"to the Grade {grade} ideas you already know."
     )
     spanish = (
         f"Este tema normalmente se estudia después del grado {grade}. "
@@ -99,8 +112,7 @@ def _student_message(language: str, grade_level: str) -> str:
     )
     chinese = (
         f"这个内容通常会在六年级之后学习。"
-        f"我可以先帮你学习与它相关的六年级基础知识，"
-        f"或者我们也可以继续做一道六年级数学题。"
+        f"不过我还是可以一步一步帮你解决，并把它和你已经学过的六年级知识联系起来。"
         if grade == "6"
         else
         f"这个内容通常会在 {grade} 年级之后学习。"
@@ -191,8 +203,11 @@ def check_grade_scope(
     if confidence not in {"high", "medium", "low"}:
         confidence = "low"
 
-    # Only a clear high/medium-confidence above-grade classification blocks.
-    handled = status == "above_scope" and confidence in {"high", "medium"}
+    # This guard no longer blocks the tutor; it only adds a gentle notice.
+    # Therefore, any explicit above_scope classification should surface the
+    # notice, even when confidence is low. The confidence value is still
+    # returned for provenance/debugging.
+    handled = status == "above_scope"
 
     return {
         "handled": handled,
