@@ -76,6 +76,12 @@ STUDENT_LANGUAGE_MODE_OPTIONS = [
 ]
 
 
+def _student_chat_markdown(text: str) -> str:
+    """Render chat text without treating currency dollar signs as LaTeX."""
+    value = str(text or "")
+    return re.sub(r"(?<!\\)\$(?=\d)", r"\\$", value)
+
+
 def _source_task_label(row: dict) -> str:
     title = str(row.get("canonical_title") or row.get("source_task_id") or "")
     primary = "Primary" if row.get("is_primary") else "Extension"
@@ -1862,7 +1868,7 @@ def render():
 
         for message in st.session_state.chat_history:
             with st.chat_message(message["role"]):
-                st.markdown(message["content"])
+                st.markdown(_student_chat_markdown(message["content"]))
 
                 visual_type = message.get("visual_type", "none")
                 visual_data = message.get("visual_data", {})
@@ -2801,6 +2807,58 @@ def _looks_like_correct_confirmation(text: str) -> bool:
 
     return any(marker in normalized for marker in correct_markers)
 
+def _structured_runtime_diagnosis(
+    source_task: dict,
+    response_payload: dict,
+    retrieval: dict,
+) -> dict:
+    """Expose structured evidence already produced by the approved runtime."""
+    state = (
+        response_payload.get("learning_state")
+        if isinstance(response_payload.get("learning_state"), dict)
+        else retrieval.get("learning_state")
+        if isinstance(retrieval.get("learning_state"), dict)
+        else {}
+    )
+
+    possible_id = str(
+        state.get("possible_misconception_id")
+        or response_payload.get("possible_misconception_id")
+        or ""
+    ).strip()
+    confirmed_id = str(
+        state.get("confirmed_misconception_id")
+        or response_payload.get("confirmed_misconception_id")
+        or ""
+    ).strip()
+
+    evidence_state = str(
+        state.get("math_performance")
+        or response_payload.get("answer_status")
+        or "collecting_evidence"
+    ).replace("_", " ").strip()
+
+    return {
+        "diagnosis_source": "approved_runtime",
+        "target_skill": str(source_task.get("micro_skill_id") or "").strip(),
+        "evidence_state": evidence_state,
+        "answer_status": str(response_payload.get("answer_status") or "").strip(),
+        "learning_outcome": str(response_payload.get("learning_outcome") or "").strip(),
+        "possible_misconception_id": possible_id,
+        "confirmed_misconception_id": confirmed_id,
+        "evidence": [
+            item
+            for item in [
+                f"Answer status: {response_payload.get('answer_status')}"
+                if response_payload.get("answer_status") else "",
+                f"Learning outcome: {response_payload.get('learning_outcome')}"
+                if response_payload.get("learning_outcome") else "",
+            ]
+            if item
+        ],
+    }
+
+
 def _fast_signals_from_turn(
     user_text: str,
     response_payload: dict,
@@ -2850,33 +2908,56 @@ def _fast_signals_from_turn(
         or "Use the tutor's latest question as the next support step."
     )   
 
+    active_task = _active_source_task()
+    runtime_state = (
+        response_payload.get("learning_state")
+        if isinstance(response_payload.get("learning_state"), dict)
+        else {}
+    )
+    structured_misconception = str(
+        runtime_state.get("confirmed_misconception_id")
+        or runtime_state.get("possible_misconception_id")
+        or response_payload.get("confirmed_misconception_id")
+        or response_payload.get("possible_misconception_id")
+        or ""
+    ).strip()
+
     result = {
         "concept": concept,
-        "misconception": previous.get("misconception") or "—",
+        "misconception": structured_misconception or (
+            previous.get("misconception") if not active_task else "—"
+        ) or "—",
         "hints_used": f"{support_count} student help request(s)",
         "engagement": engagement,
         "next_support": next_support,
     }
 
-    try:
-        student_id = st.session_state.get("active_student_id", "alex")
-        student_record = load_student(student_id)
-        result["skill_diagnosis"] = generate_skill_diagnosis(
-            chat_history=st.session_state.get("chat_history", []),
-            current_problem=st.session_state.get("current_problem_text", "") or user_text,
-            curriculum_context=str(retrieval.get("context", "") or ""),
-            signals=result,
-            prior_signals_history=student_record.get("signals_history", []),
-            context_profile=get_context_profile(student_record),
-            response_language=_get_active_language_preference(student_id),
+    if isinstance(active_task, dict):
+        result["skill_diagnosis"] = _structured_runtime_diagnosis(
+            active_task,
+            response_payload,
+            retrieval,
         )
-        diagnostic_question = str(
-            result["skill_diagnosis"].get("next_diagnostic_question") or ""
-        ).strip()
-        if diagnostic_question:
-            result["next_support"] = diagnostic_question
-    except Exception as exc:
-        print("SKILL DIAGNOSIS FAST SIGNAL ERROR:", repr(exc))
+    else:
+        try:
+            student_id = st.session_state.get("active_student_id", "alex")
+            student_record = load_student(student_id)
+            result["skill_diagnosis"] = generate_skill_diagnosis(
+                chat_history=st.session_state.get("chat_history", []),
+                current_problem=st.session_state.get("current_problem_text", "") or user_text,
+                curriculum_context=str(retrieval.get("context", "") or ""),
+                signals=result,
+                prior_signals_history=student_record.get("signals_history", []),
+                context_profile=get_context_profile(student_record),
+                response_language=_get_active_language_preference(student_id),
+            )
+            diagnostic_question = str(
+                result["skill_diagnosis"].get("next_diagnostic_question") or ""
+            ).strip()
+            if diagnostic_question:
+                result["next_support"] = diagnostic_question
+        except Exception as exc:
+            print("SKILL DIAGNOSIS FAST SIGNAL ERROR:", repr(exc))
 
     return result
 
@@ -4311,6 +4392,31 @@ def _render_skill_diagnosis(signals: dict) -> None:
     diagnosis = signals.get("skill_diagnosis") or {}
 
     if not isinstance(diagnosis, dict) or not diagnosis:
+        return
+
+    if diagnosis.get("diagnosis_source") == "approved_runtime":
+        st.markdown("**Structured Learning State**")
+
+        rows = [
+            ("Target micro-skill", diagnosis.get("target_skill")),
+            ("Evidence state", diagnosis.get("evidence_state")),
+            ("Answer status", diagnosis.get("answer_status")),
+            ("Learning outcome", diagnosis.get("learning_outcome")),
+            ("Possible misconception", diagnosis.get("possible_misconception_id")),
+            ("Confirmed misconception", diagnosis.get("confirmed_misconception_id")),
+        ]
+
+        for label, value in rows:
+            if value:
+                st.caption(f"{label}: {value}")
+
+        evidence = diagnosis.get("evidence") or []
+        if evidence:
+            with st.expander("Runtime evidence", expanded=False):
+                for item in evidence[:4]:
+                    st.caption(str(item))
+
+        st.divider()
         return
 
     st.markdown("**Skill Diagnosis**")
