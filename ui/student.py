@@ -29,6 +29,10 @@ from ai.student_visual_bridge_v1_1 import (
     resolve_student_visual,
 )
 from ai.deterministic_visuals import plan_deterministic_visual
+from ai.free_mode_course_visual_matcher_v1 import (
+    find_matching_runtime_course_task,
+)
+from ai.free_fraction_bar_runtime_v1 import plan_structured_fraction_bar
 from memory.student_memory import (
     get_context_profile,
     list_student_ids,
@@ -3800,6 +3804,45 @@ def _reply(user_text: str):
                 "",
             )
 
+            # -------------------------------------------------------------
+            # FREE MODE VISUAL PRIORITY
+            # -------------------------------------------------------------
+            # 1) First look for the ORIGINAL approved course task.
+            #    A high-confidence match reuses that task's Visual Contract;
+            #    the contract still owns representation AND display timing.
+            course_match = find_matching_runtime_course_task(
+                visual_user_text
+            )
+
+            if course_match.get("matched"):
+                matched_course_task = course_match.get("task")
+                matched_course_task = (
+                    matched_course_task
+                    if isinstance(matched_course_task, dict)
+                    else {}
+                )
+
+                if matched_course_task:
+                    course_visual_plan = resolve_student_visual(
+                        task=matched_course_task,
+                        runtime_state=visual_runtime_state,
+                        freeform_fallback=None,
+                    )
+
+                    # If the matched original course task has a Visual Contract,
+                    # stop here even when its display policy says "not now".
+                    # Free Mode must not invent a replacement visual that
+                    # contradicts the reviewed course representation/timing.
+                    if course_visual_plan.get("visual_contract_attached"):
+                        course_visual_plan["free_mode_course_match"] = {
+                            "source_task_id": course_match.get("source_task_id"),
+                            "confidence": course_match.get("confidence"),
+                            "reason": course_match.get("reason"),
+                        }
+                        return course_visual_plan
+
+            # 2) No original course Visual Contract owns this turn:
+            #    use the existing stable deterministic templates.
             deterministic = plan_deterministic_visual(
                 problem_text=visual_user_text,
                 concept=(
@@ -3820,13 +3863,25 @@ def _reply(user_text: str):
             if deterministic.get("needs_visual"):
                 return deterministic
 
-            # Preserve the original Free Mode routing:
-            # 1) stable Grade-6 / curriculum-like deterministic visual first;
-            # 2) only when no stable template matches, use the LLM SVG planner.
-            #
-            # The LLM path itself is now protected by the shared robust
-            # visual_quality_gate_v1_1, so we improve quality without changing
-            # the original visual-source priority.
+            # 3) If the remaining case is a simple fraction-bar representation,
+            #    use a deterministic equal-part renderer + the shared structural
+            #    fraction quality gate.  If this capability is applicable but
+            #    somehow fails its gate, suppress it instead of asking an LLM to
+            #    redraw mathematically unsafe partitions.
+            fraction_bar_plan = plan_structured_fraction_bar(
+                problem_text=visual_user_text,
+                tutor_reply=answer,
+            )
+
+            if (
+                fraction_bar_plan.get("needs_visual")
+                or fraction_bar_plan.get("fraction_bar_applicable")
+            ):
+                return fraction_bar_plan
+
+            # 4) Only now use the free-form LLM SVG fallback.
+            #    visual_planner.py applies the shared robust quality gate,
+            #    repair, re-gate, and suppresses a visual that still fails.
             return plan_visual(
                 user_text=visual_user_text,
                 tutor_reply=answer,
@@ -3860,7 +3915,7 @@ def _reply(user_text: str):
                 "reason": visual_plan.get("reason"),
                 "quality_gate": visual_plan.get("quality_gate"),
                 "free_mode_route": (
-                    "deterministic_then_llm"
+                    "course_task_then_deterministic_then_fraction_bar_then_llm"
                     if not active_source_task
                     else "approved_visual_contract"
                 ),
