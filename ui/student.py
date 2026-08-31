@@ -1767,9 +1767,26 @@ def render():
         st.subheader("Student Chat: Math Support")
 
         if not st.session_state.get("course_mode", False):
-            st.caption(
-                "Ask any math question below, or start today's structured math course."
-            )
+            if not st.session_state.get("chat_history"):
+                welcome_language = _get_active_language_preference(
+                    st.session_state.get("active_student_id", "alex")
+                )
+                welcome_title, welcome_body = _free_mode_welcome_copy(
+                    welcome_language
+                )
+
+                with st.chat_message("assistant"):
+                    st.markdown(f"**{welcome_title}**")
+                    st.markdown(welcome_body)
+                    st.caption(
+                        "Explain a class concept · Review a topic · "
+                        "Work through a problem · Ask a math question"
+                    )
+            else:
+                st.caption(
+                    "Free Math Help · Ask a question, review a concept, or work through a problem."
+                )
+
             if st.button(
                 "📘 Start Today's Math Course",
                 key="start_today_math_course",
@@ -4517,6 +4534,47 @@ def _render_skill_diagnosis(signals: dict) -> None:
                 st.caption(str(item))
 
     st.divider()
+
+
+
+def _free_mode_welcome_copy(language: str) -> tuple[str, str]:
+    """UI-only welcome copy for an empty Free Mode chat."""
+    mode = str(language or "English").strip()
+
+    english_title = "How can I help with math today?"
+    english_body = (
+        "You can ask me to explain something from class, review a math concept, "
+        "work through a problem with you, or answer any math question."
+    )
+
+    chinese_title = "今天数学上有什么需要我帮忙的吗？"
+    chinese_body = (
+        "你可以让我讲一个课堂知识点、复习一个数学概念、陪你一起做题，"
+        "或者直接问任何数学问题。"
+    )
+
+    spanish_title = "¿Cómo puedo ayudarte con matemáticas hoy?"
+    spanish_body = (
+        "Puedes pedirme que explique algo de clase, repasar un concepto, "
+        "resolver un problema contigo o responder cualquier pregunta de matemáticas."
+    )
+
+    if mode == "Chinese":
+        return chinese_title, chinese_body
+    if mode == "Spanish":
+        return spanish_title, spanish_body
+    if mode == "English/Chinese":
+        return (
+            english_title,
+            english_body + "\n\n" + f"**中文：** {chinese_title} {chinese_body}",
+        )
+    if mode == "English/Spanish":
+        return (
+            english_title,
+            english_body + "\n\n" + f"**Español:** {spanish_title} {spanish_body}",
+        )
+
+    return english_title, english_body
 
 
 def _render_signals():
