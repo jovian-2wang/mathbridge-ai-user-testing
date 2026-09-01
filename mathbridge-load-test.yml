@@ -1,0 +1,74 @@
+name: MathBridge 20-user load test
+
+on:
+  workflow_dispatch:
+    inputs:
+      users:
+        description: "Number of simultaneous browser sessions"
+        required: true
+        default: "20"
+        type: choice
+        options:
+          - "5"
+          - "10"
+          - "20"
+      allow_reuse:
+        description: "Reuse test accounts if fewer than requested users are shown on the login page"
+        required: true
+        default: true
+        type: boolean
+
+jobs:
+  load-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install Playwright
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Run MathBridge load test
+        shell: bash
+        run: |
+          EXTRA=""
+          if [ "${{ inputs.allow_reuse }}" = "true" ]; then
+            EXTRA="--allow-reuse"
+          fi
+
+          python tests/mathbridge_load_test.py \
+            --users "${{ inputs.users }}" \
+            $EXTRA
+
+      - name: Add result summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f mathbridge_load_results/summary.json ]; then
+            echo "## MathBridge load test" >> "$GITHUB_STEP_SUMMARY"
+            echo '```json' >> "$GITHUB_STEP_SUMMARY"
+            cat mathbridge_load_results/summary.json >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## MathBridge load test" >> "$GITHUB_STEP_SUMMARY"
+            echo "No summary.json was produced." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload load-test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mathbridge-load-test-${{ inputs.users }}-users
+          path: mathbridge_load_results/
+          if-no-files-found: warn
+          retention-days: 14
