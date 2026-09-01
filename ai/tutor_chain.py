@@ -45,9 +45,12 @@ from ai.vocabulary_diagnosis import (
     build_vocabulary_probe_payload,
     evaluate_vocabulary_probe,
 )
-from ai.misconception_tutor_bridge_v1 import (
-    evaluate_tutor_misconception_confirmation,
-)
+try:
+    from ai.misconception_tutor_bridge_v1 import (
+        evaluate_tutor_misconception_confirmation,
+    )
+except ModuleNotFoundError:
+    evaluate_tutor_misconception_confirmation = None
 from config import LLM_MODEL, LLM_TEMPERATURE
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
@@ -1236,15 +1239,19 @@ def _misconception_confirmation_result(
         else {}
     )
 
-    rule_result = evaluate_tutor_misconception_confirmation(
-        source_task=source_task,
-        candidate=candidate,
-        confirmation_contract_result=checked,
-        confirmation_probe_id=str(
-            candidate.get("confirmation_probe_id")
-            or candidate.get("misconception_id")
-            or ""
-        ),
+    rule_result = (
+        evaluate_tutor_misconception_confirmation(
+            source_task=source_task,
+            candidate=candidate,
+            confirmation_contract_result=checked,
+            confirmation_probe_id=str(
+                candidate.get("confirmation_probe_id")
+                or candidate.get("misconception_id")
+                or ""
+            ),
+        )
+        if callable(evaluate_tutor_misconception_confirmation)
+        else {}
     )
 
     if rule_result.get("handled"):
