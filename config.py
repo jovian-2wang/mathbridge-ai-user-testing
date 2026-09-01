@@ -8,7 +8,7 @@ MEMORY_DIR = DATA_DIR / "memory"
 APP_TITLE = "MathBridge AI"
 APP_SUBTITLE = "Connected Math Learning Companion"
 
-LLM_MODEL = "gpt-4.1-mini"
+LLM_MODEL = "gpt-5.6-luna"
 LLM_TEMPERATURE = 0.3
 
 # Palette from mockup
