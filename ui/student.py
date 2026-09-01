@@ -87,6 +87,41 @@ def _student_chat_markdown(text: str) -> str:
     return re.sub(r"(?<!\\)\$(?=\d)", r"\\$", value)
 
 
+def _is_explicit_visual_request(text: str) -> bool:
+    """Detect a direct request to SEE a mathematical representation.
+
+    This is interaction intent only. It does not choose a renderer,
+    representation type, curriculum visual, or hint level.
+    """
+    value = " ".join(str(text or "").casefold().split())
+    if not value:
+        return False
+
+    patterns = (
+        r"\bplot\b",
+        r"\bgraph\b",
+        r"\bdiagram\b",
+        r"\bdraw\b",
+        r"\bvisual(?:ize|ization)?\b",
+        r"\bpicture\b",
+        r"\bnumber line\b",
+        r"\bshow (?:me )?(?:a |the )?(?:plot|graph|diagram|visual|picture|model)\b",
+        r"\bcan you (?:plot|graph|draw|show)\b",
+        r"图",
+        r"画",
+        r"图形",
+        r"数轴",
+        r"表格",
+        r"gráfica",
+        r"grafica",
+        r"diagrama",
+        r"dibuj",
+        r"mostrar",
+        r"muestr",
+    )
+    return any(re.search(pattern, value, flags=re.IGNORECASE) for pattern in patterns)
+
+
 def _source_task_label(row: dict) -> str:
     title = str(row.get("canonical_title") or row.get("source_task_id") or "")
     primary = "Primary" if row.get("is_primary") else "Extension"
@@ -3294,6 +3329,7 @@ def _reply(user_text: str):
     student_id = st.session_state.active_student_id
     language_preference = _get_active_language_preference(student_id)
     active_source_task = _active_source_task()
+    explicit_visual_request = _is_explicit_visual_request(user_text)
 
     previous_problem_text = str(
         st.session_state.get("current_problem_text", "")
@@ -3559,6 +3595,12 @@ def _reply(user_text: str):
         if "source_task" in tutor_params:
             kwargs["source_task"] = active_source_task
 
+        if (
+            "student_intent_override" in tutor_params
+            and explicit_visual_request
+        ):
+            kwargs["student_intent_override"] = "visual_support"
+
         active_task_state_key = ""
         if isinstance(active_source_task, dict):
             active_task_state_key = str(
@@ -3664,6 +3706,10 @@ def _reply(user_text: str):
     student_intent = str(
         response_payload.get("student_intent") or ""
     ).strip().lower()
+
+    if explicit_visual_request:
+        student_intent = "visual_support"
+        response_payload["student_intent"] = "visual_support"
 
     is_answer_attempt_turn = bool(
         response_payload.get("is_answer_attempt", False)
@@ -3796,9 +3842,17 @@ def _reply(user_text: str):
 
     if requested_visual_id and requested_visual_id in allowed_visual_ids:
         structured_visual_selection["visual_id"] = requested_visual_id
+    elif (
+        explicit_visual_request
+        and len(allowed_visual_ids) == 1
+    ):
+        structured_visual_selection["visual_id"] = next(
+            iter(allowed_visual_ids)
+        )
 
     print("\n========== VISUAL DEBUG: BEFORE RESOLVER ==========", flush=True)
     print("1. student_intent:", student_intent, flush=True)
+    print("1b. explicit_visual_request:", explicit_visual_request, flush=True)
     print("2. requested_visual_id:", requested_visual_id, flush=True)
     print("3. allowed_visual_ids:", sorted(allowed_visual_ids), flush=True)
     print("4. structured_visual_selection:", structured_visual_selection, flush=True)
@@ -3843,7 +3897,8 @@ def _reply(user_text: str):
             turn_type=turn_type,
             visual_selection=structured_visual_selection,
             student_requests_visual=bool(
-                student_intent == "visual_support"
+                explicit_visual_request
+                or student_intent == "visual_support"
                 or structured_visual_selection
             ),
             probe_count=int(
@@ -3960,7 +4015,10 @@ def _reply(user_text: str):
         # safe fallback stack.
         if (
             active_source_task
-            and student_intent == "visual_support"
+            and (
+                explicit_visual_request
+                or student_intent == "visual_support"
+            )
             and not visual_plan.get("visual_contract_attached")
         ):
             contextualization_context_for_visual = kwargs.get(
