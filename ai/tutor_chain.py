@@ -95,6 +95,9 @@ Important intent rules:
 - A learner asking whether a proposed value is right or wrong is asking an
   answer-check question, not submitting an answer attempt.
 - A learner asking for a visual representation uses ``visual_support``.
+- The student UI has a visual renderer. When intent is ``visual_support``, do
+  not say that you cannot draw, plot, graph, or show a visual. Briefly introduce
+  the representation or ask one visual-focused question; the UI renders it.
 - ``visual_support`` is distinct from ``request_hint``. Student intent describes
   what the learner asked for; the reviewed learning workflow separately decides
   the scaffold step and how much support was actually used.
