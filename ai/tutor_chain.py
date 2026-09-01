@@ -45,6 +45,9 @@ from ai.vocabulary_diagnosis import (
     build_vocabulary_probe_payload,
     evaluate_vocabulary_probe,
 )
+from ai.misconception_tutor_bridge_v1 import (
+    evaluate_tutor_misconception_confirmation,
+)
 from config import LLM_MODEL, LLM_TEMPERATURE
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
@@ -975,6 +978,41 @@ def get_tutor_response_payload_with_context(
                 "learning_outcome": "prerequisite_insufficient_evidence",
                 "answer_status": "prerequisite_check_not_released",
             })
+    elif has_task and intent == "visual_support":
+        # Visual support is a support modality, not a workflow transition.
+        # Preserve the reviewed learning state exactly. A request to see a
+        # representation must not consume, advance, reset, or replace the
+        # current vocabulary / misconception / prerequisite / hint step.
+        payload.update({
+            "student_intent": "visual_support",
+            "learning_state": state,
+            "learning_event_type": "visual_support_requested",
+            "learning_outcome": "visual_support_requested",
+            "answer_status": "visual_support_requested",
+            "is_answer_attempt": False,
+            "is_correct_answer": False,
+            "evidence_is_correct": False,
+            "should_stop_hinting": False,
+            "instructional_support": {
+                "requested": True,
+                "intent": "visual_support",
+                "current_step_id": str(
+                    current_step(workflow, state).get("step_id") or ""
+                ) if workflow_is_usable(workflow) else "",
+                "step_kind": (
+                    current_step_kind(workflow, state)
+                    if workflow_is_usable(workflow)
+                    else ""
+                ),
+                "hint_level": int(state.get("hint_level") or 0),
+                "workflow_state_preserved": True,
+            },
+        })
+        retrieval.update({
+            "retrieval_method": "approved_visual_support_request",
+            "learning_state": state,
+            "workflow_outcome": "visual_support_requested",
+        })
     elif (
         has_task
         and intent in _INSTRUCTIONAL_SUPPORT_INTENTS
@@ -1176,6 +1214,8 @@ def get_tutor_response_with_context(
 ) -> str:
     payload, _ = get_tutor_response_payload_with_context(user_input, chat_history or [])
     return str(payload.get("answer") or "")
+
+
 def _misconception_confirmation_result(
     *, source_task: dict[str, Any], workflow: dict[str, Any],
     learning_state: dict[str, Any], response: str,
@@ -1326,7 +1366,6 @@ def _misconception_confirmation_result(
         ),
     })
     return payload, state, outcome
-
 
 
 def get_tutor_response(
