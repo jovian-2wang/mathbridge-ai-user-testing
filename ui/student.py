@@ -344,6 +344,7 @@ def _restore_prerequisite_return_anchor() -> bool:
     st.session_state.prerequisite_return_target_micro_skill_id = ""
     st.session_state.prerequisite_runtime_directive = {}
     st.session_state.prerequisite_return_anchor = {}
+    st.session_state.task_learning_states = {}
     st.session_state.prerequisite_remediation_phase = ""
     st.session_state.prerequisite_remediation_stack = []
 
@@ -1745,6 +1746,7 @@ def render():
         st.session_state.prerequisite_remediation_phase = ""
         st.session_state.prerequisite_remediation_stack = []
         st.session_state.prerequisite_pending_lower_probe = {}
+        st.session_state.task_learning_states = {}
         st.session_state.student_runtime_owner = student_id
 
 
@@ -2101,6 +2103,9 @@ def _init_state():
     if "personalized_problem_context" not in st.session_state:
         st.session_state.personalized_problem_context = ""
 
+    if "task_learning_states" not in st.session_state:
+        st.session_state.task_learning_states = {}
+
 
 def _save_student_session_state(student_id: str):
     """Save the selected student's temporary browser state."""
@@ -2208,6 +2213,13 @@ def _save_student_session_state(student_id: str):
         "prerequisite_pending_lower_probe": dict(
             st.session_state.get("prerequisite_pending_lower_probe", {})
         ),
+        "task_learning_states": {
+            str(task_id): dict(state)
+            for task_id, state in st.session_state.get(
+                "task_learning_states", {}
+            ).items()
+            if isinstance(state, dict)
+        },
     }
 
 
@@ -2339,6 +2351,13 @@ def _on_student_change():
     st.session_state.prerequisite_pending_lower_probe = dict(
         new_state.get("prerequisite_pending_lower_probe", {})
     )
+    st.session_state.task_learning_states = {
+        str(task_id): dict(state)
+        for task_id, state in (
+            new_state.get("task_learning_states", {}) or {}
+        ).items()
+        if isinstance(state, dict)
+    }
 
     st.session_state.active_student_id = new_student_id
     st.session_state.student_id = new_student_id
@@ -3540,6 +3559,26 @@ def _reply(user_text: str):
         if "source_task" in tutor_params:
             kwargs["source_task"] = active_source_task
 
+        active_task_state_key = ""
+        if isinstance(active_source_task, dict):
+            active_task_state_key = str(
+                active_source_task.get("source_task_id") or ""
+            ).strip()
+
+        if (
+            "learning_state" in tutor_params
+            and active_task_state_key
+        ):
+            prior_task_state = (
+                st.session_state.get("task_learning_states", {})
+                .get(active_task_state_key, {})
+            )
+            kwargs["learning_state"] = (
+                dict(prior_task_state)
+                if isinstance(prior_task_state, dict)
+                else {}
+            )
+
         student_record_for_context = None
         if (
             "contextualization_context" in tutor_params
@@ -3569,6 +3608,20 @@ def _reply(user_text: str):
                 **kwargs,
             )
         )
+
+    returned_task_learning_state = response_payload.get("learning_state")
+    if (
+        isinstance(active_source_task, dict)
+        and active_task_state_key
+        and isinstance(returned_task_learning_state, dict)
+    ):
+        task_states = dict(
+            st.session_state.get("task_learning_states", {})
+        )
+        task_states[active_task_state_key] = dict(
+            returned_task_learning_state
+        )
+        st.session_state.task_learning_states = task_states
 
     runtime_directive = (
         response_payload.get("runtime_directive")
@@ -3901,6 +3954,62 @@ def _reply(user_text: str):
             ),
         )
 
+        # If an approved task owns a Visual Contract, keep that contract fully
+        # authoritative. Only when the task has NO structured Visual Contract
+        # and the learner explicitly asks for a visual do we use the existing
+        # safe fallback stack.
+        if (
+            active_source_task
+            and student_intent == "visual_support"
+            and not visual_plan.get("visual_contract_attached")
+        ):
+            contextualization_context_for_visual = kwargs.get(
+                "contextualization_context",
+                "",
+            )
+
+            explicit_visual_fallback = plan_deterministic_visual(
+                problem_text=visual_user_text,
+                concept=(
+                    response_payload.get("concept")
+                    or retrieval.get("concept")
+                    or retrieval.get("detected_concept")
+                    or st.session_state.get(
+                        "signals",
+                        {},
+                    ).get("concept", "")
+                ),
+                hint_level=current_hint_level,
+                contextualization_context=(
+                    contextualization_context_for_visual
+                ),
+            )
+
+            if not explicit_visual_fallback.get("needs_visual"):
+                explicit_visual_fallback = plan_structured_fraction_bar(
+                    problem_text=visual_user_text,
+                    tutor_reply=answer,
+                )
+
+            if not (
+                explicit_visual_fallback.get("needs_visual")
+                or explicit_visual_fallback.get(
+                    "fraction_bar_applicable"
+                )
+            ):
+                explicit_visual_fallback = plan_visual(
+                    user_text=visual_user_text,
+                    tutor_reply=answer,
+                    curriculum_context=retrieval.get(
+                        "context",
+                        "",
+                    ),
+                    hint_level=current_hint_level,
+                )
+
+            visual_plan = explicit_visual_fallback
+            visual_plan["course_missing_contract_fallback"] = True
+
         print("\n========== VISUAL DEBUG: AFTER RESOLVER ==========", flush=True)
         print(
             "5. final_visual_plan:",
@@ -3912,6 +4021,9 @@ def _reply(user_text: str):
                 "generated_by": visual_plan.get("generated_by"),
                 "source_resolver": visual_plan.get("source_resolver"),
                 "display_policy_active": visual_plan.get("display_policy_active"),
+                "course_missing_contract_fallback": visual_plan.get(
+                    "course_missing_contract_fallback"
+                ),
                 "reason": visual_plan.get("reason"),
                 "quality_gate": visual_plan.get("quality_gate"),
                 "free_mode_route": (
@@ -4471,6 +4583,7 @@ def _start_new_session():
     st.session_state.prerequisite_remediation_phase = ""
     st.session_state.prerequisite_remediation_stack = []
     st.session_state.prerequisite_pending_lower_probe = {}
+    st.session_state.task_learning_states = {}
     _save_student_session_state(student_id)
 
     st.rerun()
