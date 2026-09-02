@@ -24,6 +24,10 @@ from ai.source_task_repository import get_runtime_micro_skill
 from ai.source_task_repository import get_runtime_learning_workflow
 from ai.source_task_repository import get_runtime_prerequisite_diagnostics
 from ai.source_task_validator import evaluate_source_task_answer
+from ai.free_mode_curriculum_bridge_v1 import (
+    bridge_tutor_context,
+    update_bridge_learning_state,
+)
 from ai.practice_template_runtime import (
     evaluate_practice_template_answer,
     is_practice_template_task,
@@ -80,16 +84,25 @@ requires the learner to respond to the active, approved prerequisite diagnostic
 and for its database validation contract to be unsuccessful. If no released
 diagnostic exists, say the evidence is insufficient and continue task support.
 
-When no task graph is present, provide a helpful general-math explanation or
-ask a focused clarification. Mark it as general conversation. Do not claim a
-TEKS/micro-skill, diagnosis, mastery, or validated correctness.
+When no approved source-task graph is present but a Random Mode curriculum
+bridge is supplied, use only that bridge's curriculum grounding. A micro-skill
+match may ground vocabulary, concept explanations, likely misconception
+categories, prerequisites, and hints, but it is NOT permission to reuse another
+task's numbers, final answer, answer_spec, or validation contract. An exact-task
+bridge may use the exact approved validator only when runtime code actually runs
+that validator. Never turn a Random Mode bridge into Course Mode and never assign
+mastery from one response.
+
+When neither an approved task graph nor a reliable Random Mode curriculum bridge
+is present, provide helpful general-math support. Mark it as general conversation.
+Do not claim a TEKS/micro-skill, diagnosis, mastery, or validated correctness.
 
 Current approved hint level: {hint_level}
 Current reviewed learning step: {learning_step}
 
 Give one concise Socratic next step. For an early hint, do not reveal the final
 answer. End with one question or concrete next action. Return ONLY valid JSON:
-{{"answer": "student-facing response", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation", "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty"}}
+{{"answer": "student-facing response", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation", "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown"}}
 
 Important intent rules:
 - A learner asking whether a proposed value is right or wrong is asking an
@@ -103,6 +116,12 @@ Important intent rules:
   the scaffold step and how much support was actually used.
 - Do not label a support request as ``answer_attempt`` merely because it is
   phrased as a question.
+- ``curriculum_evidence_signal`` is a conservative SOFT signal used only for
+  Random Mode curriculum tracking. Use ``correct`` or ``incorrect`` only for a
+  clear answer attempt whose correctness can be determined from the displayed
+  problem. Use ``unknown`` for questions, support requests, ambiguity, or
+  insufficient facts. This signal never means mastery, and an exact approved
+  runtime validator always outranks it.
 
 {curriculum_context}
 """
@@ -634,6 +653,9 @@ def _parse_json_response(raw_content: Any) -> dict[str, Any]:
     answer = str(parsed.get("answer") or raw).strip()
     if not answer:
         answer = "Read the approved task information, then state one quantity or relationship you notice."
+    evidence_signal = str(parsed.get("curriculum_evidence_signal") or "unknown").strip().lower()
+    if evidence_signal not in {"correct", "incorrect", "unknown"}:
+        evidence_signal = "unknown"
     return {
         "answer": answer,
         "student_intent": str(parsed.get("student_intent") or "learning_support"),
@@ -643,6 +665,7 @@ def _parse_json_response(raw_content: Any) -> dict[str, Any]:
             if isinstance(parsed.get("selected_vocabulary_ids"), list) else []
         ),
         "possible_misconception_id": str(parsed.get("possible_misconception_id") or "").strip(),
+        "curriculum_evidence_signal": evidence_signal,
         "needs_visual": False,
         "visual_type": "none",
         "visual_data": {},
@@ -786,6 +809,7 @@ def _call_tutor(
                 "I can help you reason through the next step."
             ),
             "student_intent": "answer_check_question" if is_question_like(user_message) else "answer_attempt",
+            "curriculum_evidence_signal": "unknown",
             "needs_visual": False,
             "visual_type": "none",
             "visual_data": {},
@@ -859,16 +883,47 @@ def get_tutor_response_payload_with_context(
     source_task: dict[str, Any] | None = None,
     student_intent_override: str | None = None,
     learning_state: dict[str, Any] | None = None,
+    curriculum_bridge: dict[str, Any] | None = None,
+    curriculum_learning_state: dict[str, Any] | None = None,
+    curriculum_answer_text: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Run the reviewed evidence workflow before assigning math evidence.
 
     Intent remains separate from answer validation. When a task has a released
     workflow, a wrong first attempt is routed through its vocabulary/diagnostic
     steps before it is treated as mathematical evidence.
+
+    Random Mode may additionally receive a high-confidence curriculum bridge.
+    That bridge grounds tutoring and accumulates evidence without activating
+    Course Mode or assigning mastery.
     """
     started = time.perf_counter()
     level = _estimate_hint_level(history) if hint_level is None else min(max(int(hint_level), 0), 5)
     has_task = isinstance(source_task, dict) and bool(source_task.get("source_task_id"))
+
+    bridge = curriculum_bridge if isinstance(curriculum_bridge, dict) else {}
+    has_curriculum_bridge = bool(
+        not has_task
+        and bridge.get("matched")
+        and str(bridge.get("confidence") or "").strip().lower() == "high"
+        and str(bridge.get("match_type") or "").strip() in {"exact_task", "micro_skill"}
+        and str(bridge.get("micro_skill_id") or "").strip()
+    )
+    bridge_exact_task: dict[str, Any] = {}
+    if (
+        has_curriculum_bridge
+        and str(bridge.get("match_type") or "").strip() == "exact_task"
+        and isinstance(bridge.get("task"), dict)
+        and bridge.get("task", {}).get("source_task_id")
+    ):
+        bridge_exact_task = dict(bridge.get("task") or {})
+
+    bridge_state = (
+        dict(curriculum_learning_state)
+        if isinstance(curriculum_learning_state, dict)
+        else {}
+    )
+
     if has_task:
         try:
             workflow = get_runtime_learning_workflow(str(source_task.get("micro_skill_id") or ""))
@@ -899,17 +954,29 @@ def get_tutor_response_payload_with_context(
             "learning_state": state,
         }
     else:
-        source_context = (
-            "No reviewed curriculum task is selected. Provide general, untracked "
-            "math support and do not make claims about a curriculum record."
-        )
-        retrieval = {
-            "context": source_context,
-            "matches": [],
-            "retrieval_method": "untracked_general_math_support",
-        }
         workflow = {}
         state = {}
+        if has_curriculum_bridge:
+            source_context = bridge_tutor_context(bridge, bridge_state)
+            retrieval = {
+                "context": source_context,
+                "matches": [],
+                "retrieval_method": "random_mode_curriculum_bridge",
+                "micro_skill_id": bridge.get("micro_skill_id"),
+                "match_type": bridge.get("match_type"),
+                "confidence": bridge.get("confidence"),
+                "source_task_id": bridge.get("source_task_id") if bridge_exact_task else "",
+            }
+        else:
+            source_context = (
+                "No reviewed curriculum task is selected. Provide general, untracked "
+                "math support and do not make claims about a curriculum record."
+            )
+            retrieval = {
+                "context": source_context,
+                "matches": [],
+                "retrieval_method": "untracked_general_math_support",
+            }
 
     # Intent comes before validation. This is what prevents a question about a
     # value from becoming an incorrect attempt in the evidence ledger.
@@ -920,10 +987,16 @@ def get_tutor_response_payload_with_context(
         hint_level=level,
         contextualization_context=contextualization_context,
         response_language=response_language,
-        learning_step=current_step_kind(workflow, state) if has_task else "untracked",
+        learning_step=(
+            current_step_kind(workflow, state)
+            if has_task
+            else ("random_mode_curriculum" if has_curriculum_bridge else "untracked")
+        ),
     )
     if has_task:
         payload = _validate_llm_curriculum_choices(payload, source_task)
+    elif bridge_exact_task:
+        payload = _validate_llm_curriculum_choices(payload, bridge_exact_task)
     llm_tutor_answer = str(payload.get("answer") or "")
     llm_requested_visual_id = str(payload.get("requested_visual_id") or "")
     if student_intent_override in _KNOWN_INTENTS:
@@ -941,8 +1014,43 @@ def get_tutor_response_payload_with_context(
     )
     answer_attempt = bool(force_answer_attempt or intent == "answer_attempt")
     validator_seconds = 0.0
+    bridge_validated_correctness: bool | None = None
 
-    if has_task and workflow_response and step_kind == "vocabulary_check":
+    # Random Mode exact-task matches may use ONLY the exact matched task's
+    # validator. This does not activate the task's Course Mode workflow.
+    if (
+        not has_task
+        and bridge_exact_task
+        and answer_attempt
+    ):
+        validator_started = time.perf_counter()
+        bridge_answer_text = str(
+            curriculum_answer_text
+            if curriculum_answer_text is not None
+            else user_message
+        )
+        check = evaluate_source_task_answer(
+            source_task=bridge_exact_task,
+            latest_student_message=bridge_answer_text,
+        )
+        validator_seconds = time.perf_counter() - validator_started
+        if check.get("handled"):
+            payload = _validation_payload(
+                checked=check,
+                base_payload=payload,
+                response_language=response_language,
+                practice=False,
+            )
+            bridge_validated_correctness = bool(payload.get("is_correct_answer"))
+            payload["curriculum_exact_validation_handled"] = True
+            payload["curriculum_bridge_match_type"] = "exact_task"
+            retrieval.update({
+                "retrieval_method": "random_mode_exact_task_validation",
+                "answer_status": payload.get("answer_status"),
+                "source_task_id": bridge_exact_task.get("source_task_id"),
+            })
+
+    elif has_task and workflow_response and step_kind == "vocabulary_check":
         payload, state, outcome = _vocabulary_probe_result_payload(
             source_task=source_task, workflow=workflow, learning_state=state,
             response=user_message, response_language=response_language,
@@ -1206,6 +1314,34 @@ def get_tutor_response_payload_with_context(
             payload["requested_visual_id"] = llm_requested_visual_id
         if payload.get("source_task_evaluation") or payload.get("learning_event_type"):
             payload = _retain_llm_tutoring(payload, llm_tutor_answer)
+
+    if has_curriculum_bridge:
+        soft_signal = str(
+            payload.get("curriculum_evidence_signal") or "unknown"
+        ).strip().lower()
+        if soft_signal not in {"correct", "incorrect"}:
+            soft_signal = "unknown"
+
+        bridge_state = update_bridge_learning_state(
+            bridge_state,
+            bridge=bridge,
+            student_intent=str(payload.get("student_intent") or ""),
+            evidence_signal=soft_signal,
+            validated_correctness=bridge_validated_correctness,
+            support_used=(
+                str(payload.get("student_intent") or "")
+                in _INSTRUCTIONAL_SUPPORT_INTENTS
+            ),
+        )
+        payload["curriculum_learning_state"] = bridge_state
+        payload["curriculum_bridge"] = {
+            "matched": True,
+            "match_type": bridge.get("match_type"),
+            "micro_skill_id": bridge.get("micro_skill_id"),
+            "source_task_id": bridge.get("source_task_id"),
+            "confidence": bridge.get("confidence"),
+        }
+        retrieval["curriculum_learning_state"] = bridge_state
 
     payload["_timings"] = {
         "validation_contract": validator_seconds,
