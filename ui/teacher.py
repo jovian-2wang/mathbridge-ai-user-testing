@@ -100,6 +100,504 @@ def _render_delta_badge(delta_text: str, delta_value) -> None:
 
 
 
+def _as_clean_list(value) -> list[str]:
+    if isinstance(value, list):
+        return [str(item).strip() for item in value if str(item).strip()]
+    if isinstance(value, tuple):
+        return [str(item).strip() for item in value if str(item).strip()]
+    if isinstance(value, str) and value.strip():
+        return [item.strip() for item in value.split(";") if item.strip()]
+    return []
+
+
+def _first_text(*values) -> str:
+    for value in values:
+        text = str(value or "").strip()
+        if text:
+            return text
+    return ""
+
+
+def _current_diagnosis(signals: dict) -> dict:
+    diagnosis = signals.get("skill_diagnosis") or {}
+    return diagnosis if isinstance(diagnosis, dict) else {}
+
+
+def _diagnosed_instructional_level(diagnosis: dict) -> str:
+    """Return the strongest grade-level statement actually supported by data.
+
+    The UI must not turn a broad "Grade 4/5 prerequisite" signal into a fake
+    exact Grade 4 or Grade 5 diagnosis. Exact levels are used only when an
+    explicit structured field or recorded prerequisite text supports them.
+    """
+    explicit = _first_text(
+        diagnosis.get("diagnosed_instructional_grade"),
+        diagnosis.get("instructional_grade"),
+        diagnosis.get("current_instructional_grade"),
+        diagnosis.get("prerequisite_grade"),
+    )
+    if explicit:
+        return explicit
+
+    grade_gap = _first_text(diagnosis.get("grade_level_of_gap"))
+    prereq_text = " ".join(
+        _as_clean_list(diagnosis.get("missing_prerequisite_skills"))
+    ).casefold()
+
+    has_g4 = "grade 4" in prereq_text or "g4" in prereq_text
+    has_g5 = "grade 5" in prereq_text or "g5" in prereq_text
+
+    if has_g4 and not has_g5:
+        return "Grade 4 support"
+    if has_g5 and not has_g4:
+        return "Grade 5 support"
+
+    normalized_gap = grade_gap.casefold()
+    if "grade 4" in normalized_gap and "grade 5" not in normalized_gap:
+        return "Grade 4 support"
+    if "grade 5" in normalized_gap and "grade 4" not in normalized_gap:
+        return "Grade 5 support"
+    if "grade 4/5" in normalized_gap or "grade 4 / 5" in normalized_gap:
+        return "Grade 4/5 prerequisite — exact level needs confirmation"
+
+    mastery = _first_text(
+        diagnosis.get("mastery_judgment"),
+        diagnosis.get("evidence_state"),
+        diagnosis.get("math_performance"),
+    ).casefold()
+
+    if (
+        "mastered" in mastery
+        or "independent success" in mastery
+        or "independent_success" in mastery
+    ):
+        return "Grade 6 ready"
+
+    if "grade 6" in normalized_gap:
+        return "Grade 6 target support"
+
+    return "Needs more evidence"
+
+
+def _skill_path_statuses(level: str) -> tuple[str, str, str]:
+    normalized = str(level or "").casefold()
+
+    if "grade 6 ready" in normalized:
+        return (
+            "✅ Independent evidence",
+            "Not currently indicated",
+            "Not currently indicated",
+        )
+
+    if "grade 4 support" in normalized:
+        return (
+            "⚠️ Current Grade 6 target needs support",
+            "↘ Prerequisite chain continues",
+            "❌ Teach / diagnose here",
+        )
+
+    if "grade 5 support" in normalized:
+        return (
+            "⚠️ Current Grade 6 target needs support",
+            "❌ Teach / diagnose here",
+            "Check only if Grade 5 evidence points lower",
+        )
+
+    if "grade 4/5" in normalized:
+        return (
+            "⚠️ Current Grade 6 target needs support",
+            "🔎 Check Grade 5 prerequisite",
+            "🔎 Check Grade 4 only if needed",
+        )
+
+    if "grade 6 target support" in normalized:
+        return (
+            "❌ Teach / diagnose at Grade 6 target",
+            "Not yet indicated",
+            "Not yet indicated",
+        )
+
+    return (
+        "Needs more evidence",
+        "Needs more evidence",
+        "Needs more evidence",
+    )
+
+
+def _diagnosis_evidence(signals: dict, diagnosis: dict) -> list[str]:
+    evidence = _as_clean_list(diagnosis.get("evidence"))
+
+    answer_status = _first_text(
+        diagnosis.get("answer_status"),
+        diagnosis.get("evidence_state"),
+    )
+    if answer_status:
+        evidence.append(f"Current evidence state: {answer_status}")
+
+    learning_outcome = _first_text(diagnosis.get("learning_outcome"))
+    if learning_outcome:
+        evidence.append(f"Learning outcome: {learning_outcome}")
+
+    hints_used = _first_text(signals.get("hints_used"))
+    if hints_used:
+        evidence.append(f"Hint/support usage: {hints_used}")
+
+    possible = _as_clean_list(diagnosis.get("possible_misconceptions"))
+    if possible:
+        evidence.append("Possible misconception: " + "; ".join(possible[:2]))
+
+    possible_id = _first_text(
+        diagnosis.get("confirmed_misconception_id"),
+        diagnosis.get("possible_misconception_id"),
+    )
+    if possible_id:
+        evidence.append(f"Misconception evidence ID: {possible_id}")
+
+    cleaned = []
+    seen = set()
+    for item in evidence:
+        item = str(item or "").strip()
+        if item and item not in seen:
+            cleaned.append(item)
+            seen.add(item)
+    return cleaned[:8]
+
+
+def _collect_staar_recommendations(
+    student: dict,
+    signals: dict,
+    diagnosis: dict,
+) -> list:
+    """Read STAAR recommendations only from records already attached to data.
+
+    Supported keys are intentionally broad so the UI can consume the existing
+    STAAR indexing/recommendation backend without another UI rewrite.
+    """
+    containers = [
+        diagnosis,
+        signals,
+        student.get("current_signals") or {},
+        student,
+    ]
+    keys = (
+        "recommended_staar_questions",
+        "recommended_staar_practice",
+        "staar_recommendations",
+        "staar_questions",
+        "recommended_questions",
+    )
+
+    recommendations = []
+    seen = set()
+
+    for container in containers:
+        if not isinstance(container, dict):
+            continue
+
+        for key in keys:
+            value = container.get(key)
+            if not value:
+                continue
+
+            items = value if isinstance(value, list) else [value]
+            for item in items:
+                if isinstance(item, dict):
+                    fingerprint = json.dumps(
+                        item,
+                        ensure_ascii=False,
+                        sort_keys=True,
+                        default=str,
+                    )
+                else:
+                    fingerprint = str(item)
+
+                if fingerprint in seen:
+                    continue
+
+                seen.add(fingerprint)
+                recommendations.append(item)
+
+    return recommendations[:6]
+
+
+def _render_staar_recommendation(item, index: int) -> None:
+    if not isinstance(item, dict):
+        with st.container(border=True):
+            st.markdown(f"#### {index}. STAAR Practice")
+            st.write(str(item))
+        return
+
+    year = _first_text(
+        item.get("year"),
+        item.get("test_year"),
+        item.get("staar_year"),
+    )
+    grade = _first_text(
+        item.get("grade"),
+        item.get("grade_level"),
+    )
+    question_number = _first_text(
+        item.get("question_number"),
+        item.get("question"),
+        item.get("item_number"),
+        item.get("item_id"),
+    )
+    title = _first_text(
+        item.get("title"),
+        item.get("canonical_title"),
+        item.get("label"),
+    )
+
+    if not title:
+        pieces = []
+        if year:
+            pieces.append(f"{year} STAAR")
+        else:
+            pieces.append("STAAR")
+        if grade:
+            pieces.append(f"Grade {grade}")
+        if question_number:
+            pieces.append(f"Question {question_number}")
+        title = " — ".join(pieces)
+
+    with st.container(border=True):
+        st.markdown(f"#### {index}. {title}")
+
+        meta = []
+        teks = _first_text(
+            item.get("teks"),
+            item.get("standard"),
+            item.get("student_expectation"),
+        )
+        micro_skill = _first_text(
+            item.get("micro_skill"),
+            item.get("micro_skill_id"),
+            item.get("skill"),
+        )
+        source = _first_text(
+            item.get("source"),
+            item.get("source_id"),
+            item.get("source_task_id"),
+        )
+
+        if teks:
+            meta.append(f"TEKS: {teks}")
+        if micro_skill:
+            meta.append(f"Skill: {micro_skill}")
+        if source:
+            meta.append(f"Source: {source}")
+
+        if meta:
+            st.caption(" · ".join(meta))
+
+        reason = _first_text(
+            item.get("reason"),
+            item.get("rationale"),
+            item.get("why_recommended"),
+            item.get("recommendation_reason"),
+        )
+        if reason:
+            st.info(reason)
+
+        prompt = _first_text(
+            item.get("question_text"),
+            item.get("prompt"),
+            item.get("task_summary"),
+        )
+        if prompt:
+            with st.expander("View question", expanded=False):
+                st.write(prompt)
+
+
+def _render_instructional_level_and_staar_plan(
+    *,
+    student: dict,
+    signals: dict,
+    student_name: str,
+) -> None:
+    diagnosis = _current_diagnosis(signals)
+
+    st.subheader("Current Learning Level & Teacher Plan")
+    st.caption(
+        "Shows the student's current Grade 6 target, the strongest supported "
+        "prerequisite level, the evidence behind that judgment, and approved "
+        "STAAR practice when recommendation records are available."
+    )
+
+    if not diagnosis:
+        st.info(
+            "No skill-level diagnosis has been recorded yet. "
+            "Complete a student tutoring interaction before assigning a Grade 6, "
+            "Grade 5, or Grade 4 instructional level."
+        )
+        return
+
+    target_skill = _first_text(
+        diagnosis.get("target_skill"),
+        signals.get("concept"),
+        student.get("current_topic"),
+        "Current math skill",
+    )
+    mastery = _first_text(
+        diagnosis.get("mastery_judgment"),
+        diagnosis.get("evidence_state"),
+        diagnosis.get("math_performance"),
+        "Needs more evidence",
+    )
+    level = _diagnosed_instructional_level(diagnosis)
+    confidence = _first_text(diagnosis.get("confidence"), "Not recorded")
+
+    c1, c2, c3, c4 = st.columns(4)
+
+    with c1:
+        with st.container(border=True):
+            st.caption("Grade 6 Target")
+            st.markdown(f"### {target_skill}")
+
+    with c2:
+        with st.container(border=True):
+            st.caption("Current Judgment")
+            st.markdown(f"### {mastery}")
+
+    with c3:
+        with st.container(border=True):
+            st.caption("Instructional Level")
+            st.markdown(f"### {level}")
+
+    with c4:
+        with st.container(border=True):
+            st.caption("Confidence")
+            st.markdown(f"### {confidence}")
+
+    diagnosis_source = _first_text(diagnosis.get("diagnosis_source"))
+    if diagnosis_source:
+        if diagnosis_source == "approved_runtime":
+            st.success("Diagnosis source: approved curriculum runtime evidence.")
+        else:
+            st.caption(f"Diagnosis source: {diagnosis_source}")
+
+    st.markdown("### Skill Path")
+    g6_status, g5_status, g4_status = _skill_path_statuses(level)
+    p1, p2, p3 = st.columns(3)
+
+    with p1:
+        with st.container(border=True):
+            st.markdown("#### Grade 6")
+            st.write(target_skill)
+            st.caption(g6_status)
+
+    with p2:
+        with st.container(border=True):
+            st.markdown("#### Grade 5")
+            missing = _as_clean_list(
+                diagnosis.get("missing_prerequisite_skills")
+            )
+            grade5_items = [
+                item for item in missing
+                if "grade 5" in item.casefold() or "g5" in item.casefold()
+            ]
+            st.write(
+                grade5_items[0]
+                if grade5_items
+                else "Prerequisite check / support"
+            )
+            st.caption(g5_status)
+
+    with p3:
+        with st.container(border=True):
+            st.markdown("#### Grade 4")
+            missing = _as_clean_list(
+                diagnosis.get("missing_prerequisite_skills")
+            )
+            grade4_items = [
+                item for item in missing
+                if "grade 4" in item.casefold() or "g4" in item.casefold()
+            ]
+            st.write(
+                grade4_items[0]
+                if grade4_items
+                else "Foundation check if needed"
+            )
+            st.caption(g4_status)
+
+    if "exact level needs confirmation" in level.casefold():
+        st.warning(
+            "The current record supports a Grade 4/5 prerequisite concern, "
+            "but it does not yet justify choosing Grade 4 or Grade 5 exactly. "
+            "Use the next prerequisite diagnostic before assigning the level."
+        )
+
+    st.markdown("### Evidence")
+    evidence = _diagnosis_evidence(signals, diagnosis)
+    with st.container(border=True):
+        if evidence:
+            for item in evidence:
+                st.markdown(f"- {item}")
+        else:
+            st.write("No supporting evidence has been recorded yet.")
+
+    st.markdown("### Recommended Teacher Action")
+    a1, a2, a3 = st.columns(3)
+
+    with a1:
+        with st.container(border=True):
+            st.markdown("#### Teach Next")
+            st.write(
+                _first_text(
+                    diagnosis.get("specific_teacher_action"),
+                    diagnosis.get("teacher_note"),
+                    signals.get("next_support"),
+                    "Collect one more diagnostic response before selecting instruction.",
+                )
+            )
+
+    with a2:
+        with st.container(border=True):
+            st.markdown("#### Ask Next")
+            st.write(
+                _first_text(
+                    diagnosis.get("next_diagnostic_question"),
+                    signals.get("next_support"),
+                    "Ask one focused prerequisite question.",
+                )
+            )
+
+    with a3:
+        with st.container(border=True):
+            st.markdown("#### Mini Practice")
+            st.write(
+                _first_text(
+                    diagnosis.get("practice_task"),
+                    "Use one parallel problem after the diagnostic check.",
+                )
+            )
+
+    missing = _as_clean_list(diagnosis.get("missing_prerequisite_skills"))
+    if missing:
+        with st.container(border=True):
+            st.markdown("#### Prerequisite Skills to Prioritize")
+            for item in missing[:5]:
+                st.markdown(f"- {item}")
+
+    st.markdown("### Recommended STAAR Practice")
+    staar_items = _collect_staar_recommendations(
+        student,
+        signals,
+        diagnosis,
+    )
+
+    if staar_items:
+        for index, item in enumerate(staar_items, start=1):
+            _render_staar_recommendation(item, index)
+    else:
+        st.info(
+            "No approved STAAR question recommendations are attached to this "
+            "student diagnosis yet. The dashboard will not invent a STAAR year "
+            "or question number. Once the STAAR question-bank matcher writes "
+            "approved recommendation records, they will appear here automatically."
+        )
+
+
 def _render_skill_diagnosis_card(signals: dict) -> None:
     diagnosis = signals.get("skill_diagnosis") or {}
 
@@ -341,6 +839,15 @@ def render():
     st.caption(
         "Live and saved learning signals from the student's tutoring activity."
     )
+
+    _render_instructional_level_and_staar_plan(
+        student=student,
+        signals=signals,
+        student_name=student_name,
+    )
+
+    st.divider()
+    st.subheader("Additional Learning Snapshot")
 
     col1, col2, col3, col4 = st.columns(4)
 
