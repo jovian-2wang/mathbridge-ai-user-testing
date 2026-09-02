@@ -1930,10 +1930,10 @@ def render():
 
             with exit_col:
                 if st.button(
-                    "🎲 Random Mode",
+                    "↩ Exit to Random Mode",
                     use_container_width=True,
                     key="exit_course_mode",
-                    help="Return to the original free-form tutoring mode.",
+                    help="Exit Course Mode and return to the original free-form tutoring mode.",
                 ):
                     _exit_course_mode()
                     st.rerun()
@@ -4628,6 +4628,17 @@ def _reply(user_text: str):
             max(int(returned_learning_state.get("hint_level") or 0), 0),
             5,
         )
+    elif (
+        counted_as_support_request
+        and isinstance(active_source_task, dict)
+        and bool(response_payload.get("fallback_vocabulary_gate_used"))
+    ):
+        # Legacy/fallback Course Mode has no reviewed learning_workflow to
+        # advance hint_level for us. Once the approved vocabulary gate has
+        # been shown, move the lightweight support level to 1 so the next
+        # "I don't know", "what does that mean?", or hint request is handled
+        # naturally instead of replaying the exact same vocabulary gate.
+        st.session_state.hint_level = max(current_hint_level, 1)
     elif (
         counted_as_support_request
         and isinstance(active_source_task, dict)
