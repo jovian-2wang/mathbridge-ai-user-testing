@@ -2049,18 +2049,40 @@ def render():
                             ),
                             use_container_width=True,
                         )
-        # Keep the original current-problem practice action only.
-        _left_spacer, b_similar, _right_spacer = st.columns([1, 1.2, 1])
+        # A correct answer is a real stopping point. Continuing is opt-in.
+        if st.session_state.get("problem_solved", False):
+            st.markdown("**What would you like to do next?**")
+            deepen_col, similar_col = st.columns(2)
 
-        with b_similar:
-            if st.button(
-                "🔄 Similar Problem",
-                use_container_width=True,
-                key="similar_problem_action",
-            ):
-                _reply(
-                    "Give me a similar practice problem."
-                )
+            with deepen_col:
+                if st.button(
+                    "🧠 Deepen Understanding",
+                    use_container_width=True,
+                    key="deepen_understanding_action",
+                    help="Explain why the completed solution works without starting a new problem.",
+                ):
+                    _reply(_DEEPEN_UNDERSTANDING_PROMPT)
+
+            with similar_col:
+                if st.button(
+                    "🔄 Similar Problem",
+                    use_container_width=True,
+                    key="similar_problem_action_solved",
+                    help="Practice the same idea with another problem.",
+                ):
+                    _reply("Give me a similar practice problem.")
+        else:
+            # Preserve the existing Similar Problem action while the current
+            # problem is still active.
+            _left_spacer, b_similar, _right_spacer = st.columns([1, 1.2, 1])
+
+            with b_similar:
+                if st.button(
+                    "🔄 Similar Problem",
+                    use_container_width=True,
+                    key="similar_problem_action",
+                ):
+                    _reply("Give me a similar practice problem.")
 
         st.write("")
 
@@ -2510,10 +2532,24 @@ def _on_student_change():
 
 
 
+_DEEPEN_UNDERSTANDING_PROMPT = (
+    "Help me deepen my understanding of why this correct solution works. "
+    "Give one concise explanation and stop. Do not ask me another question "
+    "and do not start a new problem."
+)
+
 _HINT_CONTROL_PROMPTS = {
     "give me one hint, but do not give the final answer.",
     "give me a similar practice problem.",
+    _DEEPEN_UNDERSTANDING_PROMPT.casefold(),
 }
+
+
+def _is_deepen_understanding_request(user_text: str) -> bool:
+    return (
+        _normalize_for_problem_tracking(user_text)
+        == _normalize_for_problem_tracking(_DEEPEN_UNDERSTANDING_PROMPT)
+    )
 
 def _collect_seen_problem_texts() -> list[str]:
     seen = []
@@ -3013,49 +3049,37 @@ def _correct_answer_next_step_copy(
     course_mode: bool,
     had_support: bool,
 ) -> tuple[str, str]:
-    """Student-facing wording only; never changes routing or mastery."""
+    """Terminal correct-answer copy. Continuing is always student-selected."""
     mode = str(language or "English").strip()
 
     if mode == "Chinese":
-        lead = "答对了，做得很好！"
-        if had_support:
-            follow = "你已经完成了这一题。接下来我们可以用同一个思路再练一次，把这个方法变得更熟练。"
-        elif course_mode:
-            follow = "你已经完成了这一题。准备好以后，我们可以继续下一道课程题，把这个思路用到新的情境里。"
-        else:
-            follow = "你已经完成了这一题。接下来我们可以继续学习相关的下一步内容，或者再做一道类似题。"
-        return lead, follow
+        return (
+            "✅ 答对了！",
+            "这一题已经完成。你可以选择“加深理解”，或者做一道“相似题”。",
+        )
 
     if mode == "Spanish":
-        lead = "¡Correcto, muy bien!"
-        if had_support:
-            follow = "Ya resolviste este problema. Podemos usar la misma idea una vez más para que el método quede más sólido."
-        elif course_mode:
-            follow = "Ya resolviste este problema. Cuando quieras, podemos continuar con el siguiente problema del curso y aplicar la misma idea en un contexto nuevo."
-        else:
-            follow = "Ya resolviste este problema. Podemos seguir con el siguiente concepto relacionado o practicar otro problema parecido."
-        return lead, follow
+        return (
+            "✅ ¡Correcto!",
+            "Este problema ya está completo. Puedes elegir profundizar la comprensión o intentar un problema parecido.",
+        )
 
     if mode == "English/Chinese":
         return (
-            "That’s correct — nice work! / 答对了，做得很好！",
-            "You’ve completed this problem. We can keep building on the same idea with the next step. / 这一题已经完成了，接下来我们可以继续学习和这个思路相关的下一步内容。",
+            "✅ Correct! / 答对了！",
+            "This problem is complete. Choose Deepen Understanding or Similar Problem below. / 这一题已经完成，请在下面选择“加深理解”或“相似题”。",
         )
 
     if mode == "English/Spanish":
         return (
-            "That’s correct — nice work! / ¡Correcto, muy bien!",
-            "You’ve completed this problem. We can keep building on the same idea with the next step. / Ya resolviste este problema; podemos seguir con el siguiente paso relacionado.",
+            "✅ Correct! / ¡Correcto!",
+            "This problem is complete. Choose Deepen Understanding or Similar Problem below. / Este problema ya está completo; elige profundizar o intentar uno parecido.",
         )
 
-    lead = "That’s correct — nice work!"
-    if had_support:
-        follow = "You’ve completed this problem. Let’s use the same idea again in another problem so you can make the method even stronger."
-    elif course_mode:
-        follow = "You’ve completed this problem. When you’re ready, we can continue with the next course problem and build on the same idea."
-    else:
-        follow = "You’ve completed this problem. When you’re ready, we can continue with the next related idea or try another problem."
-    return lead, follow
+    return (
+        "✅ Correct!",
+        "This problem is complete. Choose Deepen Understanding or Similar Problem below.",
+    )
 
 
 def _polish_correct_answer_feedback(
@@ -3065,26 +3089,19 @@ def _polish_correct_answer_feedback(
     course_mode: bool,
     had_support: bool,
 ) -> str:
-    """Guarantee: acknowledge correctness first, then offer a natural next step."""
-    text = str(answer or "").strip()
+    """Stop the current problem cleanly after correctness is established.
+
+    Correctness has already been determined by the approved validator or the
+    routed evaluator. Do not retain an automatically generated Socratic
+    follow-up here; the learner chooses whether to deepen or practice again.
+    """
     lead, follow = _correct_answer_next_step_copy(
         language,
         course_mode=course_mode,
         had_support=had_support,
     )
+    return f"{lead}\\n\\n{follow}"
 
-    if not _has_explicit_correct_acknowledgement(text):
-        text = f"{lead}\n\n{text}" if text else lead
-
-    normalized = text.casefold()
-    next_step_markers = (
-        "next problem", "next course", "keep going", "continue", "try another",
-        "build on", "下一题", "继续", "下一步", "siguiente problema", "continuar",
-    )
-    if not any(marker in normalized for marker in next_step_markers):
-        text = f"{text}\n\n{follow}"
-
-    return text
 
 
 def _solved_problem_followup(language: str, *, course_mode: bool) -> str:
@@ -3527,6 +3544,10 @@ def _reply(user_text: str):
     language_preference = _get_active_language_preference(student_id)
     active_source_task = _active_source_task()
     explicit_visual_request = _is_explicit_visual_request(user_text)
+    post_solve_deepen_turn = bool(
+        st.session_state.get("problem_solved", False)
+        and _is_deepen_understanding_request(user_text)
+    )
 
     previous_problem_text = str(
         st.session_state.get("current_problem_text", "")
@@ -3837,11 +3858,13 @@ def _reply(user_text: str):
                 else {}
             )
 
-        if (
-            "student_intent_override" in tutor_params
-            and explicit_visual_request
-        ):
-            kwargs["student_intent_override"] = "visual_support"
+        if "student_intent_override" in tutor_params:
+            if explicit_visual_request:
+                kwargs["student_intent_override"] = "visual_support"
+            elif post_solve_deepen_turn:
+                # Post-solve deepening is optional explanation, not new
+                # curriculum evidence and not a workflow support transition.
+                kwargs["student_intent_override"] = "general_conversation"
 
         active_task_state_key = ""
         if isinstance(active_source_task, dict):
@@ -4028,8 +4051,9 @@ def _reply(user_text: str):
             ):
                 answer = validator_feedback
 
-    elif not answer_is_correct:
+    elif not answer_is_correct and not post_solve_deepen_turn:
         # Only free-form / non-approved problems may use this fallback.
+        # A post-solve explanation is not another answer attempt.
         answer_is_correct = _looks_like_correct_confirmation(
             answer
         )
@@ -4075,6 +4099,7 @@ def _reply(user_text: str):
         and not is_new_problem_turn
         and not answer_is_correct
         and not _is_similar_problem_request(user_text)
+        and not post_solve_deepen_turn
     )
 
     if counted_as_support_request:
