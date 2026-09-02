@@ -101,7 +101,17 @@ Current approved hint level: {hint_level}
 Current reviewed learning step: {learning_step}
 
 Give one concise Socratic next step. For an early hint, do not reveal the final
-answer. End with one question or concrete next action. Return ONLY valid JSON:
+answer. End with one question or concrete next action.
+
+Important completion rule:
+- Once runtime validation says the student's current problem is correct, do not
+  automatically add another Socratic question, explanation request, or extra
+  exercise.
+- If the student explicitly asks to deepen understanding AFTER a correct
+  solution, give one concise explanation of why the solution works and STOP.
+  Do not automatically start another question or problem.
+
+Return ONLY valid JSON:
 {{"answer": "student-facing response", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation", "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown"}}
 
 Important intent rules:
@@ -730,6 +740,15 @@ def _retain_llm_tutoring(
     """
     approved_answer = str(payload.get("answer") or "").strip()
     model_answer = str(tutor_answer or "").strip()
+
+    # A validated correct response is a natural stopping point. The model may
+    # have drafted a Socratic follow-up before the authoritative validator ran;
+    # never append that follow-up after correctness has been established.
+    if bool(payload.get("is_correct_answer")) or bool(
+        payload.get("should_stop_hinting")
+    ):
+        return payload
+
     if not model_answer or model_answer == approved_answer:
         return payload
     return {**payload, "answer": f"{model_answer}\n\n{approved_answer}"}
@@ -869,6 +888,8 @@ def _validation_payload(
         "source_task_evaluation": True,
         "practice_template_validation": checked if practice else None,
         "should_stop_hinting": correct,
+        "turn_complete": correct,
+        "next_action_required": correct,
     }
 
 
