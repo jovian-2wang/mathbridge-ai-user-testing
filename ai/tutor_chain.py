@@ -285,6 +285,11 @@ def _vocabulary_gate_payload(
         "explanation_quality": "not_yet_validated",
         "vocabulary_id": vocabulary.get("vocabulary_id"),
         "should_stop_hinting": False,
+        # This flag is ONLY for the legacy/fallback Course Mode path where
+        # no reviewed learning_workflow is available. The UI advances the
+        # lightweight support level once so this same vocabulary gate is not
+        # repeated forever on every later help/concept request.
+        "fallback_vocabulary_gate_used": True,
     }
 
 
