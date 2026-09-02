@@ -479,13 +479,13 @@ def _render_hero():
     st.markdown(
         """
         <section class="mathbridge-login-hero">
-          <div class="mathbridge-login-eyebrow">User Testing Release · Persistent Login</div>
+          <div class="mathbridge-login-eyebrow">User Testing Release · Session Login</div>
           <h1 class="mathbridge-login-title">MathBridge AI</h1>
           <p class="mathbridge-login-subtitle">
             A contextualized, curriculum-grounded math tutoring platform for student,
             teacher, parent, and class-level learning support. Use one of the test
-            accounts below to sign in. Your browser can keep you signed in for repeated
-            testing, so you do not need to install anything locally.
+            accounts below to sign in. Sign in to start a testing session. Log out when you finish so the next
+            tester starts from the login screen.
           </p>
           <div class="mathbridge-pill-row">
             <span class="mathbridge-pill">Student Profile</span>
@@ -560,7 +560,6 @@ def _render_demo_shortcuts(users: dict):
             key="start_student_demo",
         ):
             _set_logged_in_user(student_user, users[student_user])
-            _write_login_cookie(student_user, component_key="shortcut_student_write")
             st.rerun()
 
     with col2:
@@ -571,7 +570,6 @@ def _render_demo_shortcuts(users: dict):
             key="start_teacher_demo",
         ):
             _set_logged_in_user(teacher_user, users[teacher_user])
-            _write_login_cookie(teacher_user, component_key="shortcut_teacher_write")
             st.rerun()
 
     with col3:
@@ -582,7 +580,6 @@ def _render_demo_shortcuts(users: dict):
             key="start_parent_demo",
         ):
             _set_logged_in_user(parent_user, users[parent_user])
-            _write_login_cookie(parent_user, component_key="shortcut_parent_write")
             st.rerun()
 
 
@@ -749,24 +746,14 @@ def render_login():
 
     users = load_demo_users()
 
-    if not st.session_state.get("logged_in"):
-        if _restore_login_from_cookie(users, component_key="login_restore"):
-            st.rerun()
-
     _render_hero()
     _render_public_testing_info(users)
 
     st.subheader("Sign in")
     st.caption(
         "Use one of the testing accounts above. "
-        "Login is remembered on this browser until the authentication cookie expires."
+        "Login is active for the current app session. Log out when you are finished."
     )
-
-    if _cookie_manager("availability_check") is None:
-        st.warning(
-            "Persistent browser login is unavailable because extra-streamlit-components "
-            "is not installed. The app can still log in for the current session."
-        )
 
     with st.form("mathbridge_login_form", clear_on_submit=False):
         st.markdown("### MathBridge AI Login")
@@ -780,7 +767,6 @@ def render_login():
 
         if is_valid:
             _set_logged_in_user(normalized_username, user_record)
-            _write_login_cookie(normalized_username, component_key="login_write")
             st.rerun()
 
         st.error("Invalid username or password.")
@@ -801,9 +787,6 @@ def require_login():
     init_auth_state()
 
     users = load_demo_users()
-
-    if not st.session_state.logged_in:
-        _restore_login_from_cookie(users, component_key="require_restore")
 
     if not st.session_state.logged_in:
         render_login()
@@ -837,6 +820,7 @@ def render_user_panel():
             st.write(f"**Linked child:** {', '.join(child_names)}")
 
         if st.button("Log out", use_container_width=True, key="sidebar_logout"):
+            # Clean up any persistent cookie left by an older deployed version.
             _delete_login_cookie(component_key="logout_delete")
             _clear_app_login_state()
             st.rerun()
