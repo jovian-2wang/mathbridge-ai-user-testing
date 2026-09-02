@@ -32,6 +32,9 @@ from ai.deterministic_visuals import plan_deterministic_visual
 from ai.free_mode_course_visual_matcher_v1 import (
     find_matching_runtime_course_task,
 )
+from ai.free_mode_curriculum_bridge_v1 import (
+    match_free_mode_problem_to_curriculum,
+)
 from ai.free_fraction_bar_runtime_v1 import plan_structured_fraction_bar
 from memory.student_memory import (
     get_context_profile,
@@ -1023,6 +1026,9 @@ def _enter_course_mode() -> None:
     st.session_state.hint_level = 0
     st.session_state.support_request_count = 0
     st.session_state.problem_solved = False
+    # Course Mode owns its own approved task graph. Keep accumulated Random
+    # learning evidence, but release the active Random problem mapping.
+    st.session_state.random_curriculum_bridge = {}
 
 
 def _return_to_course_anchor_problem() -> None:
@@ -1061,6 +1067,9 @@ def _exit_course_mode() -> None:
     st.session_state.prerequisite_return_target_micro_skill_id = ""
     st.session_state.prerequisite_runtime_directive = {}
     st.session_state.prerequisite_return_anchor = {}
+    # Returning to Random Mode starts without an old problem-to-curriculum
+    # attachment. The next new Random problem is matched fresh.
+    st.session_state.random_curriculum_bridge = {}
 
 
 def _render_source_task_picker() -> dict | None:
@@ -1853,6 +1862,8 @@ def render():
         st.session_state.prerequisite_remediation_stack = []
         st.session_state.prerequisite_pending_lower_probe = {}
         st.session_state.task_learning_states = {}
+        st.session_state.random_curriculum_bridge = {}
+        st.session_state.random_skill_learning_states = {}
         st.session_state.student_runtime_owner = student_id
 
 
@@ -2215,6 +2226,12 @@ def _init_state():
     if "task_learning_states" not in st.session_state:
         st.session_state.task_learning_states = {}
 
+    if "random_curriculum_bridge" not in st.session_state:
+        st.session_state.random_curriculum_bridge = {}
+
+    if "random_skill_learning_states" not in st.session_state:
+        st.session_state.random_skill_learning_states = {}
+
 
 def _save_student_session_state(student_id: str):
     """Save the selected student's temporary browser state."""
@@ -2326,6 +2343,16 @@ def _save_student_session_state(student_id: str):
             str(task_id): dict(state)
             for task_id, state in st.session_state.get(
                 "task_learning_states", {}
+            ).items()
+            if isinstance(state, dict)
+        },
+        "random_curriculum_bridge": dict(
+            st.session_state.get("random_curriculum_bridge", {})
+        ),
+        "random_skill_learning_states": {
+            str(micro_skill_id): dict(state)
+            for micro_skill_id, state in st.session_state.get(
+                "random_skill_learning_states", {}
             ).items()
             if isinstance(state, dict)
         },
@@ -2464,6 +2491,16 @@ def _on_student_change():
         str(task_id): dict(state)
         for task_id, state in (
             new_state.get("task_learning_states", {}) or {}
+        ).items()
+        if isinstance(state, dict)
+    }
+    st.session_state.random_curriculum_bridge = dict(
+        new_state.get("random_curriculum_bridge", {}) or {}
+    )
+    st.session_state.random_skill_learning_states = {
+        str(micro_skill_id): dict(state)
+        for micro_skill_id, state in (
+            new_state.get("random_skill_learning_states", {}) or {}
         ).items()
         if isinstance(state, dict)
     }
@@ -3345,6 +3382,11 @@ def _reply(user_text: str):
                 st.session_state.current_problem_text = similar_problem_text
                 st.session_state.problem_solved = False
                 st.session_state.hint_level = 0
+                # Similar Problem is a fresh Random Mode problem. Match it once
+                # now so later answers/hints reuse the same curriculum identity.
+                st.session_state.random_curriculum_bridge = (
+                    match_free_mode_problem_to_curriculum(similar_problem_text)
+                )
 
         last_message = (
             st.session_state.get("chat_history", [])[-1]
@@ -3615,6 +3657,20 @@ def _reply(user_text: str):
         st.session_state.problem_solved = False
         st.session_state.hint_level = 0
 
+        # Random Mode stays free-form in the UI, but a NEW problem is attached
+        # to the approved curriculum when a high-confidence match exists.
+        # This never enables Course Mode. Exact-task and micro-skill matches
+        # remain different so a different task's validator is never reused.
+        if (
+            not active_source_task
+            and not st.session_state.get("course_mode", False)
+        ):
+            st.session_state.random_curriculum_bridge = (
+                match_free_mode_problem_to_curriculum(user_text.strip())
+            )
+        else:
+            st.session_state.random_curriculum_bridge = {}
+
     current_problem_text = str(
         st.session_state.get("current_problem_text", "")
     ).strip()
@@ -3750,6 +3806,37 @@ def _reply(user_text: str):
         if "source_task" in tutor_params:
             kwargs["source_task"] = active_source_task
 
+        random_curriculum_bridge = (
+            dict(st.session_state.get("random_curriculum_bridge", {}) or {})
+            if not active_source_task
+            else {}
+        )
+        random_bridge_micro_skill_id = str(
+            random_curriculum_bridge.get("micro_skill_id") or ""
+        ).strip()
+
+        if "curriculum_bridge" in tutor_params:
+            kwargs["curriculum_bridge"] = random_curriculum_bridge
+
+        if "curriculum_answer_text" in tutor_params:
+            # Keep the raw student turn separate from the tutor-facing wrapper.
+            # Exact Random-task validation must validate only what the child typed.
+            kwargs["curriculum_answer_text"] = user_text
+
+        if (
+            "curriculum_learning_state" in tutor_params
+            and random_bridge_micro_skill_id
+        ):
+            prior_random_skill_state = (
+                st.session_state.get("random_skill_learning_states", {})
+                .get(random_bridge_micro_skill_id, {})
+            )
+            kwargs["curriculum_learning_state"] = (
+                dict(prior_random_skill_state)
+                if isinstance(prior_random_skill_state, dict)
+                else {}
+            )
+
         if (
             "student_intent_override" in tutor_params
             and explicit_visual_request
@@ -3788,7 +3875,17 @@ def _reply(user_text: str):
                 build_contextualization_context(
                     student=student_record_for_context,
                     current_problem=current_problem_text or user_text,
-                    curriculum_context="",
+                    curriculum_context=(
+                        json.dumps(
+                            random_curriculum_bridge.get(
+                                "curriculum_context", {}
+                            ),
+                            ensure_ascii=False,
+                            default=str,
+                        )
+                        if random_curriculum_bridge.get("matched")
+                        else ""
+                    ),
                     signals=st.session_state.get("signals", {}),
                 )
             )
@@ -3819,6 +3916,21 @@ def _reply(user_text: str):
             returned_task_learning_state
         )
         st.session_state.task_learning_states = task_states
+
+    returned_random_learning_state = response_payload.get(
+        "curriculum_learning_state"
+    )
+    if (
+        random_bridge_micro_skill_id
+        and isinstance(returned_random_learning_state, dict)
+    ):
+        random_states = dict(
+            st.session_state.get("random_skill_learning_states", {})
+        )
+        random_states[random_bridge_micro_skill_id] = dict(
+            returned_random_learning_state
+        )
+        st.session_state.random_skill_learning_states = random_states
 
     runtime_directive = (
         response_payload.get("runtime_directive")
@@ -4082,9 +4194,34 @@ def _reply(user_text: str):
             # 1) First look for the ORIGINAL approved course task.
             #    A high-confidence match reuses that task's Visual Contract;
             #    the contract still owns representation AND display timing.
-            course_match = find_matching_runtime_course_task(
-                visual_user_text
+            active_random_bridge = dict(
+                st.session_state.get("random_curriculum_bridge", {}) or {}
             )
+            if (
+                active_random_bridge.get("matched")
+                and active_random_bridge.get("match_type") == "exact_task"
+                and isinstance(active_random_bridge.get("task"), dict)
+                and active_random_bridge.get("task")
+            ):
+                course_match = {
+                    "matched": True,
+                    "task": dict(active_random_bridge.get("task") or {}),
+                    "source_task_id": active_random_bridge.get("source_task_id"),
+                    "confidence": active_random_bridge.get("confidence"),
+                    "reason": active_random_bridge.get("reason"),
+                }
+            elif (
+                active_random_bridge.get("matched")
+                and active_random_bridge.get("match_type") == "micro_skill"
+            ):
+                # The curriculum bridge already determined this is NOT the same
+                # approved task. Do not spend another LLM call trying to force an
+                # exact task match just for the visual.
+                course_match = {"matched": False}
+            else:
+                course_match = find_matching_runtime_course_task(
+                    visual_user_text
+                )
 
             if course_match.get("matched"):
                 matched_course_task = course_match.get("task")
@@ -4576,6 +4713,31 @@ def _reply(user_text: str):
                 hint_level=current_hint_level,
                 strategy=student_intent or turn_type,
             )
+
+    # A Random Mode exact-task bridge may persist the same auditable evidence
+    # because the tutor actually ran that approved task's validator. A
+    # micro-skill-only match is deliberately NOT written as source-task
+    # evidence because it is not the same approved problem.
+    random_bridge_for_evidence = dict(
+        st.session_state.get("random_curriculum_bridge", {}) or {}
+    )
+    if (
+        not active_source_task
+        and random_bridge_for_evidence.get("matched")
+        and random_bridge_for_evidence.get("match_type") == "exact_task"
+        and response_payload.get("curriculum_exact_validation_handled")
+        and response_payload.get("is_answer_attempt")
+        and isinstance(random_bridge_for_evidence.get("task"), dict)
+        and random_bridge_for_evidence.get("task")
+    ):
+        record_source_task_answer_evidence(
+            student_id=student_id,
+            source_task=dict(random_bridge_for_evidence.get("task") or {}),
+            is_correct=bool(response_payload.get("is_correct_answer")),
+            hint_level=current_hint_level,
+            strategy=f"random_mode::{student_intent or turn_type}",
+        )
+
     _auto_update_learning_record(student_id, signals)
 
     timings["signal_extraction"] = time.perf_counter() - t0
