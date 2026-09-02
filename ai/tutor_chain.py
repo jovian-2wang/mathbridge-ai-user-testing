@@ -126,12 +126,15 @@ Important intent rules:
   the scaffold step and how much support was actually used.
 - Do not label a support request as ``answer_attempt`` merely because it is
   phrased as a question.
-- ``curriculum_evidence_signal`` is a conservative SOFT signal used only for
-  Random Mode curriculum tracking. Use ``correct`` or ``incorrect`` only for a
-  clear answer attempt whose correctness can be determined from the displayed
-  problem. Use ``unknown`` for questions, support requests, ambiguity, or
-  insufficient facts. This signal never means mastery, and an exact approved
-  runtime validator always outranks it.
+- ``curriculum_evidence_signal`` is a conservative SOFT signal for Random Mode.
+  Use ``correct`` or ``incorrect`` only for a clear answer attempt whose
+  correctness can be determined from the displayed problem. Use ``unknown`` for
+  questions, support requests, ambiguity, or insufficient facts.
+- For a high-confidence Random Mode micro-skill match, runtime may use this
+  signal to mark ONLY the current free-form problem correct/incorrect so the
+  student gets a clear stopping point. It never means mastery, never confirms a
+  misconception by itself, and never replaces an exact approved validator.
+- An exact approved runtime validator always outranks this signal.
 
 {curriculum_context}
 """
@@ -1069,6 +1072,49 @@ def get_tutor_response_payload_with_context(
                 "retrieval_method": "random_mode_exact_task_validation",
                 "answer_status": payload.get("answer_status"),
                 "source_task_id": bridge_exact_task.get("source_task_id"),
+            })
+
+    # Random Mode generated/free-form problems usually do not have an exact
+    # approved task validator because their numbers/context were freshly
+    # generated. When a high-confidence micro-skill bridge exists, use the
+    # tutor's conservative curriculum_evidence_signal to evaluate ONLY this
+    # current answer attempt. This closes the problem cleanly without claiming
+    # database validation, misconception confirmation, or mastery.
+    elif (
+        not has_task
+        and has_curriculum_bridge
+        and not bridge_exact_task
+        and answer_attempt
+    ):
+        soft_signal = str(
+            payload.get("curriculum_evidence_signal") or "unknown"
+        ).strip().lower()
+
+        if soft_signal in {"correct", "incorrect"}:
+            soft_correct = soft_signal == "correct"
+            payload.update({
+                "is_answer_attempt": True,
+                "is_correct_answer": soft_correct,
+                "evidence_is_correct": soft_correct,
+                "answer_status": (
+                    "random_mode_current_answer_correct"
+                    if soft_correct
+                    else "random_mode_current_answer_incorrect"
+                ),
+                "explanation_quality": "curriculum_grounded_llm_evaluation",
+                "should_stop_hinting": soft_correct,
+                "turn_complete": soft_correct,
+                "next_action_required": soft_correct,
+                "random_mode_answer_evaluation": True,
+                "random_mode_answer_evaluation_source": (
+                    "curriculum_grounded_llm_soft_signal"
+                ),
+            })
+            retrieval.update({
+                "retrieval_method": "random_mode_micro_skill_answer_evaluation",
+                "answer_status": payload.get("answer_status"),
+                "micro_skill_id": bridge.get("micro_skill_id"),
+                "confidence": bridge.get("confidence"),
             })
 
     elif has_task and workflow_response and step_kind == "vocabulary_check":
