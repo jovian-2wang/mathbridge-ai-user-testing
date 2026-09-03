@@ -169,6 +169,277 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+
+# GitHub/macOS-style readability system for Student / Teacher / Parent.
+# UI-only: no tutoring, database, routing, or workflow changes.
+st.markdown(
+    """
+    <style>
+    /* =========================================================
+       MathBridge GitHub-like UI typography
+       Applies across Student, Teacher, Parent, Overview, forms,
+       chat, cards, sidebar, and dashboard views.
+       ========================================================= */
+
+    html,
+    body,
+    [data-testid="stAppViewContainer"],
+    [data-testid="stSidebar"],
+    [data-testid="stHeader"],
+    .stApp {
+        font-family:
+            -apple-system,
+            BlinkMacSystemFont,
+            "Segoe UI",
+            Helvetica,
+            Arial,
+            sans-serif !important;
+        -webkit-font-smoothing: antialiased !important;
+        text-rendering: optimizeLegibility !important;
+    }
+
+    /* ---------- Main body / Markdown ---------- */
+    [data-testid="stMarkdownContainer"] p,
+    [data-testid="stMarkdownContainer"] li,
+    [data-testid="stMarkdownContainer"] div:not([role="button"]) {
+        font-family:
+            -apple-system,
+            BlinkMacSystemFont,
+            "Segoe UI",
+            Helvetica,
+            Arial,
+            sans-serif !important;
+    }
+
+    [data-testid="stAppViewContainer"] p,
+    [data-testid="stAppViewContainer"] li,
+    [data-testid="stMarkdownContainer"] p,
+    [data-testid="stMarkdownContainer"] li {
+        font-size: 18px !important;
+        line-height: 1.62 !important;
+        font-weight: 400 !important;
+        letter-spacing: -0.01em !important;
+    }
+
+    /* ---------- Headings ---------- */
+    h1 {
+        font-size: 36px !important;
+        line-height: 1.18 !important;
+        font-weight: 700 !important;
+        letter-spacing: -0.035em !important;
+        margin-bottom: 0.75rem !important;
+    }
+
+    h2 {
+        font-size: 30px !important;
+        line-height: 1.22 !important;
+        font-weight: 700 !important;
+        letter-spacing: -0.025em !important;
+    }
+
+    h3 {
+        font-size: 25px !important;
+        line-height: 1.28 !important;
+        font-weight: 650 !important;
+        letter-spacing: -0.018em !important;
+    }
+
+    h4 {
+        font-size: 21px !important;
+        line-height: 1.32 !important;
+        font-weight: 650 !important;
+    }
+
+    /* ---------- Captions / helper text ---------- */
+    [data-testid="stCaptionContainer"] p,
+    [data-testid="stCaptionContainer"],
+    small {
+        font-size: 16px !important;
+        line-height: 1.5 !important;
+        font-weight: 400 !important;
+    }
+
+    /* ---------- Buttons ---------- */
+    .stButton > button,
+    [data-testid="stBaseButton-primary"],
+    [data-testid="stBaseButton-secondary"],
+    button[kind] {
+        font-family:
+            -apple-system,
+            BlinkMacSystemFont,
+            "Segoe UI",
+            Helvetica,
+            Arial,
+            sans-serif !important;
+        font-size: 17px !important;
+        font-weight: 600 !important;
+        min-height: 46px !important;
+        line-height: 1.2 !important;
+        padding: 0.65rem 1rem !important;
+        border-radius: 8px !important;
+    }
+
+    /* ---------- Text inputs / chat input ---------- */
+    input,
+    textarea,
+    [data-testid="stChatInput"] textarea,
+    [data-testid="stTextInput"] input {
+        font-family:
+            -apple-system,
+            BlinkMacSystemFont,
+            "Segoe UI",
+            Helvetica,
+            Arial,
+            sans-serif !important;
+        font-size: 17px !important;
+        line-height: 1.45 !important;
+        font-weight: 400 !important;
+    }
+
+    [data-testid="stChatInput"] {
+        min-height: 50px !important;
+    }
+
+    /* ---------- Labels / radio / checkbox ---------- */
+    label,
+    [role="radiogroup"] label,
+    [data-testid="stWidgetLabel"] p,
+    [data-testid="stWidgetLabel"] label {
+        font-family:
+            -apple-system,
+            BlinkMacSystemFont,
+            "Segoe UI",
+            Helvetica,
+            Arial,
+            sans-serif !important;
+        font-size: 18px !important;
+        line-height: 1.42 !important;
+        font-weight: 600 !important;
+    }
+
+    [role="radiogroup"] p,
+    [data-baseweb="checkbox"] + div,
+    [data-baseweb="radio"] + div {
+        font-size: 18px !important;
+    }
+
+    /* ---------- Selectbox / multiselect ---------- */
+    [data-baseweb="select"] *,
+    [data-baseweb="tag"] *,
+    [data-testid="stSelectbox"] *,
+    [data-testid="stMultiSelect"] * {
+        font-family:
+            -apple-system,
+            BlinkMacSystemFont,
+            "Segoe UI",
+            Helvetica,
+            Arial,
+            sans-serif !important;
+        font-size: 17px !important;
+    }
+
+    /* ---------- Tabs / radio navigation ---------- */
+    [data-baseweb="tab-list"] button,
+    [data-baseweb="tab"] {
+        font-size: 17px !important;
+        font-weight: 600 !important;
+    }
+
+    /* ---------- Expanders ---------- */
+    [data-testid="stExpander"] summary,
+    [data-testid="stExpander"] summary p {
+        font-size: 17px !important;
+        font-weight: 600 !important;
+        line-height: 1.4 !important;
+    }
+
+    /* ---------- Chat messages ---------- */
+    [data-testid="stChatMessage"] p,
+    [data-testid="stChatMessage"] li,
+    [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] p {
+        font-size: 18px !important;
+        line-height: 1.62 !important;
+        font-weight: 400 !important;
+    }
+
+    [data-testid="stChatMessage"] {
+        padding-top: 0.8rem !important;
+        padding-bottom: 0.8rem !important;
+    }
+
+    /* ---------- Sidebar ---------- */
+    [data-testid="stSidebar"] p,
+    [data-testid="stSidebar"] li,
+    [data-testid="stSidebar"] label,
+    [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {
+        font-size: 17px !important;
+        line-height: 1.52 !important;
+    }
+
+    [data-testid="stSidebar"] strong,
+    [data-testid="stSidebar"] b {
+        font-weight: 650 !important;
+    }
+
+    [data-testid="stSidebar"] .stButton > button {
+        font-size: 16.5px !important;
+        font-weight: 600 !important;
+        min-height: 44px !important;
+    }
+
+    /* ---------- Metrics ---------- */
+    [data-testid="stMetricLabel"] p,
+    [data-testid="stMetricLabel"] {
+        font-size: 16px !important;
+        font-weight: 600 !important;
+    }
+
+    [data-testid="stMetricValue"] {
+        font-size: 31px !important;
+        line-height: 1.15 !important;
+        font-weight: 700 !important;
+        letter-spacing: -0.025em !important;
+    }
+
+    [data-testid="stMetricDelta"] {
+        font-size: 15.5px !important;
+        font-weight: 600 !important;
+    }
+
+    /* ---------- Alerts / info / success boxes ---------- */
+    [data-testid="stAlert"] p,
+    [data-testid="stAlert"] li {
+        font-size: 17px !important;
+        line-height: 1.55 !important;
+    }
+
+    /* ---------- Dataframes / tables ---------- */
+    [data-testid="stDataFrame"],
+    [data-testid="stTable"] {
+        font-size: 16px !important;
+    }
+
+    /* ---------- Custom bordered containers / cards ---------- */
+    [data-testid="stVerticalBlockBorderWrapper"] p,
+    [data-testid="stVerticalBlockBorderWrapper"] li {
+        font-size: 17px !important;
+        line-height: 1.55 !important;
+    }
+
+    /* Reduce the "tiny-text" look by giving sections more breathing room. */
+    [data-testid="stVerticalBlock"] {
+        row-gap: 0.65rem !important;
+    }
+
+    hr {
+        margin-top: 1.35rem !important;
+        margin-bottom: 1.35rem !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 login.require_login()
 login.render_user_panel()
 _render_backend_status_for_debug()
