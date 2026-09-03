@@ -3,6 +3,7 @@ import re
 import os
 import time
 import json
+from fractions import Fraction
 from datetime import datetime, timezone
 from ai.grounding_agent import generate_grounding_panel
 import streamlit as st
@@ -911,6 +912,7 @@ def _activate_source_task(task: dict, *, reset_conversation: bool = True) -> Non
     )
     st.session_state.current_problem_text = _source_task_student_prompt(task)
     st.session_state.problem_solved = False
+    st.session_state.pending_scaffold_check = {}
     st.session_state.hint_level = 0
     st.session_state.curriculum_evidence = _source_task_evidence(task)
 
@@ -1724,10 +1726,10 @@ def _render_free_mode_quick_actions(student_id: str, student: dict) -> dict:
 
     with random_col:
         if st.button(
-            "🎲 Random Mode",
+            "💬 Free Math Help",
             use_container_width=True,
             key="random_mode_action",
-            help="Use the original free-form MathBridge tutoring mode.",
+            help="Ask any math question in the free-form MathBridge tutoring mode.",
         ):
             # Random Mode is exactly the original Free Math Help behavior.
             # Do not start a topic-review workflow and do not reset chat history.
@@ -1885,9 +1887,9 @@ def render():
         st.subheader("Student Chat: Math Support")
 
         if not st.session_state.get("course_mode", False):
-            st.markdown("**🎲 Random Mode**")
+            st.markdown("**💬 Free Math Help**")
             st.caption(
-                "Ask any math question below. This is the original free-form tutoring mode."
+                "Ask any math question below. MathBridge will support you in a free-form tutoring session."
             )
 
             if not st.session_state.get("chat_history"):
@@ -1930,10 +1932,10 @@ def render():
 
             with exit_col:
                 if st.button(
-                    "↩ Exit to Random Mode",
+                    "↩ Back to Free Math Help",
                     use_container_width=True,
                     key="exit_course_mode",
-                    help="Exit Course Mode and return to the original free-form tutoring mode.",
+                    help="Exit Course Mode and return to Free Math Help.",
                 ):
                     _exit_course_mode()
                     st.rerun()
@@ -2254,6 +2256,9 @@ def _init_state():
     if "random_skill_learning_states" not in st.session_state:
         st.session_state.random_skill_learning_states = {}
 
+    if "pending_scaffold_check" not in st.session_state:
+        st.session_state.pending_scaffold_check = {}
+
 
 def _save_student_session_state(student_id: str):
     """Save the selected student's temporary browser state."""
@@ -2378,6 +2383,9 @@ def _save_student_session_state(student_id: str):
             ).items()
             if isinstance(state, dict)
         },
+        "pending_scaffold_check": dict(
+            st.session_state.get("pending_scaffold_check", {}) or {}
+        ),
     }
 
 
@@ -2526,6 +2534,9 @@ def _on_student_change():
         ).items()
         if isinstance(state, dict)
     }
+    st.session_state.pending_scaffold_check = dict(
+        new_state.get("pending_scaffold_check", {}) or {}
+    )
 
     st.session_state.active_student_id = new_student_id
     st.session_state.student_id = new_student_id
@@ -3308,9 +3319,135 @@ def _looks_like_division_problem_text(text: str) -> bool:
         )
     )
 
+
+def _first_numeric_fraction(text: str) -> Fraction | None:
+    match = re.search(
+        r"-?\d+(?:\.\d+)?(?:\s*/\s*-?\d+(?:\.\d+)?)?",
+        str(text or "").strip(),
+    )
+    if not match:
+        return None
+
+    token = match.group(0).replace(" ", "")
+    try:
+        if "/" in token:
+            left, right = token.split("/", 1)
+            denominator = Fraction(right)
+            if denominator == 0:
+                return None
+            return Fraction(left) / denominator
+        return Fraction(token)
+    except Exception:
+        return None
+
+
+
+def _first_ratio_pair(text: str) -> tuple[Fraction, Fraction] | None:
+    match = re.search(
+        r"(?<!\\d)([-+]?\\d+(?:\\.\\d+)?)\\s*(?::|/|to)\\s*"
+        r"([-+]?\\d+(?:\\.\\d+)?)(?!\\d)",
+        str(text or ""),
+        flags=re.IGNORECASE,
+    )
+    if not match:
+        return None
+    try:
+        left = Fraction(match.group(1))
+        right = Fraction(match.group(2))
+    except Exception:
+        return None
+    if right == 0:
+        return None
+    return left, right
+
+
+def _evaluate_pending_scaffold_answer(user_text: str) -> dict:
+    """Local scaffold check: zero LLM calls and zero database calls."""
+    check = st.session_state.get("pending_scaffold_check")
+    if not isinstance(check, dict) or not check:
+        return {"handled": False}
+
+    if not _looks_like_answer_attempt_turn(user_text):
+        return {"handled": False}
+
+    kind = str(check.get("kind") or "").strip().lower()
+    operands = check.get("operands")
+    if not isinstance(operands, list) or len(operands) != 2:
+        st.session_state.pending_scaffold_check = {}
+        return {"handled": False}
+
+    try:
+        left = Fraction(str(operands[0]))
+        right = Fraction(str(operands[1]))
+    except Exception:
+        st.session_state.pending_scaffold_check = {}
+        return {"handled": False}
+
+    if kind == "ordered_ratio":
+        student_pair = _first_ratio_pair(user_text)
+        if student_pair is None or right == 0:
+            return {"handled": False}
+
+        student_left, student_right = student_pair
+        # Preserve requested order while accepting mathematically equivalent
+        # ratios such as 10:4 for an expected 5:2.
+        correct = (
+            student_right != 0
+            and student_left * right == student_right * left
+        )
+        return {
+            "handled": True,
+            "correct": bool(correct),
+            "kind": "ordered_ratio",
+            "expected_ratio": f"{float(left):g}:{float(right):g}",
+            "student_ratio": f"{float(student_left):g}:{float(student_right):g}",
+            "operands": [float(left), float(right)],
+            "unit": str(check.get("unit") or "").strip(),
+        }
+
+    if kind != "arithmetic":
+        st.session_state.pending_scaffold_check = {}
+        return {"handled": False}
+
+    operation = str(check.get("operation") or "").strip().lower()
+    if operation not in {"add", "subtract", "multiply", "divide"}:
+        st.session_state.pending_scaffold_check = {}
+        return {"handled": False}
+
+    if operation == "add":
+        expected, symbol = left + right, "+"
+    elif operation == "subtract":
+        expected, symbol = left - right, "-"
+    elif operation == "multiply":
+        expected, symbol = left * right, "×"
+    else:
+        if right == 0:
+            st.session_state.pending_scaffold_check = {}
+            return {"handled": False}
+        expected, symbol = left / right, "÷"
+
+    student_value = _first_numeric_fraction(user_text)
+    if student_value is None:
+        return {"handled": False}
+
+    return {
+        "handled": True,
+        "correct": student_value == expected,
+        "kind": "arithmetic",
+        "operation": operation,
+        "operands": [float(left), float(right)],
+        "expression": f"{float(left):g} {symbol} {float(right):g}",
+        "expected_value": float(expected),
+        "student_value": float(student_value),
+        "unit": str(check.get("unit") or "").strip(),
+    }
+
+
 def _reply(user_text: str):
     timings = {}
     total_start = time.perf_counter()
+
+    scaffold_validation = _evaluate_pending_scaffold_answer(user_text)
 
     # ---------------------------------------------------------
     # Grade Scope Guard
@@ -3676,6 +3813,7 @@ def _reply(user_text: str):
     if is_new_problem_turn:
         st.session_state.current_problem_text = user_text.strip()
         st.session_state.problem_solved = False
+        st.session_state.pending_scaffold_check = {}
         st.session_state.hint_level = 0
 
         # Random Mode stays free-form in the UI, but a NEW problem is attached
@@ -3759,9 +3897,23 @@ def _reply(user_text: str):
     # ---------------------------------
     # Authoritative approved-task validation
     # ---------------------------------
-    approved_validation = _evaluate_approved_task_response(
-        active_source_task,
-        user_text,
+    approved_validation = (
+        {
+            "handled": False,
+            "is_answer_attempt": False,
+            "is_correct": None,
+            "task_complete": False,
+            "answer_status": "scaffold_answer_not_full_task",
+            "feedback": "",
+            "misconception": None,
+            "validator_source": "local_scaffold",
+            "raw_result": {},
+        }
+        if scaffold_validation.get("handled")
+        else _evaluate_approved_task_response(
+            active_source_task,
+            user_text,
+        )
     )
 
     if (
@@ -3844,6 +3996,13 @@ def _reply(user_text: str):
             # Exact Random-task validation must validate only what the child typed.
             kwargs["curriculum_answer_text"] = user_text
 
+        if "scaffold_validation" in tutor_params:
+            kwargs["scaffold_validation"] = dict(
+                scaffold_validation
+                if isinstance(scaffold_validation, dict)
+                else {}
+            )
+
         if (
             "curriculum_learning_state" in tutor_params
             and random_bridge_micro_skill_id
@@ -3925,6 +4084,18 @@ def _reply(user_text: str):
                 **kwargs,
             )
         )
+
+    returned_scaffold_check = response_payload.get("scaffold_check")
+    returned_scaffold_check = (
+        dict(returned_scaffold_check)
+        if isinstance(returned_scaffold_check, dict)
+        else {}
+    )
+
+    if scaffold_validation.get("handled"):
+        st.session_state.pending_scaffold_check = returned_scaffold_check
+    elif returned_scaffold_check:
+        st.session_state.pending_scaffold_check = returned_scaffold_check
 
     returned_task_learning_state = response_payload.get("learning_state")
     if (
@@ -4051,9 +4222,13 @@ def _reply(user_text: str):
             ):
                 answer = validator_feedback
 
-    elif not answer_is_correct and not post_solve_deepen_turn:
-        # Only free-form / non-approved problems may use this fallback.
-        # A post-solve explanation is not another answer attempt.
+    elif (
+        not answer_is_correct
+        and not post_solve_deepen_turn
+        and not scaffold_validation.get("handled")
+    ):
+        # A post-solve explanation or an intermediate arithmetic scaffold is
+        # not a whole-problem correctness judgment.
         answer_is_correct = _looks_like_correct_confirmation(
             answer
         )
@@ -4076,6 +4251,7 @@ def _reply(user_text: str):
             ),
         )
         st.session_state.problem_solved = True
+        st.session_state.pending_scaffold_check = {}
 
     # Hint usage is counted from the tutoring pipeline outcome, not from a
     # hard-coded phrase list. A typed student turn counts as help use when:
@@ -4100,6 +4276,7 @@ def _reply(user_text: str):
         and not answer_is_correct
         and not _is_similar_problem_request(user_text)
         and not post_solve_deepen_turn
+        and not scaffold_validation.get("handled")
     )
 
     if counted_as_support_request:
