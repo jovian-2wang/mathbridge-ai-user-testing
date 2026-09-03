@@ -1527,38 +1527,12 @@ def _render_contextualization_setup(
     submit_label: str = "💾 Save Practice Preferences",
     open_chat_after_save: bool = False,
 ) -> dict:
-    """Lightweight student-facing personalization controls.
-
-    Student choices are intentionally limited to:
-    - language,
-    - personalization mode,
-    - up to three interests.
-
-    Existing hidden learner/curriculum/strategy fields remain in the stored
-    profile and can still be used by teacher/system logic.
-    """
+    """Simple student settings: language + interests only."""
     profile = get_context_profile(student)
     learner = (
         profile.get("learner")
         if isinstance(profile.get("learner"), dict)
         else {}
-    )
-
-    mode_options = {
-        "Original STAAR style": "original",
-        "Use my interests": "use_interests",
-        "Surprise me": "surprise",
-    }
-    stored_mode = str(
-        profile.get("personalization_mode") or "use_interests"
-    ).strip()
-    current_mode_label = next(
-        (
-            label
-            for label, key in mode_options.items()
-            if key == stored_mode
-        ),
-        "Use my interests",
     )
 
     interest_options = [
@@ -1587,7 +1561,6 @@ def _render_contextualization_setup(
         if option.casefold() in stored_interests
     ]
 
-    # Preserve common legacy demo interests in the new controlled UI.
     legacy_aliases = {
         "video games": "Games",
         "games": "Games",
@@ -1617,57 +1590,36 @@ def _render_contextualization_setup(
             st.markdown(f"#### {heading}")
 
         st.caption(
-            "Choose how practice problems should feel. "
-            "The math stays the same; only the story context may change."
+            "Choose your language and interests. "
+            "MathBridge may use your interests to make practice examples feel more familiar."
         )
 
         with st.form(f"personalized_practice_form_{student_id}"):
-            left, right = st.columns(2)
+            language_options = list(STUDENT_LANGUAGE_MODE_OPTIONS)
+            current_language = normalize_language_preference(
+                learner.get("language_preference", "English")
+            )
 
-            with left:
-                language_options = list(STUDENT_LANGUAGE_MODE_OPTIONS)
-                current_language = normalize_language_preference(
-                    learner.get("language_preference", "English")
-                )
-                language_preference = st.selectbox(
-                    "Language",
-                    options=language_options,
-                    index=(
-                        language_options.index(current_language)
-                        if current_language in language_options
-                        else 0
-                    ),
-                )
+            language_preference = st.selectbox(
+                "Language",
+                options=language_options,
+                index=(
+                    language_options.index(current_language)
+                    if current_language in language_options
+                    else 0
+                ),
+            )
 
-            with right:
-                personalization_mode_label = st.radio(
-                    "Practice style",
-                    options=list(mode_options),
-                    index=list(mode_options).index(current_mode_label),
-                )
-
-            selected_interests = list(current_interests[:3])
-
-            if personalization_mode_label == "Use my interests":
-                selected_interests = st.multiselect(
-                    "Choose up to 3 interests",
-                    options=interest_options,
-                    default=current_interests[:3],
-                    max_selections=3,
-                    help=(
-                        "MathBridge may use one of these contexts when it "
-                        "rewrites a reviewed practice problem."
-                    ),
-                )
-            elif personalization_mode_label == "Surprise me":
-                st.caption(
-                    "MathBridge will choose a safe everyday context for each "
-                    "personalized practice problem."
-                )
-            else:
-                st.caption(
-                    "Practice problems will keep their original reviewed wording."
-                )
+            selected_interests = st.multiselect(
+                "My interests (choose up to 3)",
+                options=interest_options,
+                default=current_interests[:3],
+                max_selections=3,
+                help=(
+                    "MathBridge may use these interests when it creates or "
+                    "contextualizes practice examples."
+                ),
+            )
 
             submitted = st.form_submit_button(
                 submit_label,
@@ -1676,54 +1628,44 @@ def _render_contextualization_setup(
             )
 
         if submitted:
-            selected_mode = mode_options[personalization_mode_label]
+            updated_profile = dict(profile)
+            updated_learner = dict(learner)
+            updated_learner["language_preference"] = (
+                normalize_language_preference(language_preference)
+            )
+            updated_profile["learner"] = updated_learner
+            updated_profile["interests"] = list(selected_interests)
 
-            if selected_mode == "use_interests" and not selected_interests:
-                st.warning("Choose at least one interest before saving.")
-            else:
-                updated_profile = dict(profile)
-                updated_learner = dict(learner)
-                updated_learner["language_preference"] = (
-                    normalize_language_preference(language_preference)
-                )
-                updated_profile["learner"] = updated_learner
-                updated_profile["personalization_mode"] = selected_mode
+            # Compatibility only: no extra setting is shown to students.
+            updated_profile["personalization_mode"] = (
+                "use_interests"
+                if selected_interests
+                else "original"
+            )
 
-                if selected_mode == "use_interests":
-                    updated_profile["interests"] = list(selected_interests)
+            student = update_context_profile(
+                student_id,
+                updated_profile,
+            )
+            st.success("Settings saved.")
 
-                student = update_context_profile(
-                    student_id,
-                    updated_profile,
-                )
-                st.success("Practice preferences saved.")
+            if open_chat_after_save:
+                st.session_state.view = "student"
 
-                if open_chat_after_save:
-                    st.session_state.view = "student"
+            st.rerun()
 
-                st.rerun()
-
-        saved_mode = str(
-            profile.get("personalization_mode") or "use_interests"
-        )
-        saved_label = next(
-            (
-                label
-                for label, key in mode_options.items()
-                if key == saved_mode
-            ),
-            "Use my interests",
-        )
-        st.caption(f"Current mode: {saved_label}")
-        if saved_mode == "use_interests":
-            interests = [
-                str(item)
-                for item in (profile.get("interests") or [])[:3]
-            ]
-            if interests:
-                st.caption("Interests: " + " · ".join(interests))
+        interests = [
+            str(item)
+            for item in (profile.get("interests") or [])[:3]
+            if str(item).strip()
+        ]
+        if interests:
+            st.caption("Saved interests: " + " · ".join(interests))
+        else:
+            st.caption("Saved interests: none")
 
     return student
+
 
 
 def _render_free_mode_quick_actions(student_id: str, student: dict) -> dict:
