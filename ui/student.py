@@ -1523,6 +1523,9 @@ def _render_contextualization_setup(
     student: dict,
     *,
     embedded: bool = False,
+    heading: str = "🌟 Personalize My Practice",
+    submit_label: str = "💾 Save Practice Preferences",
+    open_chat_after_save: bool = False,
 ) -> dict:
     """Lightweight student-facing personalization controls.
 
@@ -1606,12 +1609,12 @@ def _render_contextualization_setup(
     panel = (
         st.container(border=True)
         if embedded
-        else st.expander("🌟 Personalize My Practice", expanded=False)
+        else st.expander(heading, expanded=False)
     )
 
     with panel:
         if embedded:
-            st.markdown("#### 🌟 Personalize My Practice")
+            st.markdown(f"#### {heading}")
 
         st.caption(
             "Choose how practice problems should feel. "
@@ -1667,7 +1670,7 @@ def _render_contextualization_setup(
                 )
 
             submitted = st.form_submit_button(
-                "💾 Save Practice Preferences",
+                submit_label,
                 type="primary",
                 use_container_width=True,
             )
@@ -1694,6 +1697,10 @@ def _render_contextualization_setup(
                     updated_profile,
                 )
                 st.success("Practice preferences saved.")
+
+                if open_chat_after_save:
+                    st.session_state.view = "student"
+
                 st.rerun()
 
         saved_mode = str(
@@ -1720,20 +1727,21 @@ def _render_contextualization_setup(
 
 
 def _render_free_mode_quick_actions(student_id: str, student: dict) -> dict:
-    """Expose the two real modes without creating a new review workflow."""
-    st.markdown("**Quick learning actions**")
-    random_col, course_col, prefs_col = st.columns(3)
+    """Keep Chat actions focused only on learning actions.
 
-    with random_col:
+    Student preferences live on Overview / My Learning Profile, not beside
+    learning-mode buttons.
+    """
+    st.markdown("**Quick learning actions**")
+    free_col, course_col = st.columns(2)
+
+    with free_col:
         if st.button(
             "💬 Free Math Help",
             use_container_width=True,
             key="random_mode_action",
             help="Ask any math question in the free-form MathBridge tutoring mode.",
         ):
-            # Random Mode is exactly the original Free Math Help behavior.
-            # Do not start a topic-review workflow and do not reset chat history.
-            st.session_state.practice_preferences_open = False
             if st.session_state.get("course_mode", False):
                 _exit_course_mode()
             st.rerun()
@@ -1744,28 +1752,48 @@ def _render_free_mode_quick_actions(student_id: str, student: dict) -> dict:
             use_container_width=True,
             key="review_today_math_course",
         ):
-            st.session_state.practice_preferences_open = False
             _enter_course_mode()
             st.rerun()
 
-    with prefs_col:
-        if st.button(
-            "🌟 Personalize My Practice",
-            use_container_width=True,
-            key="open_practice_preferences",
-        ):
-            st.session_state.practice_preferences_open = not bool(
-                st.session_state.get("practice_preferences_open", False)
-            )
-
-    if st.session_state.get("practice_preferences_open", False):
-        student = _render_contextualization_setup(
-            student_id,
-            student,
-            embedded=True,
-        )
-
     return student
+
+
+def render_student_overview_settings() -> None:
+    """Student Overview = fixed learning-profile/settings screen.
+
+    This reuses the same stored context profile used by tutoring. No duplicate
+    preference store is created.
+    """
+    _init_state()
+
+    student_ids = get_allowed_student_ids()
+    if not student_ids:
+        load_student("alex")
+        student_ids = ["alex"]
+
+    student_id = student_ids[0]
+    st.session_state.active_student_id = student_id
+    st.session_state.student_id = student_id
+
+    student = load_student(student_id)
+    student_name = student.get("name", student_id.capitalize())
+
+    st.caption(f"Student Profile: {student_name}")
+    st.title("My Learning Profile")
+    st.write(
+        "Choose how you want MathBridge to support your practice. "
+        "You can return to Overview later if you want to change these settings."
+    )
+
+    _render_contextualization_setup(
+        student_id,
+        student,
+        embedded=True,
+        heading="Practice Settings",
+        submit_label="💾 Save Settings & Open Student Chat",
+        open_chat_after_save=True,
+    )
+
 
 def render():
     _init_state()

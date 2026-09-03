@@ -1,5 +1,7 @@
 import streamlit as st
 
+from ui import student as student_ui
+
 
 _HERO_STYLE = """
 <style>
@@ -210,6 +212,12 @@ def _nav_buttons() -> None:
 
 def render():
     st.markdown(_HERO_STYLE, unsafe_allow_html=True)
+
+    # Student Overview is a fixed learning-profile/settings screen.
+    # The promotional showcase landing remains available for non-student roles.
+    if st.session_state.get("role") == "Student":
+        student_ui.render_student_overview_settings()
+        return
 
     st.markdown(
         """
