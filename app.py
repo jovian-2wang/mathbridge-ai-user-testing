@@ -63,6 +63,112 @@ st.set_page_config(
     page_icon="🧮",
     layout="wide",
 )
+
+st.markdown(
+    """
+    <style>
+    /* ---------------------------------------------------------
+       MathBridge readability pass
+       Feedback: text across the app was too small.
+       UI-only change: no tutoring, database, or workflow logic.
+       --------------------------------------------------------- */
+
+    /* Main page text */
+    [data-testid="stAppViewContainer"] p,
+    [data-testid="stAppViewContainer"] li {
+        font-size: 17px !important;
+        line-height: 1.55 !important;
+    }
+
+    /* Chat messages */
+    [data-testid="stChatMessage"] p,
+    [data-testid="stChatMessage"] li {
+        font-size: 17px !important;
+        line-height: 1.58 !important;
+    }
+
+    /* Buttons / quick learning actions */
+    .stButton > button,
+    [data-testid="stBaseButton-primary"],
+    [data-testid="stBaseButton-secondary"] {
+        font-size: 16px !important;
+        min-height: 42px !important;
+        padding-top: 0.55rem !important;
+        padding-bottom: 0.55rem !important;
+    }
+
+    /* Text inputs and chat input */
+    input,
+    textarea,
+    [data-testid="stChatInput"] textarea {
+        font-size: 16px !important;
+        line-height: 1.45 !important;
+    }
+
+    /* Select boxes / dropdowns */
+    [data-baseweb="select"] {
+        font-size: 16px !important;
+    }
+
+    /* Radio / checkbox / form labels */
+    label,
+    [role="radiogroup"] label {
+        font-size: 16px !important;
+    }
+
+    /* Captions and helper text: larger, but still secondary */
+    [data-testid="stCaptionContainer"] p,
+    small {
+        font-size: 15px !important;
+        line-height: 1.45 !important;
+    }
+
+    /* Sidebar */
+    [data-testid="stSidebar"] p,
+    [data-testid="stSidebar"] li,
+    [data-testid="stSidebar"] label {
+        font-size: 15.5px !important;
+        line-height: 1.5 !important;
+    }
+
+    [data-testid="stSidebar"] .stButton > button {
+        font-size: 15.5px !important;
+        min-height: 42px !important;
+    }
+
+    /* Section hierarchy */
+    h1 {
+        font-size: 34px !important;
+        line-height: 1.2 !important;
+    }
+
+    h2 {
+        font-size: 28px !important;
+        line-height: 1.25 !important;
+    }
+
+    h3 {
+        font-size: 22px !important;
+        line-height: 1.3 !important;
+    }
+
+    h4 {
+        font-size: 19px !important;
+        line-height: 1.35 !important;
+    }
+
+    /* Metrics should remain easy to scan */
+    [data-testid="stMetricLabel"] {
+        font-size: 15px !important;
+    }
+
+    [data-testid="stMetricValue"] {
+        font-size: 30px !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 login.require_login()
 login.render_user_panel()
 _render_backend_status_for_debug()
