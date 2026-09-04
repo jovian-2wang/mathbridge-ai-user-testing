@@ -84,22 +84,6 @@ def _safe_join(values, fallback: str = "—") -> str:
     return ", ".join(cleaned) if cleaned else fallback
 
 
-def _render_delta_badge(delta_text: str, delta_value) -> None:
-    try:
-        numeric = float(delta_value)
-    except (TypeError, ValueError):
-        st.info(delta_text)
-        return
-
-    if numeric > 0:
-        st.success(delta_text)
-    elif numeric < 0:
-        st.error(delta_text)
-    else:
-        st.info(delta_text)
-
-
-
 def _as_clean_list(value) -> list[str]:
     if isinstance(value, list):
         return [str(item).strip() for item in value if str(item).strip()]
@@ -413,7 +397,7 @@ def _render_instructional_level_and_staar_plan(
     *,
     student: dict,
     signals: dict,
-    student_name: str,
+    teacher_insights: dict,
 ) -> None:
     diagnosis = _current_diagnosis(signals)
 
@@ -479,6 +463,7 @@ def _render_instructional_level_and_staar_plan(
     st.markdown("### Skill Path")
     g6_status, g5_status, g4_status = _skill_path_statuses(level)
     p1, p2, p3 = st.columns(3)
+    missing = _as_clean_list(diagnosis.get("missing_prerequisite_skills"))
 
     with p1:
         with st.container(border=True):
@@ -489,9 +474,6 @@ def _render_instructional_level_and_staar_plan(
     with p2:
         with st.container(border=True):
             st.markdown("#### Grade 5")
-            missing = _as_clean_list(
-                diagnosis.get("missing_prerequisite_skills")
-            )
             grade5_items = [
                 item for item in missing
                 if "grade 5" in item.casefold() or "g5" in item.casefold()
@@ -506,9 +488,6 @@ def _render_instructional_level_and_staar_plan(
     with p3:
         with st.container(border=True):
             st.markdown("#### Grade 4")
-            missing = _as_clean_list(
-                diagnosis.get("missing_prerequisite_skills")
-            )
             grade4_items = [
                 item for item in missing
                 if "grade 4" in item.casefold() or "g4" in item.casefold()
@@ -572,7 +551,22 @@ def _render_instructional_level_and_staar_plan(
                 )
             )
 
-    missing = _as_clean_list(diagnosis.get("missing_prerequisite_skills"))
+    # Keep only grouping and watch-next guidance that is not duplicated above.
+    small_grouping = _first_text(teacher_insights.get("small_grouping"))
+    watch_for = _first_text(teacher_insights.get("watch_for"))
+    if small_grouping or watch_for:
+        x1, x2 = st.columns(2)
+        with x1:
+            if small_grouping:
+                with st.container(border=True):
+                    st.markdown("#### Differentiation / Grouping")
+                    st.write(small_grouping)
+        with x2:
+            if watch_for:
+                with st.container(border=True):
+                    st.markdown("#### Watch Next")
+                    st.write(watch_for)
+
     if missing:
         with st.container(border=True):
             st.markdown("#### Prerequisite Skills to Prioritize")
@@ -598,160 +592,142 @@ def _render_instructional_level_and_staar_plan(
         )
 
 
-def _render_skill_diagnosis_card(signals: dict) -> None:
-    diagnosis = signals.get("skill_diagnosis") or {}
-
-    st.subheader("Skill Diagnosis")
-    st.caption(
-        "Skill-level evidence inferred from the latest tutoring interaction. These are tutoring signals, not a formal assessment."
-    )
-
-    if not isinstance(diagnosis, dict) or not diagnosis:
-        st.info("No skill diagnosis has been recorded yet. Ask the student to complete one tutoring interaction first.")
-        return
-
-    top1, top2, top3, top4 = st.columns(4)
-
-    with top1:
-        with st.container(border=True):
-            st.caption("Target Skill")
-            st.markdown(f"### {diagnosis.get('target_skill') or '—'}")
-
-    with top2:
-        with st.container(border=True):
-            st.caption("Mastery Judgment")
-            st.markdown(f"### {diagnosis.get('mastery_judgment') or '—'}")
-
-    with top3:
-        with st.container(border=True):
-            st.caption("Likely Gap Level")
-            st.markdown(f"### {diagnosis.get('grade_level_of_gap') or '—'}")
-
-    with top4:
-        with st.container(border=True):
-            st.caption("Confidence")
-            st.markdown(f"### {diagnosis.get('confidence') or '—'}")
-
-    focus = diagnosis.get("diagnostic_focus")
-    if focus:
-        st.caption(f"Diagnostic focus: {focus}")
-
-    q_col, action_col = st.columns([1, 1])
-    with q_col:
-        with st.container(border=True):
-            st.markdown("#### Next Diagnostic Question")
-            st.write(diagnosis.get("next_diagnostic_question") or "—")
-
-    with action_col:
-        with st.container(border=True):
-            st.markdown("#### Specific Teacher Action")
-            st.write(
-                diagnosis.get("specific_teacher_action")
-                or diagnosis.get("teacher_note")
-                or "Ask the diagnostic question before giving a procedure."
-            )
-
-    practice_task = diagnosis.get("practice_task")
-    if practice_task:
-        with st.container(border=True):
-            st.markdown("#### Mini Practice Task")
-            st.write(practice_task)
-
-    detail1, detail2 = st.columns(2)
-
-    with detail1:
-        with st.container(border=True):
-            st.markdown("#### Missing Prerequisite Skills")
-            missing = diagnosis.get("missing_prerequisite_skills") or []
-            if missing:
-                for item in missing[:5]:
-                    st.markdown(f"- {item}")
-            else:
-                st.write("No prerequisite gap recorded yet.")
-
-    with detail2:
-        with st.container(border=True):
-            st.markdown("#### Possible Misconceptions")
-            misconceptions = diagnosis.get("possible_misconceptions") or []
-            if misconceptions:
-                for item in misconceptions[:5]:
-                    st.markdown(f"- {item}")
-            else:
-                st.write("No clear misconception recorded yet.")
-
-    evidence = diagnosis.get("evidence") or []
-    if evidence:
-        with st.expander("Evidence used", expanded=False):
-            for item in evidence[:5]:
-                st.markdown(f"- {item}")
-
-    teacher_note = diagnosis.get("teacher_note")
-    if teacher_note:
-        st.info(teacher_note)
-
-
-
-def _render_contextualized_teaching_insight(
+def _render_personalize_instruction(
     student: dict,
     teacher_insights: dict,
 ) -> None:
     profile = get_context_profile(student)
     learner = profile.get("learner", {})
     strategy = profile.get("contextualization_strategy", {})
-
     insight = teacher_insights.get("contextualized_teaching_insight") or {}
 
-    st.subheader("Contextualized Teaching Insight")
-    st.caption(
-        "How the learner context can shape the next explanation, example, or support move."
+    preferred_contexts = (
+        insight.get("recommended_contexts")
+        or profile.get("real_world_contexts")
+        or []
+    )
+    support_style = _first_text(
+        insight.get("support_style"),
+        strategy.get("visual_style"),
+        _safe_join(learner.get("learning_style")),
+        "Use clear, step-by-step support.",
+    )
+    teaching_move = _first_text(
+        insight.get("next_teacher_move"),
+        insight.get("summary"),
+        "Use a familiar context while keeping the original curriculum objective.",
     )
 
-    top1, top2, top3 = st.columns(3)
+    st.subheader("How to Personalize Instruction")
+    st.caption(
+        "A short, actionable view of the student's preferred context and support style."
+    )
 
-    with top1:
+    c1, c2, c3 = st.columns(3)
+    with c1:
         with st.container(border=True):
-            st.caption("Learner Context")
-            st.markdown(
-                f"**Grade {learner.get('grade_level', '6')} · "
-                f"{learner.get('math_confidence', 'medium')} confidence**"
-            )
-            st.write(_safe_join(learner.get("learning_style")))
+            st.markdown("#### Preferred Context")
+            st.write(_safe_join(preferred_contexts))
 
-    with top2:
+    with c2:
         with st.container(border=True):
-            st.caption("Real-Life Contexts")
-            st.markdown("**Preferred examples**")
-            st.write(_safe_join(profile.get("real_world_contexts")))
-
-    with top3:
-        with st.container(border=True):
-            st.caption("Learning Needs")
-            st.markdown("**Current support targets**")
-            st.write(_safe_join(profile.get("learning_needs")))
-
-    with st.container(border=True):
-        st.markdown("#### Recommended Contextualization Move")
-
-        summary = insight.get("summary") or (
-            "Use the learner profile to choose familiar examples while keeping the original curriculum objective."
-        )
-        st.info(summary)
-
-        recommended_contexts = insight.get("recommended_contexts") or profile.get("real_world_contexts", [])
-        if recommended_contexts:
-            st.markdown("**Recommended contexts**")
-            st.write(_safe_join(recommended_contexts))
-
-        support_style = insight.get("support_style") or strategy.get("visual_style")
-        if support_style:
-            st.markdown("**Support style**")
+            st.markdown("#### Support Style")
             st.write(support_style)
 
-        next_teacher_move = insight.get("next_teacher_move")
-        if next_teacher_move:
-            st.markdown("**Next teacher move**")
-            st.write(next_teacher_move)
+    with c3:
+        with st.container(border=True):
+            st.markdown("#### Teaching Move")
+            st.write(teaching_move)
 
+
+def _render_mastery_map(mastery: dict) -> None:
+    st.subheader("Skill Progress Overview")
+    st.caption(
+        "Preliminary skill estimates from tutoring interactions, not formal assessment scores."
+    )
+
+    if not mastery:
+        st.info("No mastery scores are available.")
+        return
+
+    for skill, score in mastery.items():
+        try:
+            safe_score = max(0, min(int(score), 100))
+        except (TypeError, ValueError):
+            continue
+
+        if safe_score >= 75:
+            status_icon = "🟢"
+            status_text = "Proficient"
+        elif safe_score >= 50:
+            status_icon = "🟡"
+            status_text = "Developing"
+        else:
+            status_icon = "🔴"
+            status_text = "Needs support"
+
+        st.markdown(f"**{status_icon} {skill} — {safe_score}%**")
+        st.progress(safe_score / 100)
+        st.caption(status_text)
+
+
+def _render_recent_learning_history(
+    signals_history: list,
+    mastery_history: list,
+) -> None:
+    with st.expander("Recent Learning History", expanded=False):
+        st.caption(
+            "Recent tutoring signals and mastery changes are grouped here so they do not "
+            "repeat the current diagnosis on the main dashboard."
+        )
+
+        st.markdown("#### Recent Signals")
+        if signals_history:
+            for record in reversed(signals_history[-5:]):
+                timestamp = record.get("timestamp", "Time not recorded")
+                concept = record.get("concept", "Unknown concept")
+                with st.container(border=True):
+                    st.markdown(f"**{concept}**")
+                    st.caption(timestamp)
+                    misconception = record.get("misconception")
+                    if misconception:
+                        st.markdown(f"**Misconception:** {misconception}")
+                    st.markdown(
+                        f"**Hint usage:** {record.get('hints_used', 'Not recorded')}"
+                    )
+                    next_support = record.get("next_support")
+                    if next_support:
+                        st.markdown(f"**Next support:** {next_support}")
+                    history_diagnosis = record.get("skill_diagnosis") or {}
+                    if isinstance(history_diagnosis, dict) and history_diagnosis:
+                        diagnosed_skill = history_diagnosis.get("target_skill")
+                        if diagnosed_skill:
+                            st.markdown(f"**Diagnosed skill:** {diagnosed_skill}")
+        else:
+            st.caption("No historical signals have been saved yet.")
+
+        st.markdown("#### Recent Mastery Changes")
+        if mastery_history:
+            for update in reversed(mastery_history[-5:]):
+                skill = update.get("skill", "Unknown skill")
+                old_score = update.get("old_score", "—")
+                new_score = update.get("new_score", "—")
+                delta = update.get("delta", 0)
+                timestamp = update.get("timestamp", "Time not recorded")
+                evidence = update.get("evidence", [])
+
+                with st.container(border=True):
+                    st.markdown(
+                        f"**{skill}: {old_score}% → {new_score}% "
+                        f"({_format_delta(delta)})**"
+                    )
+                    st.caption(timestamp)
+                    if evidence:
+                        st.markdown("**Evidence used:**")
+                        for item in evidence[:5]:
+                            st.markdown(f"- {item}")
+        else:
+            st.caption("No mastery updates have been recorded yet.")
 
 
 def render():
@@ -767,11 +743,11 @@ def render():
     }
 
     active_student_id = st.session_state.get("student_id", "alex")
-
-    if active_student_id in student_ids:
-        default_index = student_ids.index(active_student_id)
-    else:
-        default_index = 0
+    default_index = (
+        student_ids.index(active_student_id)
+        if active_student_id in student_ids
+        else 0
+    )
 
     selected_student_id = st.selectbox(
         "Select a student",
@@ -796,40 +772,10 @@ def render():
 
     saved_signals = student.get("current_signals") or {}
     signals = live_signals or saved_signals
-
     signals_history = student.get("signals_history", [])
     mastery = student.get("mastery", {})
     mastery_history = student.get("mastery_history", [])
     student_name = student.get("name", student_id.capitalize())
-
-    topic = signals.get("concept") or student.get(
-        "current_topic",
-        "No topic recorded",
-    )
-    engagement = signals.get("engagement") or "No recent data"
-
-    if mastery_history:
-        latest_mastery = mastery_history[-1]
-        latest_skill = latest_mastery.get(
-            "skill",
-            "Latest skill",
-        )
-        latest_score = latest_mastery.get(
-            "new_score",
-            "—",
-        )
-        latest_delta = latest_mastery.get("delta", 0)
-
-        trend_status = f"{latest_skill}: {latest_score}%"
-        trend_delta = f"{_format_delta(latest_delta)} points"
-    else:
-        trend_status = "No mastery updates yet"
-        trend_delta = None
-
-    if mastery:
-        support_skill = min(mastery, key=mastery.get)
-    else:
-        support_skill = "No mastery data"
 
     teacher_insights = _cached_teacher_insights(
         _student_json_for_agent(student)
@@ -843,257 +789,15 @@ def render():
     _render_instructional_level_and_staar_plan(
         student=student,
         signals=signals,
-        student_name=student_name,
+        teacher_insights=teacher_insights,
     )
 
     st.divider()
-    st.subheader("Additional Learning Snapshot")
-
-    col1, col2, col3, col4 = st.columns(4)
-
-    with col1:
-        with st.container(border=True):
-            st.caption("Topic Focus")
-            st.markdown(f"### {topic}")
-
-    with col2:
-        with st.container(border=True):
-            st.caption("Mastery Trend")
-            st.markdown(f"### {trend_status}")
-            if trend_delta:
-                _render_delta_badge(trend_delta, latest_delta)
-
-    with col3:
-        with st.container(border=True):
-            st.caption("Support Needed")
-            st.markdown(f"### {support_skill}")
-
-    with col4:
-        with st.container(border=True):
-            st.caption("Engagement")
-            st.markdown(f"### {engagement}")
+    _render_personalize_instruction(student, teacher_insights)
 
     st.divider()
-
-    st.subheader("Latest Learning Signal")
-
-    if signals:
-        misconception = signals.get("misconception")
-        next_support = signals.get("next_support")
-        hints_used = signals.get("hints_used", "Not recorded")
-
-        signal_col1, signal_col2 = st.columns(2)
-
-        with signal_col1:
-            with st.container(border=True):
-                st.markdown("#### Possible Misconception")
-                if misconception:
-                    st.warning(str(misconception))
-                else:
-                    st.success("No clear misconception detected.")
-
-                st.markdown("#### Hint Usage")
-                st.write(str(hints_used))
-
-        with signal_col2:
-            with st.container(border=True):
-                st.markdown("#### Suggested Next Support")
-                if next_support:
-                    st.info(str(next_support))
-                else:
-                    st.write("No recommendation recorded yet.")
-
-                st.markdown("#### Current Engagement")
-                st.write(str(engagement))
-    else:
-        st.info(
-            "No learning signals have been recorded yet. "
-            "Ask the student to complete a tutoring interaction first."
-        )
+    _render_mastery_map(mastery)
 
     st.divider()
+    _render_recent_learning_history(signals_history, mastery_history)
 
-    _render_skill_diagnosis_card(signals)
-
-    st.divider()
-
-    _render_contextualized_teaching_insight(student, teacher_insights)
-
-    st.divider()
-
-    left, right = st.columns([1, 1.2])
-
-    with left:
-        st.subheader("Student Mastery Map")
-
-        if mastery:
-            for skill, score in mastery.items():
-                safe_score = max(0, min(int(score), 100))
-
-                if safe_score >= 75:
-                    status_icon = "🟢"
-                    status_text = "Proficient"
-                elif safe_score >= 50:
-                    status_icon = "🟡"
-                    status_text = "Developing"
-                else:
-                    status_icon = "🔴"
-                    status_text = "Needs support"
-
-                st.markdown(
-                    f"**{status_icon} {skill} — {safe_score}%**"
-                )
-                st.progress(safe_score / 100)
-                st.caption(status_text)
-        else:
-            st.info("No mastery scores are available.")
-
-    with right:
-        st.subheader("Specific Teacher Suggestions")
-
-        generated_by = teacher_insights.get(
-            "generated_by",
-            "Teacher Insight Agent",
-        )
-        st.caption(generated_by)
-
-        summary = teacher_insights.get("summary")
-        priority = teacher_insights.get("priority")
-
-        if summary:
-            st.info(summary)
-
-        if priority:
-            with st.container(border=True):
-                st.markdown("#### Priority Focus")
-                st.write(priority)
-
-        action_plan = teacher_insights.get("action_plan", [])
-
-        if action_plan:
-            for insight in action_plan:
-                with st.container(border=True):
-                    st.markdown(
-                        f"**{insight.get('title', 'Suggested action')}**"
-                    )
-                    st.write(insight.get("body", "—"))
-        else:
-            st.info("No teacher insights are available yet.")
-
-        small_grouping = teacher_insights.get("small_grouping")
-        watch_for = teacher_insights.get("watch_for")
-
-        if small_grouping:
-            with st.container(border=True):
-                st.markdown("#### Differentiation / Grouping")
-                st.write(small_grouping)
-
-        if watch_for:
-            with st.container(border=True):
-                st.markdown("#### Watch Next")
-                st.write(watch_for)
-
-    st.divider()
-    st.subheader("Recent Signal History")
-
-    if signals_history:
-        recent_history = list(reversed(signals_history[-5:]))
-
-        for index, record in enumerate(recent_history, start=1):
-            timestamp = record.get("timestamp", "Time not recorded")
-            concept = record.get("concept", "Unknown concept")
-
-            with st.expander(
-                f"{index}. {concept} — {timestamp}",
-                expanded=index == 1,
-            ):
-                st.markdown(
-                    f"**Misconception:** "
-                    f"{record.get('misconception') or 'None detected'}"
-                )
-                st.markdown(
-                    f"**Hint usage:** "
-                    f"{record.get('hints_used', 'Not recorded')}"
-                )
-                st.markdown(
-                    f"**Engagement:** "
-                    f"{record.get('engagement', 'Not recorded')}"
-                )
-                st.markdown(
-                    f"**Next support:** "
-                    f"{record.get('next_support') or 'Not recorded'}"
-                )
-
-                history_diagnosis = record.get("skill_diagnosis") or {}
-                if isinstance(history_diagnosis, dict) and history_diagnosis:
-                    st.markdown(
-                        f"**Diagnosed skill:** "
-                        f"{history_diagnosis.get('target_skill') or 'Not recorded'}"
-                    )
-                    st.markdown(
-                        f"**Diagnostic question:** "
-                        f"{history_diagnosis.get('next_diagnostic_question') or 'Not recorded'}"
-                    )
-    else:
-        st.caption("No historical signals have been saved yet.")
-
-    st.divider()
-    st.subheader("Recent Mastery Updates")
-
-    st.caption(
-        "These scores are preliminary estimates based on tutoring "
-        "interactions, not formal assessment results."
-    )
-
-    if mastery_history:
-        recent_mastery_updates = list(
-            reversed(mastery_history[-5:])
-        )
-
-        for update in recent_mastery_updates:
-            skill = update.get("skill", "Unknown skill")
-            old_score = update.get("old_score", "—")
-            new_score = update.get("new_score", "—")
-            delta = update.get("delta", 0)
-            timestamp = update.get(
-                "timestamp",
-                "Time not recorded",
-            )
-            concept = update.get(
-                "concept",
-                "Concept not recorded",
-            )
-            evidence = update.get("evidence", [])
-            match_info = update.get("match_info", {})
-
-            with st.container(border=True):
-                st.markdown(
-                    f"### {skill}: {old_score}% → "
-                    f"{new_score}% ({_format_delta(delta)})"
-                )
-
-                st.caption(timestamp)
-                st.markdown(f"**Detected concept:** {concept}")
-
-                if match_info:
-                    method = match_info.get("method", "unknown")
-                    confidence = match_info.get("confidence")
-                    if confidence is not None:
-                        st.caption(
-                            f"Skill match: {method}, confidence {confidence:.2f}"
-                        )
-                    else:
-                        st.caption(f"Skill match: {method}")
-
-                if evidence:
-                    st.markdown("**Evidence used:**")
-
-                    for item in evidence:
-                        st.markdown(f"- {item}")
-                else:
-                    st.write("No supporting evidence recorded.")
-    else:
-        st.info(
-            "No mastery score updates have been recorded yet. "
-            "Complete and save a student session first."
-        )
