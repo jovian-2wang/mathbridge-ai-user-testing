@@ -4,6 +4,10 @@ import streamlit as st
 
 from ai.insights import generate_teacher_insights
 from ai.contextualization import get_context_profile
+from ai.staar_question_matcher import (
+    StaarMatcherError,
+    recommend_staar_for_learning_state,
+)
 from memory.student_memory import load_student, list_student_ids
 
 
@@ -252,10 +256,11 @@ def _collect_staar_recommendations(
     signals: dict,
     diagnosis: dict,
 ) -> list:
-    """Read STAAR recommendations only from records already attached to data.
+    """Collect attached records, then fill from the approved STAAR matcher.
 
-    Supported keys are intentionally broad so the UI can consume the existing
-    STAAR indexing/recommendation backend without another UI rewrite.
+    Existing attached recommendations remain supported for backward
+    compatibility. The new backend path reads only approved/runtime-enabled
+    micro-skill -> STAAR records from Supabase.
     """
     containers = [
         diagnosis,
@@ -274,35 +279,54 @@ def _collect_staar_recommendations(
     recommendations = []
     seen = set()
 
+    def add_item(item) -> None:
+        if isinstance(item, dict):
+            fingerprint = json.dumps(
+                item,
+                ensure_ascii=False,
+                sort_keys=True,
+                default=str,
+            )
+        else:
+            fingerprint = str(item)
+
+        if not fingerprint or fingerprint in seen:
+            return
+
+        seen.add(fingerprint)
+        recommendations.append(item)
+
+    # 1) Preserve any recommendation records already written into student data.
     for container in containers:
         if not isinstance(container, dict):
             continue
-
         for key in keys:
             value = container.get(key)
             if not value:
                 continue
-
             items = value if isinstance(value, list) else [value]
             for item in items:
-                if isinstance(item, dict):
-                    fingerprint = json.dumps(
-                        item,
-                        ensure_ascii=False,
-                        sort_keys=True,
-                        default=str,
-                    )
-                else:
-                    fingerprint = str(item)
+                add_item(item)
 
-                if fingerprint in seen:
-                    continue
+    # 2) Fill remaining slots from exact micro-skill -> approved STAAR matches.
+    if len(recommendations) < 6:
+        try:
+            matched = recommend_staar_for_learning_state(
+                student=student,
+                signals=signals,
+                diagnosis=diagnosis,
+                limit=6 - len(recommendations),
+            )
+        except (StaarMatcherError, Exception) as exc:
+            # STAAR recommendations are supplemental teacher support.
+            # A read failure must never break the rest of Teacher Dashboard.
+            print("STAAR MATCHER READ ERROR:", repr(exc), flush=True)
+            matched = []
 
-                seen.add(fingerprint)
-                recommendations.append(item)
+        for item in matched:
+            add_item(item)
 
     return recommendations[:6]
-
 
 def _render_staar_recommendation(item, index: int) -> None:
     if not isinstance(item, dict):
@@ -383,14 +407,22 @@ def _render_staar_recommendation(item, index: int) -> None:
         if reason:
             st.info(reason)
 
-        prompt = _first_text(
+        question_text = _first_text(
             item.get("question_text"),
             item.get("prompt"),
-            item.get("task_summary"),
         )
-        if prompt:
+        task_summary = _first_text(item.get("task_summary"))
+
+        if question_text:
             with st.expander("View question", expanded=False):
-                st.write(prompt)
+                st.write(question_text)
+        elif task_summary:
+            with st.expander("View item summary", expanded=False):
+                st.write(task_summary)
+
+        source_url = _first_text(item.get("source_url"))
+        if source_url:
+            st.link_button("Open official source", source_url)
 
 
 def _render_instructional_level_and_staar_plan(
@@ -585,10 +617,9 @@ def _render_instructional_level_and_staar_plan(
             _render_staar_recommendation(item, index)
     else:
         st.info(
-            "No approved STAAR question recommendations are attached to this "
-            "student diagnosis yet. The dashboard will not invent a STAAR year "
-            "or question number. Once the STAAR question-bank matcher writes "
-            "approved recommendation records, they will appear here automatically."
+            "No approved STAAR items are currently mapped to this student's "
+            "structured Grade 6 micro-skill. The dashboard will not invent a "
+            "STAAR year, item number, or skill match."
         )
 
 
