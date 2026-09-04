@@ -71,6 +71,7 @@ from ai.source_task_repository import (
     get_runtime_source_task_graph,
     record_source_task_answer_evidence,
 )
+from ui.voice_support import render_listen_control
 
 
 # Keep the student-facing language selector explicit in this file.  The tutor
@@ -83,6 +84,104 @@ STUDENT_LANGUAGE_MODE_OPTIONS = [
     "English/Spanish",
     "English/Chinese",
 ]
+
+
+
+def _voice_kind_for_tutor_response(
+    response_payload: dict,
+    *,
+    student_intent: str,
+    active_source_task: dict | None,
+    runtime_directive: dict,
+    answer_is_correct: bool,
+    answer_text: str,
+) -> str:
+    """Classify one tutor response for the shared read-aloud control.
+
+    This is presentation metadata only. It never changes validation, diagnosis,
+    hint progression, prerequisite routing, or mastery.
+    """
+    event_type = str(
+        response_payload.get("learning_event_type") or ""
+    ).strip().casefold()
+    outcome = str(
+        response_payload.get("learning_outcome") or ""
+    ).strip().casefold()
+    status = str(
+        response_payload.get("answer_status") or ""
+    ).strip().casefold()
+    intent = str(student_intent or "").strip().casefold()
+    action = str(
+        runtime_directive.get("action")
+        if isinstance(runtime_directive, dict)
+        else ""
+    ).strip().casefold()
+
+    joined = " ".join((event_type, outcome, status))
+
+    if response_payload.get("fallback_vocabulary_gate_used") or "vocabulary" in joined:
+        return "vocabulary"
+
+    if "misconception" in joined:
+        return "diagnostic"
+
+    if "prerequisite" in joined:
+        return "prerequisite_probe"
+
+    if action == "activate_prerequisite_remediation":
+        return "remediation"
+
+    if isinstance(active_source_task, dict) and active_source_task.get(
+        "_is_prerequisite_remediation"
+    ):
+        phase = str(
+            st.session_state.get("prerequisite_remediation_phase") or "support"
+        ).strip().casefold()
+        if phase == "lower_probe":
+            return "prerequisite_probe"
+        if phase == "independent_check":
+            return "independent_check"
+        return "remediation"
+
+    if intent == "request_hint" or "scaffold" in joined:
+        return "hint"
+
+    # General tutoring explanations can be read aloud, but a short
+    # Correct/Incorrect acknowledgement does not get a separate voice button.
+    if (
+        not answer_is_correct
+        and intent in {"concept_question", "language_support", "visual_support"}
+        and len(str(answer_text or "").strip()) >= 40
+    ):
+        return "instruction"
+
+    return ""
+
+
+def _voice_kind_for_prerequisite_runtime_response(result: dict) -> str:
+    """Classify deterministic G5/G4 remediation responses for Voice."""
+    directive = (
+        result.get("directive")
+        if isinstance(result.get("directive"), dict)
+        else {}
+    )
+    action = str(directive.get("action") or "").strip().casefold()
+    phase = str(
+        st.session_state.get("prerequisite_remediation_phase") or ""
+    ).strip().casefold()
+
+    if action == "present_lower_prerequisite_probe" or phase == "lower_probe":
+        return "prerequisite_probe"
+    if phase == "independent_check":
+        return "independent_check"
+    return "remediation"
+
+
+def _student_auto_read_new_questions(student: dict) -> bool:
+    profile = get_context_profile(student) if isinstance(student, dict) else {}
+    learner = profile.get("learner") if isinstance(profile, dict) else {}
+    learner = learner if isinstance(learner, dict) else {}
+    return bool(learner.get("auto_read_new_questions", False))
 
 
 def _student_chat_markdown(text: str) -> str:
@@ -922,6 +1021,7 @@ def _activate_source_task(task: dict, *, reset_conversation: bool = True) -> Non
         st.session_state.chat_history = [{
             "role": "assistant",
             "content": _source_task_student_prompt(task),
+            "voice_kind": "problem",
             "needs_visual": bool(
                 initial_visual_plan.get("needs_visual", False)
             ),
@@ -1621,6 +1721,16 @@ def _render_contextualization_setup(
                 ),
             )
 
+            st.markdown("**🔊 Reading Support**")
+            auto_read_new_questions = st.checkbox(
+                "Automatically read new questions aloud",
+                value=bool(learner.get("auto_read_new_questions", False)),
+                help=(
+                    "Optional. Questions can always be read manually with the "
+                    "🔊 Listen button. Voice is reading support and does not count as a math hint."
+                ),
+            )
+
             submitted = st.form_submit_button(
                 submit_label,
                 type="primary",
@@ -1632,6 +1742,9 @@ def _render_contextualization_setup(
             updated_learner = dict(learner)
             updated_learner["language_preference"] = (
                 normalize_language_preference(language_preference)
+            )
+            updated_learner["auto_read_new_questions"] = bool(
+                auto_read_new_questions
             )
             updated_profile["learner"] = updated_learner
             updated_profile["interests"] = list(selected_interests)
@@ -1974,9 +2087,23 @@ def render():
 
         st.write("")
 
-        for message in st.session_state.chat_history:
+        voice_language = _get_active_language_preference(student_id)
+        voice_auto_read = _student_auto_read_new_questions(student)
+
+        for message_index, message in enumerate(st.session_state.chat_history):
             with st.chat_message(message["role"]):
                 st.markdown(_student_chat_markdown(message["content"]))
+
+                voice_kind = str(message.get("voice_kind") or "").strip()
+                if voice_kind:
+                    render_listen_control(
+                        message.get("content", ""),
+                        key=f"{student_id}_{message_index}",
+                        kind=voice_kind,
+                        language_preference=voice_language,
+                        auto_read_enabled=voice_auto_read,
+                        student_id=student_id,
+                    )
 
                 visual_type = message.get("visual_type", "none")
                 visual_data = message.get("visual_data", {})
@@ -2228,6 +2355,15 @@ def _init_state():
 
     if "pending_scaffold_check" not in st.session_state:
         st.session_state.pending_scaffold_check = {}
+
+    if "voice_auto_read_seen" not in st.session_state:
+        st.session_state.voice_auto_read_seen = {}
+    if "voice_accessibility_events" not in st.session_state:
+        st.session_state.voice_accessibility_events = []
+    if "voice_use_count" not in st.session_state:
+        st.session_state.voice_use_count = 0
+    if "voice_used" not in st.session_state:
+        st.session_state.voice_used = False
 
 
 def _save_student_session_state(student_id: str):
@@ -3470,6 +3606,9 @@ def _reply(user_text: str):
         st.session_state.chat_history.append({
             "role": "assistant",
             "content": answer,
+            "voice_kind": _voice_kind_for_prerequisite_runtime_response(
+                remediation_turn
+            ),
             "needs_visual": False,
             "visual_type": "none",
             "visual_data": {},
@@ -3540,6 +3679,7 @@ def _reply(user_text: str):
             st.session_state.chat_history.append({
                 "role": "assistant",
                 "content": assistant_text,
+                "voice_kind": "similar_problem",
                 "needs_visual": bool(
                     similar_visual_plan.get(
                         "needs_visual",
@@ -3851,6 +3991,15 @@ def _reply(user_text: str):
     st.session_state.session_saved = False
 
     _append_user_turn_once(user_text)
+
+    if is_new_problem_turn:
+        for _message in reversed(st.session_state.get("chat_history", [])):
+            if (
+                _message.get("role") == "user"
+                and _message.get("content") == user_text
+            ):
+                _message["voice_kind"] = "problem"
+                break
 
     if related_bridge_text:
         st.session_state.chat_history.append({
@@ -4698,6 +4847,14 @@ def _reply(user_text: str):
     assistant_message = {
         "role": "assistant",
         "content": answer,
+        "voice_kind": _voice_kind_for_tutor_response(
+            response_payload,
+            student_intent=student_intent,
+            active_source_task=active_source_task,
+            runtime_directive=runtime_directive,
+            answer_is_correct=answer_is_correct,
+            answer_text=answer,
+        ),
         "needs_visual": needs_visual,
         "visual_type": visual_type,
         "visual_data": visual_data,
@@ -5151,6 +5308,10 @@ def _start_new_session():
     st.session_state.prerequisite_remediation_stack = []
     st.session_state.prerequisite_pending_lower_probe = {}
     st.session_state.task_learning_states = {}
+    st.session_state.voice_auto_read_seen = {}
+    st.session_state.voice_accessibility_events = []
+    st.session_state.voice_use_count = 0
+    st.session_state.voice_used = False
     _save_student_session_state(student_id)
 
     st.rerun()
