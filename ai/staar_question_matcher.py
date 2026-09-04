@@ -100,12 +100,32 @@ def _item_for_teacher(link: dict[str, Any], item: dict[str, Any]) -> dict[str, A
     }
 
 
+def _view_row_for_teacher(row: dict[str, Any]) -> dict[str, Any]:
+    """Normalize one approval-gated runtime-view row for Teacher Dashboard."""
+    return {
+        "staar_item_id": row.get("staar_item_id"),
+        "year": row.get("assessment_year"),
+        "grade": row.get("grade_level"),
+        "question_number": row.get("item_number"),
+        "teks": row.get("teks_code"),
+        "micro_skill_id": row.get("micro_skill_id"),
+        "title": row.get("canonical_title"),
+        "task_summary": row.get("task_summary"),
+        "source": row.get("source_name"),
+        "source_url": row.get("source_url"),
+        "reason": row.get("reason"),
+        "match_type": row.get("match_type"),
+        "priority": row.get("priority"),
+        "link_id": row.get("link_id"),
+    }
+
+
 def get_runtime_staar_recommendations(
     micro_skill_id: str,
     *,
     limit: int = 6,
 ) -> list[dict[str, Any]]:
-    """Read approved links + approved items directly from Supabase base tables."""
+    """Read approved STAAR matches with runtime-view -> base-table fallback."""
     normalized = str(micro_skill_id or "").strip().upper()
     if not _G6_MICRO_SKILL_RE.fullmatch(normalized):
         return []
@@ -114,7 +134,49 @@ def get_runtime_staar_recommendations(
 
     try:
         client = _client()
+    except CurriculumRepositoryError:
+        raise
+    except Exception as exc:
+        raise StaarMatcherError(
+            f"Could not create STAAR Supabase client: {type(exc).__name__}: {exc}"
+        ) from exc
 
+    view_error: Exception | None = None
+
+    # Path 1: use the approval-gated runtime view.
+    try:
+        view_response = (
+            client
+            .table("curriculum_runtime_staar_recommendations")
+            .select(
+                "link_id,micro_skill_id,staar_item_id,assessment_year,"
+                "grade_level,item_number,teks_code,item_type,canonical_title,"
+                "task_summary,source_name,source_url,match_type,reason,priority"
+            )
+            .eq("micro_skill_id", normalized)
+            .order("priority")
+            .order("assessment_year", desc=True)
+            .limit(safe_limit)
+            .execute()
+        )
+
+        view_rows = [
+            row
+            for row in (getattr(view_response, "data", None) or [])
+            if isinstance(row, dict) and row.get("staar_item_id")
+        ]
+
+        if view_rows:
+            return [
+                _view_row_for_teacher(row)
+                for row in view_rows[:safe_limit]
+            ]
+
+    except Exception as exc:
+        view_error = exc
+
+    # Path 2: direct base-table fallback with both approval gates.
+    try:
         link_response = (
             client
             .table("curriculum_staar_micro_skill_links")
@@ -135,10 +197,13 @@ def get_runtime_staar_recommendations(
             for row in (getattr(link_response, "data", None) or [])
             if isinstance(row, dict) and row.get("staar_item_id")
         ]
+
         if not links:
             return []
 
-        item_ids = list(dict.fromkeys(str(row["staar_item_id"]) for row in links))
+        item_ids = list(
+            dict.fromkeys(str(row["staar_item_id"]) for row in links)
+        )
 
         item_response = (
             client
@@ -154,28 +219,33 @@ def get_runtime_staar_recommendations(
             .execute()
         )
 
+        items_by_id = {
+            str(row.get("staar_item_id")): row
+            for row in (getattr(item_response, "data", None) or [])
+            if isinstance(row, dict) and row.get("staar_item_id")
+        }
+
+        recommendations: list[dict[str, Any]] = []
+        for link in links:
+            item = items_by_id.get(str(link.get("staar_item_id")))
+            if item:
+                recommendations.append(_item_for_teacher(link, item))
+
+        return recommendations[:safe_limit]
+
     except CurriculumRepositoryError:
         raise
-    except Exception as exc:
+    except Exception as base_exc:
+        view_detail = (
+            f"{type(view_error).__name__}: {view_error}"
+            if view_error is not None
+            else "no rows returned from runtime view"
+        )
         raise StaarMatcherError(
-            "Could not read approved STAAR base-table records."
-        ) from exc
-
-    items_by_id = {
-        str(row.get("staar_item_id")): row
-        for row in (getattr(item_response, "data", None) or [])
-        if isinstance(row, dict) and row.get("staar_item_id")
-    }
-
-    recommendations: list[dict[str, Any]] = []
-    for link in links:
-        item = items_by_id.get(str(link.get("staar_item_id")))
-        if not item:
-            # A link is not usable unless its referenced item is also approved/enabled.
-            continue
-        recommendations.append(_item_for_teacher(link, item))
-
-    return recommendations[:safe_limit]
+            "Could not read approved STAAR records. "
+            f"Runtime view: {view_detail}. "
+            f"Base tables: {type(base_exc).__name__}: {base_exc}"
+        ) from base_exc
 
 
 def recommend_staar_for_learning_state(
