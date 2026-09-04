@@ -1,10 +1,11 @@
 """Approved micro-skill -> STAAR recommendation matcher for MathBridge.
 
-Important boundaries:
-- Reads only the approval-gated Supabase runtime view.
-- Uses an exact structured Grade 6 micro-skill ID such as G6.M2.R3.
-- Does not use an LLM, embeddings, keyword guessing, or fuzzy matching.
-- Does not write student state or mastery.
+v2 change:
+- Reads the approval-gated BASE TABLES directly instead of depending on the
+  newly-created runtime view being visible to PostgREST immediately.
+- Still requires BOTH teacher_review_status='approved' and runtime_enabled=true.
+- Uses only exact structured Grade 6 micro-skill IDs such as G6.M2.R1.
+- No LLM, embedding, keyword, or fuzzy matching.
 """
 
 from __future__ import annotations
@@ -15,26 +16,21 @@ from typing import Any
 from ai.curriculum_repository import CurriculumRepositoryError, _client
 
 
-_RUNTIME_VIEW = "curriculum_runtime_staar_recommendations"
-_COLUMNS = (
-    "link_id,micro_skill_id,staar_item_id,assessment_year,grade_level,"
-    "item_number,teks_code,item_type,canonical_title,task_summary,"
-    "source_name,source_url,match_type,reason,priority"
-)
 _G6_MICRO_SKILL_RE = re.compile(r"\bG6\.M\d+\.R\d+\b", re.IGNORECASE)
+_APPROVED = "approved"
 
 
 class StaarMatcherError(RuntimeError):
-    """Raised when the approved STAAR recommendation view cannot be read."""
+    """Raised when approved STAAR recommendation records cannot be read."""
 
 
 def _first_exact_g6_micro_skill(*values: Any) -> str:
-    """Return the first exact structured Grade 6 micro-skill ID found."""
     for value in values:
         if isinstance(value, str):
             match = _G6_MICRO_SKILL_RE.search(value.strip())
             if match:
                 return match.group(0).upper()
+
         elif isinstance(value, dict):
             preferred_keys = (
                 "micro_skill_id",
@@ -43,10 +39,12 @@ def _first_exact_g6_micro_skill(*values: Any) -> str:
                 "active_micro_skill_id",
                 "target_skill",
             )
-            preferred = [value.get(key) for key in preferred_keys]
-            found = _first_exact_g6_micro_skill(*preferred)
+            found = _first_exact_g6_micro_skill(
+                *(value.get(key) for key in preferred_keys)
+            )
             if found:
                 return found
+
     return ""
 
 
@@ -56,7 +54,7 @@ def resolve_target_micro_skill_id(
     signals: dict | None = None,
     diagnosis: dict | None = None,
 ) -> str:
-    """Resolve only a structured Grade 6 target; never infer from prose."""
+    """Resolve a real structured Grade 6 micro-skill ID; never infer from prose."""
     student = student if isinstance(student, dict) else {}
     signals = signals if isinstance(signals, dict) else {}
     diagnosis = diagnosis if isinstance(diagnosis, dict) else {}
@@ -83,22 +81,22 @@ def resolve_target_micro_skill_id(
     )
 
 
-def _row_to_teacher_item(row: dict[str, Any]) -> dict[str, Any]:
+def _item_for_teacher(link: dict[str, Any], item: dict[str, Any]) -> dict[str, Any]:
     return {
-        "staar_item_id": row.get("staar_item_id"),
-        "year": row.get("assessment_year"),
-        "grade": row.get("grade_level"),
-        "question_number": row.get("item_number"),
-        "teks": row.get("teks_code"),
-        "micro_skill_id": row.get("micro_skill_id"),
-        "title": row.get("canonical_title"),
-        "task_summary": row.get("task_summary"),
-        "source": row.get("source_name"),
-        "source_url": row.get("source_url"),
-        "reason": row.get("reason"),
-        "match_type": row.get("match_type"),
-        "priority": row.get("priority"),
-        "link_id": row.get("link_id"),
+        "staar_item_id": item.get("staar_item_id"),
+        "year": item.get("assessment_year"),
+        "grade": item.get("grade_level"),
+        "question_number": item.get("item_number"),
+        "teks": item.get("teks_code"),
+        "micro_skill_id": link.get("micro_skill_id"),
+        "title": item.get("canonical_title"),
+        "task_summary": item.get("task_summary"),
+        "source": item.get("source_name"),
+        "source_url": item.get("source_url"),
+        "reason": link.get("reason"),
+        "match_type": link.get("match_type"),
+        "priority": link.get("priority"),
+        "link_id": link.get("link_id"),
     }
 
 
@@ -107,7 +105,7 @@ def get_runtime_staar_recommendations(
     *,
     limit: int = 6,
 ) -> list[dict[str, Any]]:
-    """Read approved STAAR items for one exact Grade 6 micro-skill."""
+    """Read approved links + approved items directly from Supabase base tables."""
     normalized = str(micro_skill_id or "").strip().upper()
     if not _G6_MICRO_SKILL_RE.fullmatch(normalized):
         return []
@@ -115,29 +113,69 @@ def get_runtime_staar_recommendations(
     safe_limit = max(1, min(int(limit or 6), 12))
 
     try:
-        response = (
-            _client()
-            .table(_RUNTIME_VIEW)
-            .select(_COLUMNS)
+        client = _client()
+
+        link_response = (
+            client
+            .table("curriculum_staar_micro_skill_links")
+            .select(
+                "link_id,micro_skill_id,staar_item_id,match_type,"
+                "reason,priority,teacher_review_status,runtime_enabled"
+            )
             .eq("micro_skill_id", normalized)
+            .eq("teacher_review_status", _APPROVED)
+            .eq("runtime_enabled", True)
             .order("priority")
-            .order("assessment_year", desc=True)
             .limit(safe_limit)
             .execute()
         )
+
+        links = [
+            row
+            for row in (getattr(link_response, "data", None) or [])
+            if isinstance(row, dict) and row.get("staar_item_id")
+        ]
+        if not links:
+            return []
+
+        item_ids = list(dict.fromkeys(str(row["staar_item_id"]) for row in links))
+
+        item_response = (
+            client
+            .table("curriculum_staar_items")
+            .select(
+                "staar_item_id,assessment_year,grade_level,item_number,"
+                "teks_code,item_type,canonical_title,task_summary,"
+                "source_name,source_url,teacher_review_status,runtime_enabled"
+            )
+            .in_("staar_item_id", item_ids)
+            .eq("teacher_review_status", _APPROVED)
+            .eq("runtime_enabled", True)
+            .execute()
+        )
+
     except CurriculumRepositoryError:
         raise
     except Exception as exc:
         raise StaarMatcherError(
-            "Could not read approved STAAR recommendations."
+            "Could not read approved STAAR base-table records."
         ) from exc
 
-    rows = getattr(response, "data", None) or []
-    return [
-        _row_to_teacher_item(row)
-        for row in rows
-        if isinstance(row, dict)
-    ][:safe_limit]
+    items_by_id = {
+        str(row.get("staar_item_id")): row
+        for row in (getattr(item_response, "data", None) or [])
+        if isinstance(row, dict) and row.get("staar_item_id")
+    }
+
+    recommendations: list[dict[str, Any]] = []
+    for link in links:
+        item = items_by_id.get(str(link.get("staar_item_id")))
+        if not item:
+            # A link is not usable unless its referenced item is also approved/enabled.
+            continue
+        recommendations.append(_item_for_teacher(link, item))
+
+    return recommendations[:safe_limit]
 
 
 def recommend_staar_for_learning_state(
@@ -147,7 +185,6 @@ def recommend_staar_for_learning_state(
     diagnosis: dict | None = None,
     limit: int = 6,
 ) -> list[dict[str, Any]]:
-    """Resolve the structured target micro-skill, then read approved matches."""
     micro_skill_id = resolve_target_micro_skill_id(
         student=student,
         signals=signals,
