@@ -240,14 +240,21 @@ def prepare_speech_text(
     return value
 
 
-def _speak_once(text: str, locale: str, *, rate: float = 0.92) -> None:
-    """Render a hidden browser speech-synthesis command."""
+def _speak_once(text: str, locale: str, *, rate: float = 0.90) -> None:
+    """Render one browser TTS utterance using the most natural available voice.
+
+    The previous implementation selected the first voice whose locale matched.
+    Browser voice ordering is not a quality ranking and can surface novelty or
+    synthetic-sounding system voices.  This version explicitly rejects novelty
+    voices and ranks premium/enhanced/natural voices first, with sensible
+    platform-specific fallbacks.
+    """
     if not str(text or "").strip():
         return
 
     safe_text = json.dumps(str(text), ensure_ascii=False)
     safe_locale = json.dumps(str(locale), ensure_ascii=False)
-    safe_rate = max(0.6, min(float(rate), 1.2))
+    safe_rate = max(0.75, min(float(rate), 1.05))
 
     script = f"""
     <html><body style="margin:0;padding:0;height:0;overflow:hidden;">
@@ -257,28 +264,123 @@ def _speak_once(text: str, locale: str, *, rate: float = 0.92) -> None:
       const locale = {safe_locale};
       const synth = window.speechSynthesis;
       if (!synth || !text) return;
+
+      // Never allow a previous utterance to overlap the new one.
       synth.cancel();
+
+      const normalize = (value) => (value || '').toLowerCase().trim();
+      const base = normalize(locale).split('-')[0];
+
+      // macOS/iOS ship several novelty voices (Albert, Whisper, Zarvox, etc.).
+      // The old "first en-US voice" strategy could accidentally choose one of
+      // them.  Treat all novelty/character voices as ineligible.
+      const blockedTokens = [
+        'albert', 'bad news', 'bahh', 'bells', 'boing', 'bubbles', 'cellos',
+        'deranged', 'fred', 'good news', 'hysterical', 'jester', 'organ',
+        'pipe organ', 'princess', 'ralph', 'superstar', 'trinoids',
+        'whisper', 'wobble', 'zarvox'
+      ];
+
+      const preferredByLanguage = {{
+        'en': [
+          'ava (premium)', 'ava premium', 'ava (enhanced)', 'ava enhanced',
+          'samantha (premium)', 'samantha premium',
+          'samantha (enhanced)', 'samantha enhanced',
+          'allison (premium)', 'allison premium',
+          'zoe (premium)', 'zoe premium',
+          'microsoft aria online', 'microsoft jenny online',
+          'microsoft aria', 'microsoft jenny',
+          'google us english', 'samantha', 'ava', 'allison', 'zoe',
+          'susan', 'karen', 'moira', 'tessa', 'victoria'
+        ],
+        'es': [
+          'microsoft elvira online', 'microsoft dalia online',
+          'google español', 'google espanol', 'mónica', 'monica',
+          'paulina', 'luciana', 'soledad'
+        ],
+        'zh': [
+          'microsoft xiaoxiao online', 'microsoft yunxi online',
+          'google 普通话', 'tingting', 'meijia', 'sin-ji', 'li-mu'
+        ]
+      }};
+
+      const isBlocked = (voice) => {{
+        const name = normalize(voice && voice.name);
+        return blockedTokens.some(token => name.includes(token));
+      }};
+
+      const scoreVoice = (voice) => {{
+        if (!voice || isBlocked(voice)) return -100000;
+
+        const name = normalize(voice.name);
+        const lang = normalize(voice.lang);
+        let score = 0;
+
+        // Locale match matters, but quality matters more than list order.
+        if (lang === normalize(locale)) score += 500;
+        else if (lang.startsWith(base)) score += 300;
+        else return -100000;
+
+        // Explicit quality markers used by Apple/Microsoft voice packages.
+        if (name.includes('premium')) score += 900;
+        if (name.includes('enhanced')) score += 800;
+        if (name.includes('natural')) score += 800;
+        if (name.includes('online')) score += 180;
+
+        const preferred = preferredByLanguage[base] || [];
+        preferred.forEach((token, index) => {{
+          if (name.includes(token)) score += 700 - Math.min(index * 12, 500);
+        }});
+
+        // Default/local voices are a reasonable final tiebreaker only.
+        if (voice.default) score += 30;
+        if (voice.localService) score += 10;
+
+        return score;
+      }};
+
+      const chooseBestVoice = () => {{
+        const voices = synth.getVoices() || [];
+        const candidates = voices
+          .map(v => ({{ voice: v, score: scoreVoice(v) }}))
+          .filter(item => item.score > -100000)
+          .sort((a, b) => b.score - a.score);
+        return candidates.length ? candidates[0].voice : null;
+      }};
+
+      let alreadySpoken = false;
       const speak = () => {{
+        if (alreadySpoken) return;
+        alreadySpoken = true;
+
         const u = new SpeechSynthesisUtterance(text);
         u.lang = locale;
         u.rate = {safe_rate:.2f};
         u.pitch = 1.0;
-        const voices = synth.getVoices();
-        const exact = voices.find(v => (v.lang || '').toLowerCase() === locale.toLowerCase());
-        const base = locale.split('-')[0].toLowerCase();
-        const close = voices.find(v => (v.lang || '').toLowerCase().startsWith(base));
-        if (exact || close) u.voice = exact || close;
+        u.volume = 1.0;
+
+        const bestVoice = chooseBestVoice();
+        if (bestVoice) {{
+          u.voice = bestVoice;
+          // Use the chosen voice's own locale where available.
+          if (bestVoice.lang) u.lang = bestVoice.lang;
+        }}
+
         synth.speak(u);
       }};
-      if (synth.getVoices().length) {{
+
+      if ((synth.getVoices() || []).length) {{
         speak();
       }} else {{
-        const handler = () => {{ synth.removeEventListener('voiceschanged', handler); speak(); }};
+        const handler = () => {{
+          synth.removeEventListener('voiceschanged', handler);
+          speak();
+        }};
         synth.addEventListener('voiceschanged', handler);
         setTimeout(() => {{
           synth.removeEventListener('voiceschanged', handler);
-          if (!synth.speaking) speak();
-        }}, 350);
+          speak();
+        }}, 500);
       }}
     }})();
     </script></body></html>
