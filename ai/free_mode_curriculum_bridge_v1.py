@@ -222,35 +222,92 @@ def _safe_prerequisite(item: dict[str, Any]) -> dict[str, Any]:
 
 
 @st.cache_data(ttl=600, show_spinner=False)
-def _runtime_bridge_catalog() -> list[dict[str, Any]]:
-    """Load a compact, approval-gated curriculum catalog shared by sessions."""
+def _runtime_catalog_rows() -> list[dict[str, Any]]:
+    """One shared approval-gated catalog read for all Free Mode matchers."""
     try:
-        catalog = get_runtime_source_task_catalog()
+        return [
+            dict(row)
+            for row in get_runtime_source_task_catalog()
+            if isinstance(row, dict)
+        ]
     except Exception as exc:
-        print("FREE CURRICULUM BRIDGE CATALOG ERROR:", repr(exc), flush=True)
+        print("FREE MODE RUNTIME CATALOG ERROR:", repr(exc), flush=True)
         return []
 
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _cached_runtime_graph(micro_skill_id: str) -> list[dict[str, Any]]:
+    """Cache each approved task graph once and share it across both matchers."""
+    mid = str(micro_skill_id or "").strip()
+    if not mid:
+        return []
+    try:
+        return [
+            dict(task)
+            for task in get_runtime_source_task_graph(mid)
+            if isinstance(task, dict)
+        ]
+    except Exception as exc:
+        print(
+            "FREE MODE RUNTIME GRAPH ERROR:",
+            mid,
+            repr(exc),
+            flush=True,
+        )
+        return []
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _cached_runtime_micro_skill(micro_skill_id: str) -> dict[str, Any]:
+    mid = str(micro_skill_id or "").strip()
+    if not mid:
+        return {}
+    try:
+        value = get_runtime_micro_skill(mid)
+        return dict(value) if isinstance(value, dict) else {}
+    except Exception:
+        return {}
+
+
+def _runtime_micro_skill_ids() -> list[str]:
     micro_skill_ids: list[str] = []
-    for row in catalog:
+    for row in _runtime_catalog_rows():
         mid = str(row.get("micro_skill_id") or "").strip()
         if mid and mid not in micro_skill_ids:
             micro_skill_ids.append(mid)
+    return micro_skill_ids
 
+
+def get_shared_runtime_course_tasks() -> list[dict[str, Any]]:
+    """Return full approved course tasks from the same cache used by the bridge.
+
+    free_mode_course_visual_matcher_v1 imports this function instead of building
+    a second catalog/graph cache of its own. A graph already loaded by the
+    curriculum bridge therefore causes zero additional Supabase graph reads.
+    """
+    tasks: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    for mid in _runtime_micro_skill_ids():
+        for task in _cached_runtime_graph(mid):
+            task_id = str(task.get("source_task_id") or "").strip()
+            if task_id and task_id not in seen:
+                seen.add(task_id)
+                tasks.append(dict(task))
+
+    return tasks
+
+
+def _runtime_bridge_catalog() -> list[dict[str, Any]]:
+    """Build the compact LLM payload from the one shared runtime cache."""
     result: list[dict[str, Any]] = []
-    for mid in micro_skill_ids[:32]:
-        try:
-            graph = get_runtime_source_task_graph(mid)
-        except Exception:
-            graph = []
-        try:
-            micro_skill = get_runtime_micro_skill(mid)
-        except Exception:
-            micro_skill = {}
 
-        tasks = [task for task in graph if isinstance(task, dict)]
+    for mid in _runtime_micro_skill_ids()[:32]:
+        tasks = _cached_runtime_graph(mid)
         if not tasks:
             continue
 
+        micro_skill = _cached_runtime_micro_skill(mid)
         result.append({
             "micro_skill_id": mid,
             "micro_skill": _micro_skill_payload(micro_skill),
@@ -265,36 +322,29 @@ def _runtime_bridge_catalog() -> list[dict[str, Any]]:
                 for task in tasks[:8]
             ],
         })
+
     return result
 
 
 def _load_full_task(micro_skill_id: str, source_task_id: str) -> dict[str, Any]:
+    """Resolve the exact task from the already-cached graph; no DB re-read."""
     if not micro_skill_id or not source_task_id:
         return {}
-    try:
-        graph = get_runtime_source_task_graph(micro_skill_id)
-    except Exception:
-        return {}
+
     return next(
         (
             dict(task)
-            for task in graph
-            if isinstance(task, dict)
-            and str(task.get("source_task_id") or "").strip() == source_task_id
+            for task in _cached_runtime_graph(micro_skill_id)
+            if str(task.get("source_task_id") or "").strip() == source_task_id
         ),
         {},
     )
 
 
 def _build_micro_skill_context(micro_skill_id: str) -> dict[str, Any]:
-    try:
-        graph = get_runtime_source_task_graph(micro_skill_id)
-    except Exception:
-        graph = []
-    try:
-        micro_skill = get_runtime_micro_skill(micro_skill_id)
-    except Exception:
-        micro_skill = {}
+    """Build curriculum context from the same cached graph used for matching."""
+    graph = _cached_runtime_graph(micro_skill_id)
+    micro_skill = _cached_runtime_micro_skill(micro_skill_id)
 
     tasks = [task for task in graph if isinstance(task, dict)]
     vocabulary: list[dict[str, Any]] = []
@@ -333,7 +383,6 @@ def _build_micro_skill_context(micro_skill_id: str) -> dict[str, Any]:
             for task in tasks[:8]
         ],
     }
-
 
 def _problem_fingerprint(problem_text: str) -> str:
     normalized = " ".join(str(problem_text or "").casefold().split())
@@ -635,6 +684,7 @@ def update_bridge_learning_state(
 
 
 __all__ = [
+    "get_shared_runtime_course_tasks",
     "match_free_mode_problem_to_curriculum",
     "bridge_tutor_context",
     "update_bridge_learning_state",

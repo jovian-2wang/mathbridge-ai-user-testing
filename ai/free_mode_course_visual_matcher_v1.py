@@ -24,14 +24,12 @@ import os
 import re
 from typing import Any
 
-import streamlit as st
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from config import LLM_MODEL
-from ai.source_task_repository import (
-    get_runtime_source_task_catalog,
-    get_runtime_source_task_graph,
+from ai.free_mode_curriculum_bridge_v1 import (
+    get_shared_runtime_course_tasks,
 )
 
 
@@ -83,42 +81,14 @@ def _safe_json(raw: str) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-@st.cache_data(ttl=600, show_spinner=False)
 def _runtime_tasks() -> list[dict[str, Any]]:
-    """Load the small approval-gated runtime catalog and full task graphs.
+    """Reuse the curriculum bridge's shared runtime task cache.
 
-    This catalog is shared curriculum data, not student state, so all Streamlit
-    sessions can safely reuse it for a short TTL during the load test.
+    This intentionally has no independent Streamlit cache or repository reads.
+    Both Free Mode curriculum matching and course-visual matching now resolve
+    from the same cached approved task graphs.
     """
-    try:
-        catalog = get_runtime_source_task_catalog()
-    except Exception:
-        return []
-
-    micro_skill_ids: list[str] = []
-    for row in catalog:
-        mid = str(row.get("micro_skill_id") or "").strip()
-        if mid and mid not in micro_skill_ids:
-            micro_skill_ids.append(mid)
-
-    tasks: list[dict[str, Any]] = []
-    seen: set[str] = set()
-
-    for mid in micro_skill_ids:
-        try:
-            graph = get_runtime_source_task_graph(mid)
-        except Exception:
-            continue
-
-        for task in graph:
-            if not isinstance(task, dict):
-                continue
-            task_id = str(task.get("source_task_id") or "").strip()
-            if task_id and task_id not in seen:
-                seen.add(task_id)
-                tasks.append(task)
-
-    return tasks
+    return get_shared_runtime_course_tasks()
 
 
 def _candidate_payload(task: dict[str, Any]) -> dict[str, Any]:
