@@ -1910,7 +1910,9 @@ def render():
 
     student_id = st.session_state.active_student_id
     _record_student_page_session_start(student_id)
-    student = load_student(student_id)
+    # Reuse the record already loaded into student_records for this Streamlit rerun.
+    # Do not issue a second student_memory SELECT for the same student.
+    student = student_records.get(student_id) or load_student(student_id)
     if st.session_state.get("student_runtime_owner") != student_id:
         st.session_state.chat_history = []
         st.session_state.signals = {}
@@ -2087,7 +2089,7 @@ def render():
 
         st.write("")
 
-        voice_language = _get_active_language_preference(student_id)
+        voice_language = _get_active_language_preference(student_id, student=student)
         voice_auto_read = _student_auto_read_new_questions(student)
 
         for message_index, message in enumerate(st.session_state.chat_history):
@@ -2160,7 +2162,7 @@ def render():
                     key="deepen_understanding_action",
                     help="Explain why the completed solution works without starting a new problem.",
                 ):
-                    _reply(_DEEPEN_UNDERSTANDING_PROMPT)
+                    _reply(_DEEPEN_UNDERSTANDING_PROMPT, student_record=student)
 
             with similar_col:
                 if st.button(
@@ -2169,7 +2171,7 @@ def render():
                     key="similar_problem_action_solved",
                     help="Practice the same idea with another problem.",
                 ):
-                    _reply("Give me a similar practice problem.")
+                    _reply("Give me a similar practice problem.", student_record=student)
         else:
             # Preserve the existing Similar Problem action while the current
             # problem is still active.
@@ -2181,7 +2183,7 @@ def render():
                     use_container_width=True,
                     key="similar_problem_action",
                 ):
-                    _reply("Give me a similar practice problem.")
+                    _reply("Give me a similar practice problem.", student_record=student)
 
         st.write("")
 
@@ -2206,7 +2208,7 @@ def render():
     if prompt := st.chat_input(
         "Type your answer or question here..."
     ):
-        _reply(prompt)
+        _reply(prompt, student_record=student)
 
 def get_allowed_student_ids():
     role = st.session_state.get("role")
@@ -3395,12 +3397,17 @@ def _render_svg(svg: str, height: int = 360) -> None:
 
 
 
-def _get_active_language_preference(student_id: str | None = None) -> str:
+def _get_active_language_preference(
+    student_id: str | None = None,
+    *,
+    student: dict | None = None,
+) -> str:
+    """Return the active language without re-reading student_memory when possible."""
     sid = student_id or st.session_state.get("active_student_id") or "alex"
 
     try:
-        student = load_student(str(sid))
-        profile = get_context_profile(student)
+        student_record = student if isinstance(student, dict) else load_student(str(sid))
+        profile = get_context_profile(student_record)
         learner = profile.get("learner", {}) if isinstance(profile, dict) else {}
         return normalize_language_preference(
             learner.get("language_preference", "English")
@@ -3549,9 +3556,19 @@ def _evaluate_pending_scaffold_answer(user_text: str) -> dict:
     }
 
 
-def _reply(user_text: str):
+def _reply(user_text: str, student_record: dict | None = None):
     timings = {}
     total_start = time.perf_counter()
+
+    # render() already loaded the active student for this rerun. Reuse that same
+    # record across grade-scope, language, and tutor-context preparation instead
+    # of repeatedly querying student_memory during one Free Mode turn.
+    turn_student_id = st.session_state.get("active_student_id", "alex")
+    turn_student = (
+        student_record
+        if isinstance(student_record, dict)
+        else load_student(turn_student_id)
+    )
 
     scaffold_validation = _evaluate_pending_scaffold_answer(user_text)
 
@@ -3561,8 +3578,8 @@ def _reply(user_text: str):
     # This is routing only. It does not judge correctness, change the active
     # task, diagnose misconceptions, or alter prerequisite/hint/visual state.
     try:
-        scope_student_id = st.session_state.get("active_student_id", "alex")
-        scope_student = load_student(scope_student_id)
+        scope_student_id = turn_student_id
+        scope_student = turn_student
         scope_profile = get_context_profile(scope_student)
         scope_learner = (
             scope_profile.get("learner", {})
@@ -3573,7 +3590,7 @@ def _reply(user_text: str):
             scope_learner.get("grade_level")
             or "6"
         ).strip()
-        scope_language = _get_active_language_preference(scope_student_id)
+        scope_language = _get_active_language_preference(scope_student_id, student=scope_student)
 
         scope_result = check_grade_scope(
             latest_student_message=user_text,
@@ -3718,9 +3735,7 @@ def _reply(user_text: str):
                     {},
                 ),
             })
-        student_record_for_context = load_student(
-            st.session_state.active_student_id
-        )
+        student_record_for_context = turn_student
         st.session_state.context_used = summarize_context_used(
             student_record_for_context,
             current_problem=st.session_state.get(
@@ -3752,7 +3767,8 @@ def _reply(user_text: str):
         _append_user_turn_once(user_text)
 
         solved_language = _get_active_language_preference(
-            st.session_state.get("active_student_id", "alex")
+            turn_student_id,
+            student=turn_student,
         )
         assistant_text = _solved_problem_followup(
             solved_language,
@@ -3788,7 +3804,10 @@ def _reply(user_text: str):
     t0 = time.perf_counter()
 
     student_id = st.session_state.active_student_id
-    language_preference = _get_active_language_preference(student_id)
+    language_preference = _get_active_language_preference(
+        student_id,
+        student=turn_student,
+    )
     active_source_task = _active_source_task()
     explicit_visual_request = _is_explicit_visual_request(user_text)
     post_solve_deepen_turn = bool(
@@ -4169,7 +4188,7 @@ def _reply(user_text: str):
             "contextualization_context" in tutor_params
             or "curriculum_profile" in tutor_params
         ):
-            student_record_for_context = load_student(student_id)
+            student_record_for_context = turn_student
 
         if "contextualization_context" in tutor_params:
             kwargs["contextualization_context"] = (
