@@ -4737,7 +4737,10 @@ def _reply(user_text: str, student_record: dict | None = None):
     if not isinstance(visual_data, dict):
         visual_data = {}
 
-    student_record_for_context = load_student(student_id)
+    # Reuse the student record already loaded at the start of this turn.
+    # summarize_context_used() only needs the learner/context profile here,
+    # so querying student_memory again after visual generation is redundant.
+    student_record_for_context = turn_student
     context_used = summarize_context_used(
         student_record_for_context,
         current_problem=current_problem_text or user_text,
