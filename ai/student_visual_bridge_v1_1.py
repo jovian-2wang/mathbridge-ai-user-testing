@@ -6,11 +6,10 @@ Student runtime bridge for Visual Contract V1.1.
 Responsibilities:
 - pass runtime observations to the contract executor
 - preserve Course Mode contract ownership
-- in Free Mode, let the existing planner decide WHETHER a visual is useful
-  during the compatibility rollout
-- if a Free Mode visual is useful, let the new representation selector decide
-  WHAT mathematical representation it should use
-- adapt that decision into the SAME Visual Contract V1.1 runtime
+- in Free Mode, resolve fast/authoritative visuals first
+- call the representation selector only when the fast stage is unresolved
+- use the generic legacy SVG planner only as a final fallback
+- never re-decide a visual that an earlier authoritative stage already resolved
 
 No curriculum IDs or task-specific representation decisions live here.
 """
@@ -26,6 +25,9 @@ from ai.free_visual_contract_adapter import (
 from ai.visual_representation_selector import (
     select_visual_representation,
 )
+
+
+VisualFallback = Callable[[], dict[str, Any]]
 
 
 def build_visual_runtime_state(
@@ -97,8 +99,14 @@ def build_visual_runtime_state(
 def _free_mode_structured_plan(
     *,
     runtime_state: Mapping[str, Any],
-    legacy_visual_plan: Mapping[str, Any],
+    fallback_visual_plan: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
+    """Run the Free Mode representation selector exactly once.
+
+    This stage is reached only after approved/deterministic/fraction visual
+    paths have reported that they are unresolved.  It therefore owns the first
+    LLM-based representation decision for the turn.
+    """
     content = (
         runtime_state.get("content")
         if isinstance(
@@ -171,7 +179,7 @@ def _free_mode_structured_plan(
                 selector_result
             ),
             legacy_visual_plan=(
-                legacy_visual_plan
+                fallback_visual_plan
             ),
         )
     )
@@ -192,11 +200,23 @@ def resolve_student_visual(
     *,
     task: Mapping[str, Any] | None,
     runtime_state: Mapping[str, Any],
-    freeform_fallback: Callable[
-        [],
-        dict[str, Any],
-    ] | None = None,
+    freeform_fallback: VisualFallback | None = None,
+    legacy_svg_fallback: VisualFallback | None = None,
 ) -> dict[str, Any]:
+    """Resolve one visual through a strictly one-way decision pipeline.
+
+    Order:
+    1. Course/task Visual Contract (authoritative)
+    2. Free Mode fast/authoritative candidate
+       - approved matched course visual
+       - deterministic visual
+       - structured fraction visual
+    3. Free Mode representation selector + Visual Contract executor
+    4. Legacy generic LLM SVG planner, only as last resort
+
+    Once an earlier stage marks ``resolution_status='final'``, later stages are
+    never allowed to re-decide the representation.
+    """
     # 1) Course/task contracts keep first ownership exactly as before.
     course_plan = (
         execute_visual_contract_v1_1(
@@ -218,43 +238,50 @@ def resolve_student_visual(
     ):
         return course_plan
 
-    # 2) Compatibility timing gate.
-    # The old free-form planner may decide WHETHER a visual is useful.
-    # Its chosen visual type is NOT authoritative anymore.
-    legacy_plan = (
-        freeform_fallback()
-    )
+    # 2) Fast/authoritative Free Mode stage.  This callback must not invoke the
+    # generic SVG LLM.  It either returns FINAL or explicitly UNRESOLVED.
+    fast_plan = freeform_fallback()
 
     if not isinstance(
-        legacy_plan,
+        fast_plan,
         Mapping,
     ):
-        return course_plan
+        fast_plan = {
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+            "reason": "Free Mode fast visual stage returned no plan.",
+            "resolution_status": "unresolved",
+        }
 
-    if not legacy_plan.get(
-        "needs_visual"
-    ):
-        return dict(
-            legacy_plan
+    resolution_status = str(
+        fast_plan.get("resolution_status")
+        or ""
+    ).strip().lower()
+
+    if resolution_status == "final":
+        print(
+            "[FREE_VISUAL_PIPELINE] fast_final",
+            {
+                "visual_type": fast_plan.get("visual_type"),
+                "resolution_source": fast_plan.get("resolution_source"),
+                "needs_visual": fast_plan.get("needs_visual"),
+            },
+            flush=True,
         )
+        return dict(fast_plan)
 
-    # 3) Only pure Free Mode gets representation semantics from the new
-    # selector.  A structured course task without a contract keeps the old
-    # fallback behavior until its curriculum visual contract is authored.
+    # A structured course task without a contract keeps the caller's existing
+    # behavior.  Pure Free Mode is the only path that may use the selector.
     if task is not None:
-        return dict(
-            legacy_plan
-        )
+        return dict(fast_plan)
 
-    structured_plan = (
-        _free_mode_structured_plan(
-            runtime_state=(
-                runtime_state
-            ),
-            legacy_visual_plan=(
-                legacy_plan
-            ),
-        )
+    # 3) Nothing authoritative resolved the turn.  The selector gets ONE chance
+    # to choose a structured mathematical representation; the shared Visual
+    # Contract executor then tries registered renderers/constrained rendering.
+    structured_plan = _free_mode_structured_plan(
+        runtime_state=runtime_state,
+        fallback_visual_plan=fast_plan,
     )
 
     if (
@@ -266,16 +293,53 @@ def resolve_student_visual(
             "needs_visual"
         )
     ):
-        return dict(
-            structured_plan
+        result = dict(structured_plan)
+        result["resolution_status"] = "final"
+        result["resolution_source"] = "free_mode_structured_selector"
+        print(
+            "[FREE_VISUAL_PIPELINE] structured_final",
+            {
+                "visual_type": result.get("visual_type"),
+                "representation_type": result.get("representation_type"),
+                "source_resolver": result.get("source_resolver"),
+            },
+            flush=True,
         )
+        return result
 
-    # 4) Safe rollout fallback:
-    # if selector/adapter/renderer/quality gate cannot resolve a structured
-    # free visual yet, keep the already-working old plan for this turn.
-    return dict(
-        legacy_plan
+    # Keep a failed structured contract around so that if the legacy fallback
+    # also cannot produce a safe visual, we return the safer contract-owned
+    # suppression/debug information rather than an opaque empty plan.
+    structured_failure = (
+        dict(structured_plan)
+        if isinstance(structured_plan, Mapping)
+        else None
     )
+
+    # 4) LAST RESORT only: generic legacy SVG generation.  This is deliberately
+    # after the selector, so we never generate/repair a full SVG merely to ask a
+    # second LLM which representation should have been used.
+    if legacy_svg_fallback:
+        print(
+            "[FREE_VISUAL_PIPELINE] legacy_svg_last_resort",
+            flush=True,
+        )
+        legacy_plan = legacy_svg_fallback()
+        if isinstance(legacy_plan, Mapping):
+            result = dict(legacy_plan)
+            result.setdefault("resolution_status", "final")
+            result.setdefault("resolution_source", "legacy_svg_last_resort")
+            return result
+
+    if structured_failure is not None:
+        structured_failure.setdefault("resolution_status", "final")
+        structured_failure.setdefault(
+            "resolution_source",
+            "structured_selector_suppressed",
+        )
+        return structured_failure
+
+    return dict(fast_plan)
 
 
 __all__ = [
