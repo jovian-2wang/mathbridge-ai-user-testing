@@ -4522,25 +4522,18 @@ def _reply(user_text: str, student_record: dict | None = None):
             ),
         )
 
-        def _freeform_fast_visual_candidate():
-            """Resolve only fast/authoritative Free Mode visuals.
-
-            This stage must NOT call the generic LLM SVG planner.  If an
-            approved course contract, deterministic template, or structured
-            fraction renderer resolves the turn, that result is final and the
-            downstream representation selector must not re-decide it.
-            """
+        def _freeform_visual_fallback():
             contextualization_context_for_visual = kwargs.get(
                 "contextualization_context",
                 "",
             )
 
             # -------------------------------------------------------------
-            # FREE MODE VISUAL PRIORITY — FAST / AUTHORITATIVE STAGE
+            # FREE MODE VISUAL PRIORITY
             # -------------------------------------------------------------
             # 1) First look for the ORIGINAL approved course task.
             #    A high-confidence match reuses that task's Visual Contract;
-            #    the contract owns both representation and display timing.
+            #    the contract still owns representation AND display timing.
             active_random_bridge = dict(
                 st.session_state.get("random_curriculum_bridge", {}) or {}
             )
@@ -4585,26 +4578,20 @@ def _reply(user_text: str, student_record: dict | None = None):
                         freeform_fallback=None,
                     )
 
-                    # A reviewed course contract is authoritative even when its
-                    # display policy says "not now" or its quality gate suppresses
-                    # the visual.  Do not let a later Free Mode selector invent a
-                    # replacement representation for the same reviewed task.
+                    # If the matched original course task has a Visual Contract,
+                    # stop here even when its display policy says "not now".
+                    # Free Mode must not invent a replacement visual that
+                    # contradicts the reviewed course representation/timing.
                     if course_visual_plan.get("visual_contract_attached"):
                         course_visual_plan["free_mode_course_match"] = {
                             "source_task_id": course_match.get("source_task_id"),
                             "confidence": course_match.get("confidence"),
                             "reason": course_match.get("reason"),
                         }
-                        course_visual_plan["resolution_status"] = "final"
-                        course_visual_plan["resolution_source"] = (
-                            "approved_course_visual_contract"
-                        )
                         return course_visual_plan
 
             # 2) No original course Visual Contract owns this turn:
-            #    use stable deterministic templates. A successful deterministic
-            #    plan is already a complete representation decision, so return it
-            #    as FINAL instead of asking another LLM to choose again.
+            #    use the existing stable deterministic templates.
             deterministic = plan_deterministic_visual(
                 problem_text=visual_user_text,
                 concept=(
@@ -4623,15 +4610,13 @@ def _reply(user_text: str, student_record: dict | None = None):
             )
 
             if deterministic.get("needs_visual"):
-                deterministic["resolution_status"] = "final"
-                deterministic["resolution_source"] = "deterministic_visual"
                 return deterministic
 
-            # 3) Simple fraction-bar representation uses deterministic equal
-            #    partitions + the shared structural quality gate.  If the
-            #    capability is applicable but is suppressed by its gate, that
-            #    suppression is also FINAL: a later LLM must not redraw unsafe
-            #    fraction partitions with different semantics.
+            # 3) If the remaining case is a simple fraction-bar representation,
+            #    use a deterministic equal-part renderer + the shared structural
+            #    fraction quality gate.  If this capability is applicable but
+            #    somehow fails its gate, suppress it instead of asking an LLM to
+            #    redraw mathematically unsafe partitions.
             fraction_bar_plan = plan_structured_fraction_bar(
                 problem_text=visual_user_text,
                 tutor_reply=answer,
@@ -4641,37 +4626,11 @@ def _reply(user_text: str, student_record: dict | None = None):
                 fraction_bar_plan.get("needs_visual")
                 or fraction_bar_plan.get("fraction_bar_applicable")
             ):
-                fraction_bar_plan["resolution_status"] = "final"
-                fraction_bar_plan["resolution_source"] = (
-                    "structured_fraction_bar"
-                )
                 return fraction_bar_plan
 
-            # Nothing fast/authoritative resolved the visual.  Return an
-            # UNRESOLVED marker only; do NOT generate an LLM SVG here.  The
-            # visual bridge will now try the structured representation selector
-            # exactly once before invoking the legacy SVG planner as last resort.
-            return {
-                "needs_visual": False,
-                "visual_type": "none",
-                "visual_data": {},
-                "reason": (
-                    "No approved, deterministic, or structured fraction visual "
-                    "resolved this Free Mode turn."
-                ),
-                "reveals_answer": False,
-                "generated_by": "Free Mode fast visual stage",
-                "resolution_status": "unresolved",
-                "resolution_source": "free_mode_fast_stage",
-            }
-
-        def _legacy_svg_visual_fallback():
-            """Last-resort Free Mode SVG planner.
-
-            This is intentionally separated from the fast stage so we never pay
-            for generic LLM SVG generation before the structured selector has a
-            chance to resolve the problem with a registered representation.
-            """
+            # 4) Only now use the free-form LLM SVG fallback.
+            #    visual_planner.py applies the shared robust quality gate,
+            #    repair, re-gate, and suppresses a visual that still fails.
             return plan_visual(
                 user_text=visual_user_text,
                 tutor_reply=answer,
@@ -4682,18 +4641,12 @@ def _reply(user_text: str, student_record: dict | None = None):
         visual_plan = resolve_student_visual(
             task=active_source_task,
             runtime_state=visual_runtime_state,
-            # Approved tasks are controlled by curriculum structure.  In pure
-            # Free Mode the first callback is fast/authoritative only; generic
-            # LLM SVG generation is passed separately as the LAST resort.
+            # Approved tasks are controlled by curriculum structure. Free-form
+            # visual planning remains only for untracked/general math mode.
             freeform_fallback=(
                 None
                 if active_source_task
-                else _freeform_fast_visual_candidate
-            ),
-            legacy_svg_fallback=(
-                None
-                if active_source_task
-                else _legacy_svg_visual_fallback
+                else _freeform_visual_fallback
             ),
         )
 
