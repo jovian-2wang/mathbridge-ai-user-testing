@@ -30,9 +30,6 @@ from ai.student_visual_bridge_v1_1 import (
     resolve_student_visual,
 )
 from ai.deterministic_visuals import plan_deterministic_visual
-from ai.free_mode_course_visual_matcher_v1 import (
-    find_matching_runtime_course_task,
-)
 from ai.free_mode_curriculum_bridge_v1 import (
     match_free_mode_problem_to_curriculum,
 )
@@ -4543,6 +4540,9 @@ def _reply(user_text: str, student_record: dict | None = None):
                 and isinstance(active_random_bridge.get("task"), dict)
                 and active_random_bridge.get("task")
             ):
+                # Curriculum matching is owned by the earlier Free Mode bridge.
+                # Reuse its exact approved task instead of asking a second LLM
+                # matcher to search the same curriculum again for visual reuse.
                 course_match = {
                     "matched": True,
                     "task": dict(active_random_bridge.get("task") or {}),
@@ -4550,18 +4550,11 @@ def _reply(user_text: str, student_record: dict | None = None):
                     "confidence": active_random_bridge.get("confidence"),
                     "reason": active_random_bridge.get("reason"),
                 }
-            elif (
-                active_random_bridge.get("matched")
-                and active_random_bridge.get("match_type") == "micro_skill"
-            ):
-                # The curriculum bridge already determined this is NOT the same
-                # approved task. Do not spend another LLM call trying to force an
-                # exact task match just for the visual.
-                course_match = {"matched": False}
             else:
-                course_match = find_matching_runtime_course_task(
-                    visual_user_text
-                )
+                # micro_skill, unmatched, ambiguous, or untracked all continue
+                # through the normal Free Mode visual stack below.  Do NOT run
+                # a second course-task matcher here.
+                course_match = {"matched": False}
 
             if course_match.get("matched"):
                 matched_course_task = course_match.get("task")
