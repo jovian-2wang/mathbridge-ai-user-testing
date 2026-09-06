@@ -564,7 +564,7 @@ def _create_fraction_division_bar(
 
     title_font = _font(38, bold=True)
     body_font = _font(27)
-    result_font = _font(31, bold=True)
+    result_font = _font(29, bold=True)
 
     dividend_text = _format_fraction(dividend)
     divisor_text = _format_fraction(divisor)
@@ -724,7 +724,7 @@ def _create_ratio_bar(
     )
     draw.text(
         (margin_x, 340),
-        f"Ratio = {value_a}:{value_b}",
+        "Write the ratio in the requested order: ___ : ___",
         fill="black",
         font=result_font,
     )

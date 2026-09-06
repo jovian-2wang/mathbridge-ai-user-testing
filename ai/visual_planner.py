@@ -228,11 +228,18 @@ Good hint-style layout:
 - Use aligned rows with the same unit width for both quantities.
 - Put the quantity labels on the left (for example, Flour and Milk).
 - Put the measured amounts clearly near the bars (for example, 2 cups and 3 cups).
-- Add a clear takeaway statement below the diagram, such as: "Ratio of flour to milk = 2 : 3".
-- Do not include unfinished lines, empty blanks, or decorative marks that are not explained.
+- Do NOT print the final numeric ratio as a completed statement.
+- Keep the requested ratio unknown, for example: "Flour : Milk = ___ : ___" or "Count each row, then write the ratio in order."
+- Do not include decorative marks that are not explained.
 - Avoid duplicate diagrams that restate the same information.
 - Keep the layout centered, balanced, and easy to read for a Grade 6 student.
 - Use simple colors, clear outlines, and enough spacing so labels do not overlap.
+
+Pedagogy guard:
+- The visual is part of the tutor's Socratic support, not a separate answer engine.
+- Never publish the requested final numeric answer in the SVG or caption.
+- It is okay to restate quantities already given in the problem, but leave the value the student is being asked to produce unknown.
+- Match the tutor_reply's current scaffolding level. If the tutor asks the student to identify/order/count something, the visual must preserve that question rather than complete it.
 
 Decision rules:
 - If the tutor response is about coordinate points, geometry, area, equal groups,
@@ -259,7 +266,7 @@ Choose the visual form based on the math situation.
 - If the numbers are small integers (for example 10 or less), draw each object or unit explicitly.
 - Label each row clearly.
 - Make the count visually obvious.
-- End with a short statement such as "Red balls : Blue balls = 3 : 5".
+- End with a Socratic prompt such as "Red balls : Blue balls = ___ : ___" or "Count each row, then write the two counts in order."
 
 2. For continuous quantities, part-whole relationships, or amount comparison problems:
 - Prefer tape diagrams, bar models, or partitioned rectangles.
@@ -286,8 +293,9 @@ For ratio problems:
 - Use color to distinguish the two categories.
 - Keep the two rows aligned so students can compare by counting.
 - Add a short title above the diagram.
-- Add a final statement below the diagram, such as:
-  "Ratio of red balls to blue balls = 3 : 5"
+- Do NOT add the completed numeric ratio below the diagram.
+- Instead use a prompt such as:
+  "Ratio of red balls to blue balls = ___ : ___"
 - Do not draw both a top and bottom version of the same ratio.
 - Do not use a generic "Compare" arrow unless necessary.
 - Do not replace countable objects with oversized empty rectangles containing only numbers.

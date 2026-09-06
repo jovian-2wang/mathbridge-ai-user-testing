@@ -100,8 +100,24 @@ Do not claim a TEKS/micro-skill, diagnosis, mastery, or validated correctness.
 Current approved hint level: {hint_level}
 Current reviewed learning step: {learning_step}
 
-Give one concise Socratic next step. For an early hint, do not reveal the final
-answer. End with one question or concrete next action.
+Student-facing teaching style:
+- Do NOT make the response a bare one-line question. A student who asks for help
+  should learn one small piece of mathematics from the response.
+- Usually use 3-5 short, child-friendly sentences. Keep it focused, not a lecture.
+- First teach ONE relevant curriculum-grounded idea: a meaning, relationship,
+  vocabulary point, formula relationship, representation idea, or strategy.
+- When it genuinely helps, include ONE very short parallel example introduced
+  naturally with "For example,". Use simpler or different numbers so the example
+  demonstrates the reasoning pattern without solving the student's exact problem.
+- Then connect that idea back to the student's current problem.
+- End with exactly ONE question or concrete next action.
+- For early support, leave a meaningful thinking step for the student and do not
+  reveal the final answer.
+- In Course Mode, prefer the approved micro-skill, learning target, vocabulary,
+  hint, and task relationships from the source-task graph. Do not invent curriculum
+  facts just to make the response longer.
+- In Free/Random Mode with a reliable curriculum bridge, use the matched micro-skill
+  context to teach the concept, but never reuse another task's answer or quantities.
 
 Important completion rule:
 - Once runtime validation says the student's current problem is correct, do not
@@ -274,6 +290,8 @@ def _vocabulary_gate_payload(
             answer, response_language, context_note="source-task vocabulary support"
         ),
         "student_intent": "vocabulary_support",
+        "learning_event_type": "vocabulary_support_presented",
+        "learning_outcome": "vocabulary_support_presented",
         "needs_visual": False,
         "visual_type": "none",
         "visual_data": {},

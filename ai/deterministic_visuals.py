@@ -16,9 +16,10 @@ def plan_deterministic_visual(
     """
     Reliable visual templates for high-confidence Grade 6 problem types.
 
-    These templates intentionally avoid computing the final answer. They show
-    the structure of the problem so the tutor can remain Socratic while the
-    demo stays visually stable and low-latency.
+    These templates intentionally avoid publishing the final answer. They may
+    restate quantities already given in the problem, but the requested result
+    stays unknown so the tutor can remain Socratic while the demo stays
+    visually stable and low-latency.
     """
     if os.getenv("MATHBRIDGE_USE_DETERMINISTIC_VISUALS", "1") != "1":
         return _none("Deterministic visuals disabled by environment.")
@@ -518,13 +519,16 @@ def _ratio_visual(problem: str) -> dict[str, Any] | None:
   <text x="175" y="250" text-anchor="middle" font-size="15" font-weight="700" fill="#2d3748">{_escape(label_b)}</text>
   {dots(150, a_dots, '#90cdf4')}
   {dots(242, b_dots, '#fbb6ce')}
-  <text x="360" y="315" text-anchor="middle" font-size="20" font-weight="700" fill="#2d3748">Ratio = {_escape(a)} : {_escape(b)}</text>
-  <text x="360" y="340" text-anchor="middle" font-size="13" fill="#718096">Use equivalent groups or a ratio table to reason before calculating.</text>
+  <text x="360" y="315" text-anchor="middle" font-size="19" font-weight="700" fill="#2d3748">Write the ratio in the requested order: ___ : ___</text>
+  <text x="360" y="340" text-anchor="middle" font-size="13" fill="#718096">Count each row, name the first quantity, then the second quantity.</text>
 </svg>'''
 
     return _visual(
         svg=svg,
-        caption=f"A ratio diagram comparing {label_a.lower()} and {label_b.lower()} as {a}:{b} without changing the quantities into an answer.",
+        caption=(
+            f"A ratio diagram comparing {label_a.lower()} and {label_b.lower()}. "
+            "Count the two rows and write the counts in the order the question asks."
+        ),
         reason="Deterministic ratio visual selected and labeled from the problem context.",
         template="ratio_dots_context_labeled",
     )
