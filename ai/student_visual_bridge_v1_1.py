@@ -97,48 +97,32 @@ def resolve_student_visual(
         dict[str, Any],
     ] | None = None,
 ) -> dict[str, Any]:
-    # 1) Course/task contracts keep first ownership exactly as before.
-    course_plan = (
-        execute_visual_contract_v1_1(
-            task=task,
-            runtime_state=runtime_state,
-        )
-    )
+    # Free Mode has no task-owned Visual Contract at this outer level.
+    # Do not execute the contract engine with task=None just to discover that
+    # fact. Go straight to the existing Free Mode visual stack exactly once.
+    if task is None:
+        if freeform_fallback:
+            free_plan = freeform_fallback()
+            if isinstance(free_plan, Mapping):
+                return dict(free_plan)
 
-    if course_plan.get(
-        "visual_contract_attached"
-    ):
-        return course_plan
+        return {
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+            "reason": "No Free Mode visual plan is available for this turn.",
+            "reveals_answer": False,
+            "generated_by": "Student Visual Bridge V1.1",
+            "visual_contract_attached": False,
+            "caller_may_use_freeform_fallback": False,
+        }
 
-    if not (
-        course_plan.get(
-            "caller_may_use_freeform_fallback"
-        )
-        and freeform_fallback
-    ):
-        return course_plan
-
-    # 2) Free Mode should still provide a visual whenever its existing visual
-    # stack can produce one.  That stack already covers:
-    #   - approved course-task reuse when an exact task match exists
-    #   - deterministic visual templates
-    #   - structured fraction visuals
-    #   - plan_visual() as the general Free Mode visual fallback
-    #
-    # Do not send the same turn into a second representation-selector /
-    # free-visual-contract / constrained-renderer path afterward.
-    legacy_plan = (
-        freeform_fallback()
-    )
-
-    if not isinstance(
-        legacy_plan,
-        Mapping,
-    ):
-        return course_plan
-
-    return dict(
-        legacy_plan
+    # Course Mode / an exact approved task keeps Visual Contract ownership.
+    # This also covers Free Mode exact-task reuse: student.py passes the exact
+    # task here only when the earlier curriculum bridge already matched it.
+    return execute_visual_contract_v1_1(
+        task=task,
+        runtime_state=runtime_state,
     )
 
 
