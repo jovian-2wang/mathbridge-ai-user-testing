@@ -144,7 +144,24 @@ Important completion rule:
   Do not automatically start another question or problem.
 
 Return ONLY valid JSON:
-{{"answer": "student-facing response", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation", "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown"}}
+{{"answer": "student-facing response", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation", "visual_support_recommended": true, "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown"}}
+
+Visual-support recommendation:
+- ``visual_support_recommended`` is a PEDAGOGICAL recommendation, not a copy of
+  the student's wording. Set it to true when a visual would materially clarify
+  the learner's CURRENT Socratic step or reduce cognitive load.
+- Use the mathematics, current hint/support level, conversation history,
+  curriculum micro-skill/visual candidates when available, and evidence of
+  confusion or repeated support. Do not require the learner to say "plot",
+  "draw", "show me", or any particular phrase.
+- A direct request for a visual should normally make this true, but a learner
+  can also benefit from a visual without explicitly requesting one.
+- Keep it false when a visual would add little value, when the turn is only a
+  correctness acknowledgement/platform request, or when showing the visual
+  would reveal the final answer too early.
+- This field only recommends WHETHER visual support would help. It does not
+  choose an unapproved curriculum visual or bypass the visual quality/safety
+  pipeline.
 
 Important intent rules:
 - A learner asking whether a proposed value is right or wrong is asking an
@@ -708,9 +725,18 @@ def _parse_json_response(raw_content: Any) -> dict[str, Any]:
     evidence_signal = str(parsed.get("curriculum_evidence_signal") or "unknown").strip().lower()
     if evidence_signal not in {"correct", "incorrect", "unknown"}:
         evidence_signal = "unknown"
+
+    raw_visual_recommendation = parsed.get("visual_support_recommended", False)
+    visual_support_recommended = (
+        raw_visual_recommendation is True
+        or str(raw_visual_recommendation).strip().casefold()
+        in {"true", "1", "yes"}
+    )
+
     return {
         "answer": answer,
         "student_intent": str(parsed.get("student_intent") or "learning_support"),
+        "visual_support_recommended": visual_support_recommended,
         "selected_visual_id": str(parsed.get("selected_visual_id") or "").strip(),
         "selected_vocabulary_ids": (
             [str(value).strip() for value in parsed.get("selected_vocabulary_ids") or [] if str(value).strip()]
@@ -870,6 +896,7 @@ def _call_tutor(
                 "I can help you reason through the next step."
             ),
             "student_intent": "answer_check_question" if is_question_like(user_message) else "answer_attempt",
+            "visual_support_recommended": False,
             "curriculum_evidence_signal": "unknown",
             "needs_visual": False,
             "visual_type": "none",
