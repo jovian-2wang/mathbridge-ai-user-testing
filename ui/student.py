@@ -3998,8 +3998,28 @@ def _reply(user_text: str, student_record: dict | None = None):
             f"Student request:\n{user_text}"
         )
 
-    elif is_new_problem_turn and _is_bare_division_expression(user_text):
-        agent_user_text = _division_expression_as_words(user_text)
+    elif is_new_problem_turn:
+        new_problem_text = (
+            _division_expression_as_words(user_text)
+            if _is_bare_division_expression(user_text)
+            else user_text
+        )
+        agent_user_text = (
+            "NEW_UNSOLVED_PROBLEM\n"
+            f"Current math problem:\n{user_text.strip()}\n\n"
+            f"Student message / normalized problem description:\n{new_problem_text}\n\n"
+            "FIRST-TURN PEDAGOGY CONTRACT:\n"
+            "- This is a new unsolved problem, not an answer-check turn.\n"
+            "- Do NOT give the final numeric answer, final ratio, final coordinate, "
+            "or complete the whole solution for the student.\n"
+            "- Do NOT write phrases such as 'the answer is ...'.\n"
+            "- Teach one small relevant mathematical idea first. Use the approved "
+            "micro-skill/curriculum bridge when one is available.\n"
+            "- When useful, give one short parallel example with different, simpler "
+            "numbers; do not solve the student's exact problem in that example.\n"
+            "- Connect the idea back to this problem and end with exactly one "
+            "meaningful step for the student to do."
+        )
 
     else:
         agent_user_text = user_text
@@ -4621,15 +4641,34 @@ def _reply(user_text: str, student_record: dict | None = None):
             ):
                 return fraction_bar_plan
 
-            # 4) Only now use the free-form LLM SVG fallback.
-            #    visual_planner.py applies the shared robust quality gate,
-            #    repair, re-gate, and suppresses a visual that still fails.
-            return plan_visual(
-                user_text=visual_user_text,
-                tutor_reply=answer,
-                curriculum_context=retrieval.get("context", ""),
-                hint_level=current_hint_level,
-            )
+            # 4) Generic LLM SVG is the expensive fallback. Keep automatic
+            #    child-friendly visuals from the approved/deterministic/fraction
+            #    paths above, but do not invoke a general SVG LLM on an ordinary
+            #    turn that did not ask for a visual. This removes hidden visual
+            #    latency when the page ultimately shows no LLM-generated image.
+            if (
+                explicit_visual_request
+                or student_intent == "visual_support"
+            ):
+                return plan_visual(
+                    user_text=visual_user_text,
+                    tutor_reply=answer,
+                    curriculum_context=retrieval.get("context", ""),
+                    hint_level=current_hint_level,
+                )
+
+            return {
+                "needs_visual": False,
+                "visual_type": "none",
+                "visual_data": {},
+                "reason": (
+                    "No approved, deterministic, or fraction visual was "
+                    "available, and the learner did not request a generic "
+                    "free-form visual on this turn."
+                ),
+                "reveals_answer": False,
+                "generated_by": "Free Mode Visual Router",
+            }
 
         visual_plan = resolve_student_visual(
             task=active_source_task,
