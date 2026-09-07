@@ -4323,9 +4323,25 @@ def _reply(user_text: str, student_record: dict | None = None):
         response_payload.get("student_intent") or ""
     ).strip().lower()
 
+    tutor_visual_recommended = bool(
+        response_payload.get("visual_support_recommended", False)
+    )
+
     if explicit_visual_request:
         student_intent = "visual_support"
         response_payload["student_intent"] = "visual_support"
+        tutor_visual_recommended = True
+
+    # This is the single adaptive visual-support decision for the turn.
+    # A learner does NOT need to type a special phrase. The existing tutor LLM
+    # may recommend visual support from the mathematical structure, curriculum
+    # grounding, hint level, and conversation history. Explicit requests remain
+    # an override, not the only trigger.
+    visual_support_needed = bool(
+        explicit_visual_request
+        or student_intent == "visual_support"
+        or tutor_visual_recommended
+    )
 
     is_answer_attempt_turn = bool(
         response_payload.get("is_answer_attempt", False)
@@ -4486,6 +4502,8 @@ def _reply(user_text: str, student_record: dict | None = None):
     print("\n========== VISUAL DEBUG: BEFORE RESOLVER ==========", flush=True)
     print("1. student_intent:", student_intent, flush=True)
     print("1b. explicit_visual_request:", explicit_visual_request, flush=True)
+    print("1c. tutor_visual_recommended:", tutor_visual_recommended, flush=True)
+    print("1d. visual_support_needed:", visual_support_needed, flush=True)
     print("2. requested_visual_id:", requested_visual_id, flush=True)
     print("3. allowed_visual_ids:", sorted(allowed_visual_ids), flush=True)
     print("4. structured_visual_selection:", structured_visual_selection, flush=True)
@@ -4532,6 +4550,9 @@ def _reply(user_text: str, student_record: dict | None = None):
             student_requests_visual=bool(
                 explicit_visual_request
                 or student_intent == "visual_support"
+            ),
+            tutor_recommends_visual=bool(
+                tutor_visual_recommended
                 or structured_visual_selection
             ),
             probe_count=int(
@@ -4647,8 +4668,8 @@ def _reply(user_text: str, student_record: dict | None = None):
             #    turn that did not ask for a visual. This removes hidden visual
             #    latency when the page ultimately shows no LLM-generated image.
             if (
-                explicit_visual_request
-                or student_intent == "visual_support"
+                visual_support_needed
+                or structured_visual_selection
             ):
                 return plan_visual(
                     user_text=visual_user_text,
@@ -4663,8 +4684,8 @@ def _reply(user_text: str, student_record: dict | None = None):
                 "visual_data": {},
                 "reason": (
                     "No approved, deterministic, or fraction visual was "
-                    "available, and the learner did not request a generic "
-                    "free-form visual on this turn."
+                    "available, and the tutor did not recommend a generic "
+                    "free-form visual for this turn."
                 ),
                 "reveals_answer": False,
                 "generated_by": "Free Mode Visual Router",
@@ -4689,8 +4710,8 @@ def _reply(user_text: str, student_record: dict | None = None):
         if (
             active_source_task
             and (
-                explicit_visual_request
-                or student_intent == "visual_support"
+                visual_support_needed
+                or structured_visual_selection
             )
             and not visual_plan.get("visual_contract_attached")
         ):
