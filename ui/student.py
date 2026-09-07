@@ -4906,25 +4906,9 @@ def _reply(user_text: str, student_record: dict | None = None):
         },
     }
 
-    # -----------------------------
-    # Visual validation
-    # -----------------------------
-    t0 = time.perf_counter()
-
-    if needs_visual and visual_type not in {"none", "llm_svg"}:
-        test_image = create_visual(
-            visual_type,
-            visual_data,
-        )
-
-        if test_image is None:
-            assistant_message["needs_visual"] = False
-            assistant_message["visual_type"] = "none"
-            assistant_message["visual_data"] = {}
-        else:
-            assistant_message["image_caption"] = "Visual explanation"
-
-    timings["visual_validate"] = time.perf_counter() - t0
+    # Deterministic visuals are rendered only when the chat history is displayed.
+    # Keep the timing key for existing latency logs, but do not pre-render here.
+    timings["visual_validate"] = 0.0
   
 
     st.session_state.chat_history.append(
