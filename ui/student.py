@@ -3238,8 +3238,12 @@ def _structured_runtime_diagnosis(
     state = (
         response_payload.get("learning_state")
         if isinstance(response_payload.get("learning_state"), dict)
+        else response_payload.get("curriculum_learning_state")
+        if isinstance(response_payload.get("curriculum_learning_state"), dict)
         else retrieval.get("learning_state")
         if isinstance(retrieval.get("learning_state"), dict)
+        else retrieval.get("curriculum_learning_state")
+        if isinstance(retrieval.get("curriculum_learning_state"), dict)
         else {}
     )
 
@@ -3256,6 +3260,7 @@ def _structured_runtime_diagnosis(
 
     evidence_state = str(
         state.get("math_performance")
+        or state.get("evidence_state")
         or response_payload.get("answer_status")
         or "collecting_evidence"
     ).replace("_", " ").strip()
@@ -3275,8 +3280,45 @@ def _structured_runtime_diagnosis(
                 if response_payload.get("answer_status") else "",
                 f"Learning outcome: {response_payload.get('learning_outcome')}"
                 if response_payload.get("learning_outcome") else "",
+                (
+                    f"Support used: {int(state.get('support_used_count') or 0)} "
+                    "time(s)"
+                    if state.get("support_used_count") is not None
+                    else ""
+                ),
+                (
+                    "Independent correct attempts: "
+                    f"{int(state.get('independent_correct_count') or 0)}"
+                    if state.get("independent_correct_count") is not None
+                    else ""
+                ),
+                (
+                    "Supported correct attempts: "
+                    f"{int(state.get('supported_correct_count') or 0)}"
+                    if state.get("supported_correct_count") is not None
+                    else ""
+                ),
+                (
+                    f"Incorrect attempts: {int(state.get('incorrect_count') or 0)}"
+                    if state.get("incorrect_count") is not None
+                    else ""
+                ),
             ]
             if item
+        ],
+        "readiness": str(state.get("readiness") or "").strip(),
+        "support_used_count": int(state.get("support_used_count") or 0),
+        "independent_correct_count": int(
+            state.get("independent_correct_count") or 0
+        ),
+        "supported_correct_count": int(
+            state.get("supported_correct_count") or 0
+        ),
+        "incorrect_count": int(state.get("incorrect_count") or 0),
+        "evidence_events": [
+            dict(item)
+            for item in (state.get("evidence_events") or [])[-8:]
+            if isinstance(item, dict)
         ],
     }
 
@@ -3354,13 +3396,51 @@ def _fast_signals_from_turn(
         "next_support": next_support,
     }
 
+    random_bridge = dict(
+        st.session_state.get("random_curriculum_bridge", {}) or {}
+    )
+    random_exact_task = bool(
+        not active_task
+        and random_bridge.get("matched")
+        and random_bridge.get("match_type") == "exact_task"
+        and isinstance(random_bridge.get("task"), dict)
+        and random_bridge.get("task")
+    )
+
     if isinstance(active_task, dict):
         result["skill_diagnosis"] = _structured_runtime_diagnosis(
             active_task,
             response_payload,
             retrieval,
         )
+
+    elif random_exact_task:
+        # Random Mode exact-task already has:
+        # - an approved source task / micro-skill,
+        # - exact-task validator output when the learner submits an attempt,
+        # - curriculum_learning_state updated every turn, including repeated
+        #   support requests such as hint / visual / concept questions.
+        #
+        # Running generate_skill_diagnosis() here asks a second LLM to
+        # reinterpret the same evidence. Reuse the existing structured state
+        # instead; diagnosis still updates every turn because the bridge state
+        # is updated every turn.
+        result["skill_diagnosis"] = _structured_runtime_diagnosis(
+            dict(random_bridge.get("task") or {}),
+            response_payload,
+            retrieval,
+        )
+        result["skill_diagnosis"]["runtime_mode"] = "random_exact_task"
+        print(
+            "[FAST_SIGNALS] Random exact_task: reused approved bridge "
+            "diagnosis; skipped duplicate Diagnostic LLM.",
+            flush=True,
+        )
+
     else:
+        # Keep the existing Diagnostic Agent behavior for Free Mode
+        # micro-skill-only and currently-untracked paths. Those paths are NOT
+        # being redesigned in this patch.
         try:
             student_id = st.session_state.get("active_student_id", "alex")
             student_record = load_student(student_id)
