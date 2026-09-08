@@ -721,33 +721,55 @@ def _diagnosis_display_status(
     if exact_grade == "5":
         return "Missing Math 5 Prerequisite"
 
-    # Legacy/agent diagnosis already has the intended mastery taxonomy.
     mastery = _first_text(
         diagnosis.get("mastery_judgment"),
         diagnosis.get("mastery_status"),
     ).strip()
 
-    if mastery and mastery.casefold() not in {
+    # "not yet classified" / "not classified" are legacy placeholder values,
+    # not current Diagnostic Agent mastery outcomes. Do not let those placeholders
+    # hide a real persisted runtime readiness/evidence state.
+    placeholder_mastery = {
         "not_assigned",
         "not assigned",
         "unknown",
         "none",
-    }:
-        return mastery.replace("_", " ").strip().title()
+        "not yet classified",
+        "not classified",
+        "",
+    }
 
-    # Approved runtime deliberately keeps mastery_status="not_assigned".
-    # In that case show the runtime's own readiness/evidence state rather than
-    # turning it into a Teacher-UI mastery judgment.
+    # Approved runtime state is already the authoritative saved state for
+    # exact-task / structured runtime paths. Show it directly.
+    diagnosis_source = str(
+        diagnosis.get("diagnosis_source") or ""
+    ).strip().casefold()
+
     readiness = _first_text(
         diagnosis.get("readiness"),
     ).strip()
-    if readiness:
-        return readiness.replace("_", " ").strip().title()
 
     evidence_state = _first_text(
         diagnosis.get("evidence_state"),
         diagnosis.get("math_performance"),
     ).strip()
+
+    if diagnosis_source == "approved_runtime":
+        if readiness:
+            return readiness.replace("_", " ").strip().title()
+        if evidence_state:
+            return evidence_state.replace("_", " ").strip().title()
+
+    # Diagnostic Agent / legacy structured diagnosis:
+    # show its actual persisted mastery result when it is not a placeholder.
+    if mastery.casefold() not in placeholder_mastery:
+        return mastery.replace("_", " ").strip().title()
+
+    # If an older record has a placeholder mastery but also contains a newer
+    # persisted runtime state, display that state instead of "Not classified".
+    if readiness:
+        return readiness.replace("_", " ").strip().title()
+
     if evidence_state:
         return evidence_state.replace("_", " ").strip().title()
 
@@ -1186,18 +1208,40 @@ def _render_micro_skill_progress(
         for item in progress
     }
 
+    selector_key = (
+        f"teacher_database_micro_skill_selector_{student_id}"
+    )
+
+    # Defensive cleanup for a stale value from an earlier render of the same
+    # student after their available micro-skill set changed.
+    if (
+        selector_key in st.session_state
+        and st.session_state.get(selector_key) not in option_ids
+    ):
+        st.session_state.pop(selector_key, None)
+
     selected_id = st.selectbox(
         "Micro-skill",
         options=option_ids,
         format_func=lambda mid: display_lookup.get(mid, mid),
-        key="teacher_database_micro_skill_selector",
+        key=selector_key,
     )
 
     selected = next(
-        item
-        for item in progress
-        if item["micro_skill_id"] == selected_id
+        (
+            item
+            for item in progress
+            if item["micro_skill_id"] == selected_id
+        ),
+        None,
     )
+
+    if selected is None:
+        st.info(
+            "This student's available micro-skill records changed. "
+            "Please choose a micro-skill again."
+        )
+        return
 
     status_icon = {
         "Missing Math 4 Foundation": "🔴",
