@@ -504,27 +504,58 @@ def _render_instructional_level_and_staar_plan(
 
     with c3:
         with st.container(border=True):
-            st.caption("Recorded Evidence")
-            st.markdown(
-                f"### {evidence_summary['attempts']} attempt"
-                f"{'' if evidence_summary['attempts'] == 1 else 's'}"
-            )
-            st.caption(
-                f"{evidence_summary['correct']} correct · "
-                f"{evidence_summary['incorrect']} incorrect"
-            )
+            st.caption("Recorded Learning Evidence")
+
+            if evidence_summary["attempts"] > 0:
+                st.markdown(
+                    f"### {evidence_summary['attempts']} attempt"
+                    f"{'' if evidence_summary['attempts'] == 1 else 's'}"
+                )
+                st.caption(
+                    f"{evidence_summary['correct']} correct · "
+                    f"{evidence_summary['incorrect']} incorrect"
+                )
+            elif evidence_summary["tutoring_turns"] > 0:
+                st.markdown(
+                    f"### {evidence_summary['tutoring_turns']} tutoring turn"
+                    f"{'' if evidence_summary['tutoring_turns'] == 1 else 's'}"
+                )
+                st.caption(
+                    "Structured learning activity is saved; no validated "
+                    "source-task attempt is recorded yet."
+                )
+            else:
+                st.markdown("### No structured evidence yet")
+                st.caption(
+                    "No validated attempt or structured micro-skill turn has "
+                    "been persisted for this skill."
+                )
 
     with c4:
         with st.container(border=True):
-            st.caption("Independent Performance")
-            st.markdown(
-                f"### {evidence_summary['independent_correct']} "
-                "independent correct"
-            )
-            st.caption(
-                f"{evidence_summary['supported']} supported attempt"
-                f"{'' if evidence_summary['supported'] == 1 else 's'}"
-            )
+            st.caption("Independent / Supported")
+
+            if evidence_summary["attempts"] > 0:
+                st.markdown(
+                    f"### {evidence_summary['independent_correct']} "
+                    "independent correct"
+                )
+                st.caption(
+                    f"{evidence_summary['supported']} supported interaction"
+                    f"{'' if evidence_summary['supported'] == 1 else 's'}"
+                )
+            elif evidence_summary["tutoring_turns"] > 0:
+                st.markdown(
+                    f"### {evidence_summary['supported']} supported interaction"
+                    f"{'' if evidence_summary['supported'] == 1 else 's'}"
+                )
+                st.caption(
+                    "Correct/incorrect counts are shown only when an explicit "
+                    "answer outcome was persisted."
+                )
+            else:
+                st.markdown("### —")
+                st.caption("No independence evidence recorded yet.")
 
     # -----------------------------------------------------------------
     # Skill Path: no fixed "Prerequisite check / support" placeholders.
@@ -603,17 +634,41 @@ def _render_instructional_level_and_staar_plan(
     st.markdown("### Evidence")
     with st.container(border=True):
         e1, e2, e3, e4 = st.columns(4)
-        e1.metric("Attempts", evidence_summary["attempts"])
+        e1.metric("Explicit attempts", evidence_summary["attempts"])
         e2.metric("Correct", evidence_summary["correct"])
         e3.metric("Incorrect", evidence_summary["incorrect"])
         e4.metric(
-            "Independent correct",
-            evidence_summary["independent_correct"],
+            "Structured tutoring turns",
+            evidence_summary["tutoring_turns"],
         )
 
         st.write(
-            f"**Supported attempts:** {evidence_summary['supported']}"
+            f"**Independent correct:** "
+            f"{evidence_summary['independent_correct']}"
         )
+        st.write(
+            f"**Supported interactions:** "
+            f"{evidence_summary['supported']}"
+        )
+
+        source_label = {
+            "validated_source_task": (
+                "Validated source-task evidence "
+                "(learning_evidence_events)"
+            ),
+            "structured_runtime_memory": (
+                "Structured runtime evidence saved in student memory"
+            ),
+            "structured_signal_history": (
+                "Structured micro-skill tutoring history saved in student memory"
+            ),
+            "none": "No structured evidence source yet",
+        }.get(
+            evidence_summary.get("source"),
+            "Persisted learning evidence",
+        )
+
+        st.write(f"**Evidence source:** {source_label}")
 
         if evidence_summary["latest_at"]:
             st.write(
@@ -855,6 +910,7 @@ def _cached_micro_skill_catalog(
 
 
 def _evidence_summary(rows: list[dict]) -> dict:
+    """Summarize auditable source-task evidence from learning_evidence_events."""
     attempts = len(rows)
     correct = sum(
         1 for row in rows
@@ -884,6 +940,228 @@ def _evidence_summary(rows: list[dict]) -> dict:
         "supported": supported,
         "independent_correct": independent,
         "latest_at": str(latest.get("created_at") or "").strip(),
+        "tutoring_turns": 0,
+        "source": "validated_source_task" if attempts else "none",
+    }
+
+
+def _structured_signal_records_for_skill(
+    *,
+    student: dict,
+    current_signals: dict,
+    micro_skill_id: str,
+) -> list[dict]:
+    """Return persisted structured tutoring turns for one micro-skill.
+
+    This does NOT map old generic concept strings into a micro-skill. A record
+    is included only when the runtime actually persisted the same structured
+    micro_skill_id / target_micro_skill_id.
+    """
+    target = str(micro_skill_id or "").strip()
+    if not target:
+        return []
+
+    records: list[dict] = []
+    seen = set()
+
+    candidates = []
+    if isinstance(current_signals, dict) and current_signals:
+        candidates.append(current_signals)
+
+    candidates.extend(
+        item
+        for item in (student.get("signals_history") or [])
+        if isinstance(item, dict)
+    )
+
+    for record in candidates:
+        if _structured_micro_skill_id(record) != target:
+            continue
+
+        fingerprint = (
+            str(record.get("timestamp") or ""),
+            str(record.get("student_message") or ""),
+            str(record.get("turn_type") or ""),
+            str(record.get("student_intent") or ""),
+        )
+        if fingerprint in seen:
+            continue
+        seen.add(fingerprint)
+        records.append(record)
+
+    return records
+
+
+def _diagnosis_runtime_counts(diagnosis: dict) -> dict:
+    """Read cumulative counts already persisted by the structured runtime."""
+    if not isinstance(diagnosis, dict):
+        return {
+            "correct": 0,
+            "incorrect": 0,
+            "supported": 0,
+            "independent_correct": 0,
+            "has_runtime_counts": False,
+        }
+
+    independent = int(
+        diagnosis.get("independent_correct_count") or 0
+    )
+    supported_correct = int(
+        diagnosis.get("supported_correct_count") or 0
+    )
+    incorrect = int(
+        diagnosis.get("incorrect_count") or 0
+    )
+    support_used = int(
+        diagnosis.get("support_used_count") or 0
+    )
+
+    has_runtime_counts = any(
+        value > 0
+        for value in (
+            independent,
+            supported_correct,
+            incorrect,
+            support_used,
+        )
+    )
+
+    return {
+        "correct": independent + supported_correct,
+        "incorrect": incorrect,
+        "supported": support_used,
+        "independent_correct": independent,
+        "has_runtime_counts": has_runtime_counts,
+    }
+
+
+def _history_attempt_counts(records: list[dict]) -> dict:
+    """Count only explicitly persisted answer outcomes from structured turns."""
+    correct = 0
+    incorrect = 0
+    supported = 0
+    independent = 0
+    explicit_attempts = 0
+    latest_at = ""
+
+    for record in records:
+        if record.get("timestamp"):
+            latest_at = str(record.get("timestamp") or "")
+
+        diagnosis = _current_diagnosis(record)
+        answer_status = _first_text(
+            diagnosis.get("answer_status"),
+            record.get("answer_status"),
+        ).casefold()
+
+        intent = _first_text(
+            record.get("student_intent"),
+            record.get("turn_type"),
+        ).casefold()
+
+        is_attempt = (
+            "answer" in intent
+            or answer_status
+            in {
+                "correct",
+                "incorrect",
+                "validated_correct",
+                "validated_incorrect",
+            }
+        )
+
+        if is_attempt:
+            explicit_attempts += 1
+
+        if answer_status in {"correct", "validated_correct"}:
+            correct += 1
+
+            hints_text = str(record.get("hints_used") or "")
+            if hints_text.startswith("0 "):
+                independent += 1
+            else:
+                supported += 1
+
+        elif answer_status in {"incorrect", "validated_incorrect"}:
+            incorrect += 1
+
+        support_count = 0
+        hints_text = str(record.get("hints_used") or "")
+        if hints_text:
+            try:
+                support_count = int(hints_text.split()[0])
+            except Exception:
+                support_count = 0
+
+        if support_count > 0 and not is_attempt:
+            supported += 1
+
+    return {
+        "explicit_attempts": explicit_attempts,
+        "correct": correct,
+        "incorrect": incorrect,
+        "supported": supported,
+        "independent_correct": independent,
+        "latest_at": latest_at,
+    }
+
+
+def _combined_evidence_summary(
+    *,
+    evidence_rows: list[dict],
+    diagnosis: dict,
+    structured_records: list[dict],
+) -> dict:
+    """Use the strongest persisted evidence available without inventing data.
+
+    Priority:
+    1. learning_evidence_events for exact validated/source-task attempts;
+    2. structured runtime cumulative counts saved in student_memory;
+    3. explicit answer outcomes in structured signals_history.
+
+    ``tutoring_turns`` is always shown separately so Free Mode activity does not
+    get falsely presented as a validated source-task attempt.
+    """
+    db_summary = _evidence_summary(evidence_rows)
+    tutoring_turns = len(structured_records)
+
+    if db_summary["attempts"] > 0:
+        db_summary["tutoring_turns"] = tutoring_turns
+        db_summary["source"] = "validated_source_task"
+        return db_summary
+
+    runtime = _diagnosis_runtime_counts(diagnosis)
+    history = _history_attempt_counts(structured_records)
+
+    if runtime["has_runtime_counts"]:
+        attempts = (
+            runtime["correct"]
+            + runtime["incorrect"]
+        )
+        return {
+            "attempts": attempts,
+            "correct": runtime["correct"],
+            "incorrect": runtime["incorrect"],
+            "supported": runtime["supported"],
+            "independent_correct": runtime["independent_correct"],
+            "latest_at": history["latest_at"],
+            "tutoring_turns": tutoring_turns,
+            "source": "structured_runtime_memory",
+        }
+
+    return {
+        "attempts": history["explicit_attempts"],
+        "correct": history["correct"],
+        "incorrect": history["incorrect"],
+        "supported": history["supported"],
+        "independent_correct": history["independent_correct"],
+        "latest_at": history["latest_at"],
+        "tutoring_turns": tutoring_turns,
+        "source": (
+            "structured_signal_history"
+            if tutoring_turns
+            else "none"
+        ),
     }
 
 
@@ -956,6 +1234,12 @@ def _collect_database_micro_skill_progress(
             mid,
         )
 
+        structured_records = _structured_signal_records_for_skill(
+            student=student,
+            current_signals=signals,
+            micro_skill_id=mid,
+        )
+
         status = _database_learning_status(
             diagnosis,
             rows,
@@ -968,7 +1252,12 @@ def _collect_database_micro_skill_progress(
                 "status": status,
                 "diagnosis": diagnosis,
                 "evidence_rows": rows,
-                "evidence_summary": _evidence_summary(rows),
+                "structured_records": structured_records,
+                "evidence_summary": _combined_evidence_summary(
+                    evidence_rows=rows,
+                    diagnosis=diagnosis,
+                    structured_records=structured_records,
+                ),
                 "prerequisite_grade": _exact_prerequisite_grade(diagnosis),
             }
         )
@@ -1077,14 +1366,21 @@ def _render_micro_skill_progress(
     evidence = selected["evidence_summary"]
 
     e1, e2, e3, e4 = st.columns(4)
-    e1.metric("Recorded attempts", evidence["attempts"])
+    e1.metric("Explicit attempts", evidence["attempts"])
     e2.metric("Correct", evidence["correct"])
     e3.metric("Incorrect", evidence["incorrect"])
-    e4.metric("Independent correct", evidence["independent_correct"])
+    e4.metric("Tutoring turns", evidence["tutoring_turns"])
 
     with st.expander("View database evidence", expanded=False):
         st.write(
-            f"**Supported attempts:** {evidence['supported']}"
+            f"**Independent correct:** {evidence['independent_correct']}"
+        )
+        st.write(
+            f"**Supported interactions:** {evidence['supported']}"
+        )
+        st.write(
+            f"**Evidence source:** "
+            f"{evidence.get('source', 'persisted learning evidence')}"
         )
         if evidence["latest_at"]:
             st.write(
