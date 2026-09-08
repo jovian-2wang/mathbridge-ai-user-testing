@@ -38,6 +38,7 @@ def plan_deterministic_visual(
         "ratio_structure": _ratio_visual,
         "unit_rate": _unit_rate_visual,
         "coordinate_plane": _coordinate_visual,
+        "geometry_schematic": _triangle_area_visual,
         "fraction_operation": _fraction_division_visual,
     }
     hinted = hinted_planners.get(representation_hint)
@@ -64,6 +65,11 @@ def plan_deterministic_visual(
 
     if _looks_like_ratio(combined):
         visual = _ratio_visual(problem)
+        if visual:
+            return visual
+
+    if _looks_like_triangle_area(combined):
+        visual = _triangle_area_visual(problem)
         if visual:
             return visual
 
@@ -870,6 +876,94 @@ def _parse_fraction(text: str) -> tuple[int | None, int | None]:
     if denominator == 0:
         return None, None
     return numerator, denominator
+
+
+
+def _looks_like_triangle_area(text: str) -> bool:
+    value = str(text or "").casefold()
+    return (
+        "triangle" in value
+        and any(
+            phrase in value
+            for phrase in (
+                "area",
+                "base",
+                "height",
+                "perpendicular height",
+            )
+        )
+    )
+
+
+def _triangle_area_visual(problem: str) -> dict[str, Any] | None:
+    """Generic instructional triangle schematic.
+
+    This deliberately does NOT assume the learner's exact vertices,
+    measurements, orientation, or scale.  It teaches the structure needed for
+    triangle area while leaving the learner's own values unknown.
+    """
+    text = str(problem or "").strip()
+    if not _looks_like_triangle_area(text):
+        return None
+
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg"
+ viewBox="0 0 {SVG_WIDTH} {SVG_HEIGHT}"
+ width="{SVG_WIDTH}" height="{SVG_HEIGHT}"
+ role="img" aria-label="Triangle area schematic showing base and perpendicular height">
+  <rect width="720" height="360" fill="#ffffff" />
+
+  <text x="360" y="42" text-anchor="middle"
+        font-size="24" font-weight="700" fill="#1a202c">
+    Triangle Area
+  </text>
+  <text x="360" y="72" text-anchor="middle"
+        font-size="15" fill="#4a5568">
+    Use the base and its perpendicular height.
+  </text>
+
+  <!-- triangle -->
+  <polygon points="150,255 570,255 390,105"
+           fill="#ebf8ff" stroke="#2b6cb0" stroke-width="4" />
+
+  <!-- base highlight -->
+  <line x1="150" y1="255" x2="570" y2="255"
+        stroke="#dd6b20" stroke-width="6" />
+  <text x="360" y="292" text-anchor="middle"
+        font-size="19" font-weight="700" fill="#dd6b20">
+    base = b
+  </text>
+
+  <!-- perpendicular height -->
+  <line x1="390" y1="105" x2="390" y2="255"
+        stroke="#2f855a" stroke-width="3" stroke-dasharray="8 6" />
+  <text x="420" y="180"
+        font-size="18" font-weight="700" fill="#2f855a">
+    height = h
+  </text>
+
+  <!-- right-angle marker -->
+  <path d="M 390 235 L 410 235 L 410 255"
+        fill="none" stroke="#2f855a" stroke-width="3" />
+
+  <!-- formula -->
+  <text x="360" y="330" text-anchor="middle"
+        font-size="21" font-weight="700" fill="#2d3748">
+    A = 1/2 × base × height
+  </text>
+</svg>"""
+
+    return _visual(
+        svg=svg,
+        caption=(
+            "A generic triangle model showing the base and its perpendicular "
+            "height. Use your triangle's own measurements in the formula."
+        ),
+        reason=(
+            "Deterministic triangle-area schematic used because the learner "
+            "needs a concept visual but exact vertices are not required."
+        ),
+        template="triangle_area_schematic",
+    )
 
 
 def _looks_like_coordinate_problem(text: str) -> bool:

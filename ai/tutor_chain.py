@@ -144,7 +144,7 @@ Important completion rule:
   Do not automatically start another question or problem.
 
 Return ONLY valid JSON:
-{{"answer": "student-facing response", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation", "visual_support_recommended": true, "visual_representation_hint": "none | division_reasoning | ratio_structure | unit_rate | fraction_bar | fraction_operation | coordinate_plane | freeform", "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown"}}
+{{"answer": "student-facing response", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation", "visual_support_recommended": true, "visual_representation_hint": "none | division_reasoning | ratio_structure | unit_rate | fraction_bar | fraction_operation | coordinate_plane | geometry_schematic | freeform", "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown"}}
 
 Visual-support recommendation:
 - ``visual_support_recommended`` is a PEDAGOGICAL recommendation, not a copy of
@@ -165,9 +165,11 @@ Visual-support recommendation:
   quotient structure, ``ratio_structure`` for count comparisons/part-to-part,
   ``unit_rate`` for covarying rate reasoning, ``fraction_bar`` for one whole
   partitioned into equal parts, ``fraction_operation`` for fraction arithmetic,
-  ``coordinate_plane`` for coordinate/location structure, and ``freeform`` only
-  when no existing structured family fits but a visual is still pedagogically
-  valuable. Use ``none`` when visual support is not recommended.
+  ``coordinate_plane`` for coordinate/location structure,
+  ``geometry_schematic`` for concept-level geometry diagrams such as a triangle
+  with a labeled base and perpendicular height, and ``freeform`` only when no
+  existing structured family fits but a visual is still pedagogically valuable.
+  Use ``none`` when visual support is not recommended.
 - This recommendation does not choose an unapproved curriculum visual and does
   not bypass the visual quality/safety pipeline. It only helps existing local /
   structured renderers get first chance before any free-form SVG model.
@@ -179,6 +181,13 @@ Important intent rules:
 - The student UI has a visual renderer. When intent is ``visual_support``, do
   not say that you cannot draw, plot, graph, or show a visual. Briefly introduce
   the representation or ask one visual-focused question; the UI renders it.
+- Do NOT require a child to upload a file/image just because the exact geometry
+  measurements or vertices are missing. If the mathematical concept is already
+  clear (for example, finding the area of a triangle), recommend a generic
+  instructional schematic that labels the important structure (for example,
+  base and perpendicular height) without pretending it is the learner's exact
+  figure. Ask for exact measurements only when they are genuinely needed to
+  solve the learner's specific instance.
 - ``visual_support`` is distinct from ``request_hint``. Student intent describes
   what the learner asked for; the reviewed learning workflow separately decides
   the scaffold step and how much support was actually used.
@@ -715,6 +724,40 @@ def _build_messages(
     return messages
 
 
+def _safe_answer_from_malformed_json(raw: str) -> str:
+    """Recover only the student-facing answer from malformed JSON.
+
+    Never return the complete model payload to the learner.  This is a UI
+    safety boundary: routing/visual/diagnostic metadata must stay internal.
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+
+    match = re.search(
+        r'["\\\']answer["\\\']\s*:\s*["\\\'](.*?)(?<!\\\\)["\\\']\s*,\s*'
+        r'["\\\'](?:student_intent|visual_support_recommended|visual_representation_hint)',
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    if not match:
+        return ""
+
+    answer = match.group(1)
+    # Conservative JSON-string unescaping without interpreting arbitrary
+    # Python escape sequences or changing non-ASCII math text.
+    answer = (
+        answer
+        .replace(r"\\n", "\n")
+        .replace(r"\\r", "\n")
+        .replace(r"\\t", " ")
+        .replace(r'\\"', '"')
+        .replace(r"\\'", "'")
+        .replace(r"\\\\", "\\")
+    )
+    return answer.strip()
+
+
 def _parse_json_response(raw_content: Any) -> dict[str, Any]:
     raw = str(raw_content or "").strip()
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE)
@@ -728,9 +771,15 @@ def _parse_json_response(raw_content: Any) -> dict[str, Any]:
             parsed = {}
     if not isinstance(parsed, dict):
         parsed = {}
-    answer = str(parsed.get("answer") or raw).strip()
+
+    answer = str(parsed.get("answer") or "").strip()
     if not answer:
-        answer = "Read the approved task information, then state one quantity or relationship you notice."
+        answer = _safe_answer_from_malformed_json(cleaned)
+    if not answer:
+        answer = (
+            "Let's work on the current math problem together. "
+            "Tell me one quantity, relationship, or step you notice first."
+        )
     evidence_signal = str(parsed.get("curriculum_evidence_signal") or "unknown").strip().lower()
     if evidence_signal not in {"correct", "incorrect", "unknown"}:
         evidence_signal = "unknown"
@@ -750,6 +799,7 @@ def _parse_json_response(raw_content: Any) -> dict[str, Any]:
         "fraction_bar",
         "fraction_operation",
         "coordinate_plane",
+        "geometry_schematic",
         "freeform",
     }
     visual_representation_hint = str(
