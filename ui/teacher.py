@@ -432,6 +432,7 @@ def _render_staar_recommendation(item, index: int) -> None:
 
 def _render_instructional_level_and_staar_plan(
     *,
+    student_id: str,
     student: dict,
     signals: dict,
     teacher_insights: dict,
@@ -440,118 +441,202 @@ def _render_instructional_level_and_staar_plan(
 
     st.subheader("Current Learning Level & Teacher Plan")
     st.caption(
-        "Shows the student's current Grade 6 target, the strongest supported "
-        "prerequisite level, the evidence behind that judgment, and approved "
-        "STAAR practice when recommendation records are available."
+        "Uses the student's persisted curriculum micro-skill, recorded learning "
+        "evidence, and saved prerequisite diagnosis."
     )
 
-    if not diagnosis:
+    # Read the same DB-backed progress data used by Skill Progress Overview.
+    progress = _collect_database_micro_skill_progress(
+        student_id=student_id,
+        student=student,
+        signals=signals,
+    )
+
+    current_micro_skill_id = _structured_micro_skill_id(signals)
+    current = next(
+        (
+            item
+            for item in progress
+            if item["micro_skill_id"] == current_micro_skill_id
+        ),
+        None,
+    )
+
+    # If the current signals do not carry a structured ID, use the most recent
+    # persisted micro-skill record rather than displaying free-form diagnosis
+    # prose as if it were an approved curriculum target.
+    if current is None and progress:
+        current = progress[0]
+
+    if current is None:
         st.info(
-            "No skill-level diagnosis has been recorded yet. "
-            "Complete a student tutoring interaction before assigning a Grade 6, "
-            "Grade 5, or Grade 4 instructional level."
+            "No approved curriculum micro-skill is currently linked to this "
+            "student's latest tutoring evidence."
+        )
+
+        # STAAR matching also requires a structured Grade 6 micro-skill.
+        st.markdown("### Recommended Teacher Action")
+        st.write(
+            "Collect one curriculum-grounded student response before assigning "
+            "a target skill or prerequisite level."
         )
         return
 
-    target_skill = _first_text(
-        diagnosis.get("target_skill"),
-        signals.get("concept"),
-        student.get("current_topic"),
-        "Current math skill",
-    )
-    mastery = _first_text(
-        diagnosis.get("mastery_judgment"),
-        diagnosis.get("evidence_state"),
-        diagnosis.get("math_performance"),
-        "Needs more evidence",
-    )
-    level = _diagnosed_instructional_level(diagnosis)
-    confidence = _first_text(diagnosis.get("confidence"), "Not recorded")
+    target_label = current["label"]
+    status = current["status"]
+    evidence_summary = current["evidence_summary"]
+    current_diagnosis = current["diagnosis"]
+    prerequisite_grade = current["prerequisite_grade"]
 
+    # Human-readable target only. The internal ID remains available to the
+    # matcher/runtime but is intentionally not shown as the teacher-facing name.
     c1, c2, c3, c4 = st.columns(4)
 
     with c1:
         with st.container(border=True):
-            st.caption("Grade 6 Target")
-            st.markdown(f"### {target_skill}")
+            st.caption("Grade 6 Target Skill")
+            st.markdown(f"### {target_label}")
 
     with c2:
         with st.container(border=True):
-            st.caption("Current Judgment")
-            st.markdown(f"### {mastery}")
+            st.caption("Current Learning Status")
+            st.markdown(f"### {status}")
 
     with c3:
         with st.container(border=True):
-            st.caption("Instructional Level")
-            st.markdown(f"### {level}")
+            st.caption("Recorded Evidence")
+            st.markdown(
+                f"### {evidence_summary['attempts']} attempt"
+                f"{'' if evidence_summary['attempts'] == 1 else 's'}"
+            )
+            st.caption(
+                f"{evidence_summary['correct']} correct · "
+                f"{evidence_summary['incorrect']} incorrect"
+            )
 
     with c4:
         with st.container(border=True):
-            st.caption("Confidence")
-            st.markdown(f"### {confidence}")
+            st.caption("Independent Performance")
+            st.markdown(
+                f"### {evidence_summary['independent_correct']} "
+                "independent correct"
+            )
+            st.caption(
+                f"{evidence_summary['supported']} supported attempt"
+                f"{'' if evidence_summary['supported'] == 1 else 's'}"
+            )
 
-    diagnosis_source = _first_text(diagnosis.get("diagnosis_source"))
-    if diagnosis_source:
-        if diagnosis_source == "approved_runtime":
-            st.success("Diagnosis source: approved curriculum runtime evidence.")
-        else:
-            st.caption(f"Diagnosis source: {diagnosis_source}")
-
+    # -----------------------------------------------------------------
+    # Skill Path: no fixed "Prerequisite check / support" placeholders.
+    # Display only what is actually recorded.
+    # -----------------------------------------------------------------
     st.markdown("### Skill Path")
-    g6_status, g5_status, g4_status = _skill_path_statuses(level)
     p1, p2, p3 = st.columns(3)
-    missing = _as_clean_list(diagnosis.get("missing_prerequisite_skills"))
+
+    missing = _as_clean_list(
+        current_diagnosis.get("missing_prerequisite_skills")
+    )
+
+    grade5_items = [
+        item
+        for item in missing
+        if (
+            "grade 5" in item.casefold()
+            or "math 5" in item.casefold()
+            or item.casefold().startswith("g5.")
+        )
+    ]
+    grade4_items = [
+        item
+        for item in missing
+        if (
+            "grade 4" in item.casefold()
+            or "math 4" in item.casefold()
+            or item.casefold().startswith("g4.")
+        )
+    ]
 
     with p1:
         with st.container(border=True):
-            st.markdown("#### Grade 6")
-            st.write(target_skill)
-            st.caption(g6_status)
+            st.markdown("#### Grade 6 Target")
+            st.write(target_label)
+            st.caption(status)
 
     with p2:
         with st.container(border=True):
-            st.markdown("#### Grade 5")
-            grade5_items = [
-                item for item in missing
-                if "grade 5" in item.casefold() or "g5" in item.casefold()
-            ]
-            st.write(
-                grade5_items[0]
-                if grade5_items
-                else "Prerequisite check / support"
-            )
-            st.caption(g5_status)
+            st.markdown("#### Math 5 Prerequisite")
+            if prerequisite_grade == "5":
+                if grade5_items:
+                    for item in grade5_items[:3]:
+                        st.write(item)
+                else:
+                    st.write(
+                        "A Math 5 prerequisite gap is recorded, but the exact "
+                        "skill name is not available in the saved diagnosis."
+                    )
+                st.caption("Prerequisite gap recorded")
+            else:
+                st.write("No Math 5 prerequisite gap is currently recorded.")
+                st.caption("No confirmed Math 5 gap")
 
     with p3:
         with st.container(border=True):
-            st.markdown("#### Grade 4")
-            grade4_items = [
-                item for item in missing
-                if "grade 4" in item.casefold() or "g4" in item.casefold()
-            ]
-            st.write(
-                grade4_items[0]
-                if grade4_items
-                else "Foundation check if needed"
-            )
-            st.caption(g4_status)
+            st.markdown("#### Math 4 Foundation")
+            if prerequisite_grade == "4":
+                if grade4_items:
+                    for item in grade4_items[:3]:
+                        st.write(item)
+                else:
+                    st.write(
+                        "A Math 4 foundation gap is recorded, but the exact "
+                        "skill name is not available in the saved diagnosis."
+                    )
+                st.caption("Foundation gap recorded")
+            else:
+                st.write("No Math 4 foundation gap is currently recorded.")
+                st.caption("No confirmed Math 4 gap")
 
-    if "exact level needs confirmation" in level.casefold():
-        st.warning(
-            "The current record supports a Grade 4/5 prerequisite concern, "
-            "but it does not yet justify choosing Grade 4 or Grade 5 exactly. "
-            "Use the next prerequisite diagnostic before assigning the level."
+    # -----------------------------------------------------------------
+    # Evidence: display actual persisted database evidence, not generic
+    # fixed diagnosis labels.
+    # -----------------------------------------------------------------
+    st.markdown("### Evidence")
+    with st.container(border=True):
+        e1, e2, e3, e4 = st.columns(4)
+        e1.metric("Attempts", evidence_summary["attempts"])
+        e2.metric("Correct", evidence_summary["correct"])
+        e3.metric("Incorrect", evidence_summary["incorrect"])
+        e4.metric(
+            "Independent correct",
+            evidence_summary["independent_correct"],
         )
 
-    st.markdown("### Evidence")
-    evidence = _diagnosis_evidence(signals, diagnosis)
-    with st.container(border=True):
-        if evidence:
-            for item in evidence:
-                st.markdown(f"- {item}")
-        else:
-            st.write("No supporting evidence has been recorded yet.")
+        st.write(
+            f"**Supported attempts:** {evidence_summary['supported']}"
+        )
 
+        if evidence_summary["latest_at"]:
+            st.write(
+                f"**Latest recorded evidence:** "
+                f"{evidence_summary['latest_at']}"
+            )
+
+        saved_judgment = _first_text(
+            current_diagnosis.get("mastery_judgment"),
+            current_diagnosis.get("evidence_state"),
+            current_diagnosis.get("math_performance"),
+        )
+        if saved_judgment:
+            st.write(f"**Saved diagnosis:** {saved_judgment}")
+
+        if missing:
+            st.markdown("**Recorded prerequisite evidence:**")
+            for item in missing[:5]:
+                st.markdown(f"- {item}")
+
+    # -----------------------------------------------------------------
+    # Existing teacher-action generation is preserved.
+    # -----------------------------------------------------------------
     st.markdown("### Recommended Teacher Action")
     a1, a2, a3 = st.columns(3)
 
@@ -560,8 +645,8 @@ def _render_instructional_level_and_staar_plan(
             st.markdown("#### Teach Next")
             st.write(
                 _first_text(
-                    diagnosis.get("specific_teacher_action"),
-                    diagnosis.get("teacher_note"),
+                    current_diagnosis.get("specific_teacher_action"),
+                    current_diagnosis.get("teacher_note"),
                     signals.get("next_support"),
                     "Collect one more diagnostic response before selecting instruction.",
                 )
@@ -572,7 +657,7 @@ def _render_instructional_level_and_staar_plan(
             st.markdown("#### Ask Next")
             st.write(
                 _first_text(
-                    diagnosis.get("next_diagnostic_question"),
+                    current_diagnosis.get("next_diagnostic_question"),
                     signals.get("next_support"),
                     "Ask one focused prerequisite question.",
                 )
@@ -583,12 +668,11 @@ def _render_instructional_level_and_staar_plan(
             st.markdown("#### Mini Practice")
             st.write(
                 _first_text(
-                    diagnosis.get("practice_task"),
+                    current_diagnosis.get("practice_task"),
                     "Use one parallel problem after the diagnostic check.",
                 )
             )
 
-    # Keep only grouping and watch-next guidance that is not duplicated above.
     small_grouping = _first_text(teacher_insights.get("small_grouping"))
     watch_for = _first_text(teacher_insights.get("watch_for"))
     if small_grouping or watch_for:
@@ -614,12 +698,11 @@ def _render_instructional_level_and_staar_plan(
     staar_items = _collect_staar_recommendations(
         student,
         signals,
-        diagnosis,
+        current_diagnosis,
     )
 
     if staar_items:
-        for index, item in enumerate(staar_items, start=1):
-            _render_staar_recommendation(item, index)
+        _render_staar_recommendations(staar_items)
     else:
         st.info(
             "No approved STAAR items are currently mapped to this student's "
@@ -627,53 +710,6 @@ def _render_instructional_level_and_staar_plan(
             "STAAR year, item number, or skill match."
         )
 
-
-def _render_personalize_instruction(
-    student: dict,
-    teacher_insights: dict,
-) -> None:
-    profile = get_context_profile(student)
-    learner = profile.get("learner", {})
-    strategy = profile.get("contextualization_strategy", {})
-    insight = teacher_insights.get("contextualized_teaching_insight") or {}
-
-    preferred_contexts = (
-        insight.get("recommended_contexts")
-        or profile.get("real_world_contexts")
-        or []
-    )
-    support_style = _first_text(
-        insight.get("support_style"),
-        strategy.get("visual_style"),
-        _safe_join(learner.get("learning_style")),
-        "Use clear, step-by-step support.",
-    )
-    teaching_move = _first_text(
-        insight.get("next_teacher_move"),
-        insight.get("summary"),
-        "Use a familiar context while keeping the original curriculum objective.",
-    )
-
-    st.subheader("How to Personalize Instruction")
-    st.caption(
-        "A short, actionable view of the student's preferred context and support style."
-    )
-
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        with st.container(border=True):
-            st.markdown("#### Preferred Context")
-            st.write(_safe_join(preferred_contexts))
-
-    with c2:
-        with st.container(border=True):
-            st.markdown("#### Support Style")
-            st.write(support_style)
-
-    with c3:
-        with st.container(border=True):
-            st.markdown("#### Teaching Move")
-            st.write(teaching_move)
 
 
 def _structured_micro_skill_id(signals: dict) -> str:
@@ -984,7 +1020,7 @@ def _render_micro_skill_progress(
     option_ids = [item["micro_skill_id"] for item in progress]
     display_lookup = {
         item["micro_skill_id"]: (
-            f"{item['micro_skill_id']} — {item['label']} — {item['status']}"
+            f"{item['label']} — {item['status']}"
         )
         for item in progress
     }
@@ -1014,8 +1050,7 @@ def _render_micro_skill_progress(
     with c1:
         with st.container(border=True):
             st.caption("Micro-skill")
-            st.markdown(f"### {selected['micro_skill_id']}")
-            st.write(selected["label"])
+            st.markdown(f"### {selected['label']}")
 
     with c2:
         with st.container(border=True):
@@ -1193,6 +1228,7 @@ def render():
     )
 
     _render_instructional_level_and_staar_plan(
+        student_id=student_id,
         student=student,
         signals=signals,
         teacher_insights=teacher_insights,
