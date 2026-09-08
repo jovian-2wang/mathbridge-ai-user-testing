@@ -636,6 +636,52 @@ def get_runtime_micro_skills(
 
 
 
+
+def get_runtime_student_profiles(
+    student_ids: Iterable[str],
+) -> dict[str, dict[str, Any]]:
+    """Read persisted learner profiles for a class in one Supabase query.
+
+    This returns exactly what is stored in public.student_profiles.profile.
+    It deliberately does not inject the contextualization layer's demo/default
+    interests, styles, or learning needs.
+    """
+    ids = []
+    seen = set()
+
+    for value in student_ids or []:
+        sid = str(value or "").strip()
+        if sid and sid not in seen:
+            ids.append(sid)
+            seen.add(sid)
+
+    if not ids:
+        return {}
+
+    try:
+        response = (
+            _client()
+            .table("student_profiles")
+            .select("student_id,profile")
+            .in_("student_id", ids)
+            .execute()
+        )
+    except Exception as exc:
+        raise CurriculumRepositoryError(
+            "Could not read persisted student_profiles for Class Overview."
+        ) from exc
+
+    result: dict[str, dict[str, Any]] = {}
+    for row in _rows(response):
+        sid = str(row.get("student_id") or "").strip()
+        profile = row.get("profile")
+        if sid and isinstance(profile, dict):
+            result[sid] = dict(profile)
+
+    return result
+
+
+
 def get_runtime_student_learning_events(
     *, student_id: str, micro_skill_id: str, limit: int = 20
 ) -> list[dict[str, Any]]:
@@ -950,6 +996,7 @@ __all__ = [
     "get_runtime_prerequisite_diagnostics",
     "get_runtime_student_learning_events",
     "get_runtime_student_learning_evidence",
+    "get_runtime_student_profiles",
     "get_runtime_micro_skills",
     "get_source_task_runtime_context",
     "resolve_runtime_source_task",
