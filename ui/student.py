@@ -4011,7 +4011,15 @@ def _reply(user_text: str, student_record: dict | None = None):
             previous_problem_text,
         )
 
-        if relationship_type == "related_new_problem":
+        if relationship_type in {
+            "related_new_problem",
+            "unrelated_new_problem",
+        }:
+            # In Free Mode, both kinds are NEW active problems.  The
+            # relationship classifier has already decided whether the new
+            # instance is mathematically connected to the old one; routing
+            # must not force an unrelated new problem back into the previous
+            # problem as an answer attempt.
             turn_type = "new_problem"
         elif is_support_only_turn:
             turn_type = "support"
