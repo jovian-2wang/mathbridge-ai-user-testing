@@ -1,3 +1,4 @@
+import html
 import json
 import os
 import re
@@ -651,40 +652,145 @@ def _parent_status(student: dict, report: dict) -> dict:
 
 
 
+
+def _recent_summary_numbered_points(
+    period_summary: str,
+    history: dict,
+    *,
+    limit: int = 4,
+) -> list[str]:
+    """Turn the period summary into 1–4 readable numbered parent points."""
+    text = _clean_text(period_summary)
+
+    points: list[str] = []
+
+    if text:
+        # The Parent Summary Agent is instructed to return 2–4 concise
+        # sentences. Split them into display points without another LLM call.
+        raw_parts = re.split(r"(?<=[.!?])\s+", text)
+        for part in raw_parts:
+            cleaned = _clean_text(part)
+            if cleaned and cleaned not in points:
+                points.append(cleaned)
+            if len(points) >= limit:
+                break
+
+    # If the agent returned one long sentence, enrich the visible list from the
+    # already-grounded learning-history coverage rather than inventing content.
+    if len(points) < limit:
+        for item in history.get("coverage") or []:
+            if not isinstance(item, dict):
+                continue
+
+            topic = _clean_text(item.get("topic"))
+            turn_count = int(item.get("turn_count") or 0)
+
+            if not topic:
+                continue
+
+            candidate = (
+                f"Worked on {topic}"
+                + (
+                    f" across {turn_count} recorded learning turns."
+                    if turn_count
+                    else "."
+                )
+            )
+
+            if candidate not in points:
+                points.append(candidate)
+
+            if len(points) >= limit:
+                break
+
+    return points[:limit]
+
+
+
 def _render_learning_period_summary(
     student: dict,
     report: dict,
 ) -> None:
     history = _build_learning_history_summary(student)
 
-    st.subheader("Recent Learning Summary")
-    st.caption(
-        f"Time range: {history.get('time_range') or 'Not recorded'}"
+    # This section is intentionally larger and heavier than the rest of the
+    # Parent page because it is the main period-wide learning snapshot.
+    st.markdown(
+        """
+        <div style="
+            font-size:2rem;
+            font-weight:800;
+            line-height:1.15;
+            margin:0 0 8px 0;
+        ">
+            Recent Learning Summary
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    time_range = html.escape(
+        str(history.get("time_range") or "Not recorded")
+    )
+    st.markdown(
+        f"""
+        <div style="
+            font-size:1.15rem;
+            font-weight:700;
+            color:#475569;
+            margin:0 0 14px 0;
+        ">
+            Time range: {time_range}
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
     period_summary = _clean_text(
         report.get("learning_period_summary")
     )
+    summary_points = _recent_summary_numbered_points(
+        period_summary,
+        history,
+        limit=4,
+    )
 
-    if period_summary:
-        st.info(period_summary)
+    if summary_points:
+        numbered_items = "".join(
+            (
+                "<li style='margin:0 0 14px 0;padding-left:6px;'>"
+                + html.escape(point)
+                + "</li>"
+            )
+            for point in summary_points
+        )
+
+        st.markdown(
+            f"""
+            <div style="
+                background:#dbeafe;
+                border-radius:12px;
+                padding:22px 28px 14px 34px;
+                margin-bottom:12px;
+            ">
+                <ol style="
+                    margin:0;
+                    padding-left:28px;
+                    font-size:1.45rem;
+                    font-weight:750;
+                    line-height:1.55;
+                    color:#1e3a8a;
+                ">
+                    {numbered_items}
+                </ol>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
     else:
-        coverage = history.get("coverage") or []
-        if coverage:
-            topic_text = "; ".join(
-                f"{item.get('topic')} ({item.get('turn_count')} turn"
-                f"{'' if item.get('turn_count') == 1 else 's'})"
-                for item in coverage[:6]
-            )
-            st.write(
-                "Recent math questions covered: "
-                + topic_text
-                + "."
-            )
-        else:
-            st.info(
-                "No saved learning-period questions are available yet."
-            )
+        st.info(
+            "No saved learning-period questions are available yet."
+        )
 
     captured = int(history.get("captured_question_count") or 0)
     legacy = int(history.get("legacy_signal_count") or 0)
@@ -707,11 +813,24 @@ def _render_learning_period_summary(
                         st.caption(f"Math focus: {topic}")
 
     if legacy:
-        st.caption(
+        legacy_text = (
             f"{legacy} older tutoring signal"
             f"{'' if legacy == 1 else 's'} in this range were saved before "
             "exact student-question capture was enabled, so they contribute "
             "topic-level evidence only."
+        )
+        st.markdown(
+            f"""
+            <div style="
+                font-size:1.05rem;
+                font-weight:700;
+                color:#64748b;
+                margin-top:8px;
+            ">
+                {html.escape(legacy_text)}
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
 
 
