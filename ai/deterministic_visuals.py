@@ -3,6 +3,8 @@ import os
 import re
 from typing import Any
 
+from ai.visual_color_palette import resolve_visual_color
+
 SVG_WIDTH = 720
 SVG_HEIGHT = 360
 
@@ -522,13 +524,23 @@ def _ratio_visual(problem: str) -> dict[str, Any] | None:
     a_dots = min(a, max_dots)
     b_dots = min(b, max_dots)
 
-    def dots(row_y: int, count: int, fill: str) -> str:
+    color_a = resolve_visual_color(label_a, fallback_index=0)
+    color_b = resolve_visual_color(label_b, fallback_index=1)
+
+    def dots(row_y: int, count: int, color: dict[str, str]) -> str:
         parts = []
         for index in range(count):
             x = 300 + index * 28
-            parts.append(f'<circle cx="{x}" cy="{row_y}" r="10" fill="{fill}" stroke="#2d3748" stroke-width="1" />')
+            parts.append(
+                f'<circle cx="{x}" cy="{row_y}" r="10" '
+                f'fill="{color["fill"]}" stroke="{color["stroke"]}" '
+                f'stroke-width="2" />'
+            )
         if count >= max_dots:
-            parts.append(f'<text x="{300 + count * 28 + 8}" y="{row_y + 6}" font-size="20" fill="#2d3748">...</text>')
+            parts.append(
+                f'<text x="{300 + count * 28 + 8}" y="{row_y + 6}" '
+                f'font-size="20" fill="#2d3748">...</text>'
+            )
         return "".join(parts)
 
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SVG_WIDTH} {SVG_HEIGHT}" width="{SVG_WIDTH}" height="{SVG_HEIGHT}" role="img" aria-label="Ratio comparison diagram">
@@ -539,8 +551,8 @@ def _ratio_visual(problem: str) -> dict[str, Any] | None:
   <rect x="70" y="204" width="580" height="78" rx="12" fill="#f7fafc" stroke="#cbd5e0" />
   <text x="175" y="158" text-anchor="middle" font-size="15" font-weight="700" fill="#2d3748">{_escape(label_a)}</text>
   <text x="175" y="250" text-anchor="middle" font-size="15" font-weight="700" fill="#2d3748">{_escape(label_b)}</text>
-  {dots(150, a_dots, '#90cdf4')}
-  {dots(242, b_dots, '#fbb6ce')}
+  {dots(150, a_dots, color_a)}
+  {dots(242, b_dots, color_b)}
   <text x="360" y="315" text-anchor="middle" font-size="19" font-weight="700" fill="#2d3748">Write the ratio in the requested order: ___ : ___</text>
   <text x="360" y="340" text-anchor="middle" font-size="13" fill="#718096">Count each row, name the first quantity, then the second quantity.</text>
 </svg>'''

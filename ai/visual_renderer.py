@@ -6,6 +6,8 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 
+from ai.visual_color_palette import resolve_visual_color
+
 
 def _font(size: int, bold: bool = False) -> ImageFont.ImageFont:
     candidates = []
@@ -209,6 +211,8 @@ def _draw_paint_cup(
     x: int,
     y: int,
     fill: str,
+    outline: str,
+    text_fill: str,
     number: int,
     font: ImageFont.ImageFont,
 ) -> None:
@@ -218,20 +222,20 @@ def _draw_paint_cup(
         [x, y + 12, x + width, y + height],
         radius=10,
         fill=fill,
-        outline="#334155",
+        outline=outline,
         width=3,
     )
     draw.ellipse(
         [x, y, x + width, y + 24],
         fill=fill,
-        outline="#334155",
+        outline=outline,
         width=3,
     )
     number_text = str(number)
     draw.text(
         (x + (width - _text_width(draw, number_text, font)) / 2, y + 38),
         number_text,
-        fill="#172033",
+        fill=text_fill,
         font=font,
     )
 
@@ -244,8 +248,6 @@ def _create_counted_objects(spec: dict[str, Any], task_spec: dict[str, Any]) -> 
     count_field = str(spec.get("count_field") or "value")
     label_fields = [str(value) for value in spec.get("label_fields", []) if str(value)]
     colors = [str(value) for value in spec.get("colors", []) if str(value)]
-    if not colors:
-        return None
 
     rows: list[tuple[dict[str, Any], int, str]] = []
     for index, item in enumerate(items):
@@ -271,14 +273,42 @@ def _create_counted_objects(spec: dict[str, Any], task_spec: dict[str, Any]) -> 
     for index, (_item, count, label) in enumerate(rows):
         draw.text((100, y + 25), label, fill="#172033", font=body_font)
         start_x = 410
-        color = colors[index % len(colors)]
+        fallback_hex = (
+            colors[index % len(colors)]
+            if colors
+            else ""
+        )
+        color = resolve_visual_color(
+            label,
+            fallback_index=index,
+            fallback_hex=fallback_hex,
+        )
         for number in range(1, count + 1):
             x = start_x + (number - 1) * 82
             if use_cups:
-                _draw_paint_cup(draw, x=x, y=y, fill=color, number=number, font=small_font)
+                _draw_paint_cup(
+                    draw,
+                    x=x,
+                    y=y,
+                    fill=color["fill"],
+                    outline=color["stroke"],
+                    text_fill=color["text"],
+                    number=number,
+                    font=small_font,
+                )
             else:
-                draw.ellipse([x, y + 8, x + 56, y + 64], fill=color, outline="#334155", width=3)
-                draw.text((x + 18, y + 23), str(number), fill="#172033", font=small_font)
+                draw.ellipse(
+                    [x, y + 8, x + 56, y + 64],
+                    fill=color["fill"],
+                    outline=color["stroke"],
+                    width=3,
+                )
+                draw.text(
+                    (x + 18, y + 23),
+                    str(number),
+                    fill=color["text"],
+                    font=small_font,
+                )
         y += 140
     return image
 
@@ -328,15 +358,30 @@ def _create_paired_groups(spec: dict[str, Any], task_spec: dict[str, Any]) -> Im
         return None
     image, draw, _title_font, body_font, small_font = _course_canvas(str(spec.get("title") or "Approved equal-group model"), 510)
     _draw_centered(draw, str(spec.get("instruction") or "Match each quantity in one equal group."), 95, image_width=1200, font=small_font, fill="#475569")
-    rows = [(left, left_value, "#F4B183"), (right, right_value, "#9DC3E6")]
-    for row_index, (item, value, color) in enumerate(rows):
+    rows = [(left, left_value), (right, right_value)]
+    for row_index, (item, value) in enumerate(rows):
         y = 170 + row_index * 145
         label = f"{_display_number(value)} {str(item.get('name') or '')}".strip()
+        color = resolve_visual_color(
+            str(item.get("name") or label),
+            fallback_index=row_index,
+        )
         draw.text((110, y + 25), label, fill="#172033", font=body_font)
         for number in range(value):
             x = 480 + number * 80
-            draw.rounded_rectangle([x, y, x + 54, y + 54], radius=12, fill=color, outline="#475569", width=2)
-            draw.text((x + 19, y + 16), str(number + 1), fill="#172033", font=small_font)
+            draw.rounded_rectangle(
+                [x, y, x + 54, y + 54],
+                radius=12,
+                fill=color["fill"],
+                outline=color["stroke"],
+                width=2,
+            )
+            draw.text(
+                (x + 19, y + 16),
+                str(number + 1),
+                fill=color["text"],
+                font=small_font,
+            )
     return image
 
 
@@ -564,7 +609,7 @@ def _create_fraction_division_bar(
 
     title_font = _font(38, bold=True)
     body_font = _font(27)
-    result_font = _font(29, bold=True)
+    result_font = _font(31, bold=True)
 
     dividend_text = _format_fraction(dividend)
     divisor_text = _format_fraction(divisor)
@@ -724,7 +769,7 @@ def _create_ratio_bar(
     )
     draw.text(
         (margin_x, 340),
-        "Write the ratio in the requested order: ___ : ___",
+        f"Ratio = {value_a}:{value_b}",
         fill="black",
         font=result_font,
     )
