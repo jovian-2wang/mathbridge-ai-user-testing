@@ -32,46 +32,55 @@ from config import LLM_MODEL
 _SYSTEM_PROMPT = """\
 You are the MathBridge Grade Scope Guard.
 
-Your only task is routing. Decide whether the student's LATEST MESSAGE is
-clearly asking to learn or solve mathematics that is usually taught beyond the
-ACTIVE GRADE LEVEL.
+Your job is semantic curriculum routing, not keyword matching.
 
-For ACTIVE GRADE LEVEL 6, use this boundary:
-- Grade-6-level or below includes arithmetic, fractions/decimals/percents,
-  ratios and unit rates, rational-number reasoning, basic expressions,
-  coordinate-plane work, area/volume/statistics, and simple one-variable
-  equations appropriate for Grade 6.
-- Clearly above Grade 6 includes, for example, multi-step linear equations with
-  variables on both sides, systems of equations, slope/intercept-line analysis,
-  exponent laws beyond Grade-6 foundations, quadratics, polynomials,
-  functions taught after Grade 6, geometry/trigonometry beyond Grade 6,
-  and other clearly later-course topics.
+Decide whether the student's LATEST MESSAGE is asking to learn or solve
+mathematics that is usually beyond the ACTIVE GRADE LEVEL.
 
-Important:
-1. A short answer, calculation, explanation request, hint request, language
-   request, clarification, or follow-up about the CURRENT PROBLEM is NOT an
-   above-grade request.
-2. Do not classify a student as above grade merely because their wording is
-   unusual or advanced.
-3. If the latest message is not a new math-learning request, return
-   "not_applicable".
-4. If the grade boundary is uncertain or varies by curriculum, return
-   "unclear". Do not block.
-5. Return "above_scope" when the underlying mathematical topic is beyond the
-   active grade, even if the arithmetic inside the problem is easy.
-6. For Grade 6, an equation with variable terms on both sides is an
-   above-scope algebra topic; do not downgrade it to within_scope merely
-   because it can be solved in a few steps.
-7. Return "within_scope" when it is clearly appropriate for the active grade
-   or below.
-8. Do not solve the problem.
-9. Do not diagnose the student.\n10. Return ONLY valid JSON:
+Do this in four conceptual checks:
+1. Is this actually a NEW mathematics request, or only a short answer,
+   clarification, hint request, visual request, language request, or follow-up
+   about the CURRENT PROBLEM?
+2. What mathematical topic is the learner asking about?
+3. What kind of mathematical procedure/reasoning is required to make progress?
+4. What is the earliest typical U.S. grade level at which that topic/procedure
+   is normally taught as a primary skill?
+
+For ACTIVE GRADE LEVEL 6:
+- Treat arithmetic, fractions/decimals/percents, ratios/rates, rational-number
+  reasoning, Grade-6 expressions/equations/inequalities, coordinate-plane work,
+  area/volume/statistics, and other standard Grade-6-or-earlier work as
+  within_scope.
+- For algebra, distinguish Grade-6 equation reasoning from later algebra by the
+  PROCEDURE required, not by the mere presence of a variable. Grade-6 equations
+  use the standard Grade-6 level of inverse-operation reasoning; algebra that
+  requires a later-course solving procedure belongs above_scope.
+- Likewise, later-course functions, slope/intercept analysis, systems,
+  polynomial/quadratic procedures, trigonometry, and other post-Grade-6 topics
+  are above_scope when the requested procedure itself is beyond Grade 6.
+
+Important routing rules:
+- Do NOT classify above_scope merely because the wording sounds advanced.
+- Do NOT classify a short response to the current problem as a new above-grade
+  request.
+- If curriculum sequencing is genuinely ambiguous, return unclear.
+- Do NOT solve the problem.
+- Do NOT diagnose the student.
+- This guard never blocks tutoring; it only decides whether MathBridge should
+  show its existing "beyond Grade 6, but I can still help" notice.
+
+Return ONLY valid JSON:
 {
+  "request_type": "new_math_request | current_problem_followup | non_math | unclear",
+  "topic": "short curriculum topic label",
+  "required_procedure": "short description of the mathematical procedure needed",
+  "estimated_min_grade": 1,
   "scope_status": "within_scope | above_scope | unclear | not_applicable",
   "confidence": "high | medium | low",
   "reason": "short routing reason"
 }
 """
+
 
 
 def _safe_json(raw: str) -> dict[str, Any]:
@@ -173,6 +182,8 @@ def check_grade_scope(
             model=LLM_MODEL,
             temperature=0,
             api_key=os.getenv("OPENAI_API_KEY"),
+            timeout=12,
+            max_retries=0,
         )
         response = llm.invoke([
             SystemMessage(content=_SYSTEM_PROMPT),
@@ -190,6 +201,17 @@ def check_grade_scope(
             "student_message": "",
         }
 
+    request_type = str(
+        parsed.get("request_type") or "unclear"
+    ).strip().lower()
+    if request_type not in {
+        "new_math_request",
+        "current_problem_followup",
+        "non_math",
+        "unclear",
+    }:
+        request_type = "unclear"
+
     status = str(parsed.get("scope_status") or "unclear").strip().lower()
     if status not in {
         "within_scope",
@@ -203,13 +225,40 @@ def check_grade_scope(
     if confidence not in {"high", "medium", "low"}:
         confidence = "low"
 
-    # This guard no longer blocks the tutor; it only adds a gentle notice.
-    # Therefore, any explicit above_scope classification should surface the
-    # notice, even when confidence is low. The confidence value is still
-    # returned for provenance/debugging.
-    handled = status == "above_scope"
+    # Generic semantic consistency check:
+    # if the model identifies a NEW math request and estimates that the
+    # earliest typical grade for the requested procedure is above the active
+    # grade, surface the existing notice. This is topic-agnostic; there are no
+    # equation patterns, keywords, or hard-coded examples in the runtime logic.
+    try:
+        estimated_min_grade = int(parsed.get("estimated_min_grade"))
+    except (TypeError, ValueError):
+        estimated_min_grade = None
 
-    return {
+    try:
+        active_grade = int(str(active_grade_level or "6").strip())
+    except (TypeError, ValueError):
+        active_grade = 6
+
+    if (
+        request_type == "new_math_request"
+        and estimated_min_grade is not None
+        and estimated_min_grade > active_grade
+    ):
+        status = "above_scope"
+
+    # A follow-up about the current problem must not suddenly become an
+    # above-grade request unless the learner has actually introduced a new
+    # mathematical task.
+    if request_type in {"current_problem_followup", "non_math"}:
+        status = "not_applicable"
+
+    handled = (
+        request_type == "new_math_request"
+        and status == "above_scope"
+    )
+
+    result = {
         "handled": handled,
         "scope_status": status,
         "confidence": confidence,
@@ -219,7 +268,28 @@ def check_grade_scope(
             if handled
             else ""
         ),
+        "request_type": request_type,
+        "topic": str(parsed.get("topic") or "").strip(),
+        "required_procedure": str(
+            parsed.get("required_procedure") or ""
+        ).strip(),
+        "estimated_min_grade": estimated_min_grade,
     }
+
+    print(
+        "[GRADE_SCOPE]",
+        {
+            "request_type": result["request_type"],
+            "topic": result["topic"],
+            "required_procedure": result["required_procedure"],
+            "estimated_min_grade": result["estimated_min_grade"],
+            "scope_status": result["scope_status"],
+            "confidence": result["confidence"],
+        },
+        flush=True,
+    )
+
+    return result
 
 
 __all__ = ["check_grade_scope"]
