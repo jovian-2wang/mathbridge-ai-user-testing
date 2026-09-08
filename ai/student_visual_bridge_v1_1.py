@@ -200,6 +200,10 @@ def resolve_student_visual(
         [],
         dict[str, Any],
     ] | None = None,
+    last_resort_fallback: Callable[
+        [],
+        dict[str, Any],
+    ] | None = None,
 ) -> dict[str, Any]:
     # Course Mode / exact approved task keeps full Visual Contract ownership.
     # This preserves approved renderer -> constrained LLM renderer -> repair
@@ -294,6 +298,11 @@ def resolve_student_visual(
             or structured_plan.get("needs_visual")
         ):
             return structured_plan
+
+    if last_resort_fallback:
+        last_plan = last_resort_fallback()
+        if isinstance(last_plan, Mapping):
+            return dict(last_plan)
 
     return legacy_plan
 

@@ -144,7 +144,7 @@ Important completion rule:
   Do not automatically start another question or problem.
 
 Return ONLY valid JSON:
-{{"answer": "student-facing response", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation", "visual_support_recommended": true, "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown"}}
+{{"answer": "student-facing response", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation", "visual_support_recommended": true, "visual_representation_hint": "none | division_reasoning | ratio_structure | unit_rate | fraction_bar | fraction_operation | coordinate_plane | freeform", "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown"}}
 
 Visual-support recommendation:
 - ``visual_support_recommended`` is a PEDAGOGICAL recommendation, not a copy of
@@ -159,9 +159,18 @@ Visual-support recommendation:
 - Keep it false when a visual would add little value, when the turn is only a
   correctness acknowledgement/platform request, or when showing the visual
   would reveal the final answer too early.
-- This field only recommends WHETHER visual support would help. It does not
-  choose an unapproved curriculum visual or bypass the visual quality/safety
-  pipeline.
+- ``visual_representation_hint`` gives the renderer a STRUCTURAL family in the
+  SAME tutor call; it must never be selected from surface object words alone.
+  Use ``division_reasoning`` for whole-number equal groups / repeated-jump /
+  quotient structure, ``ratio_structure`` for count comparisons/part-to-part,
+  ``unit_rate`` for covarying rate reasoning, ``fraction_bar`` for one whole
+  partitioned into equal parts, ``fraction_operation`` for fraction arithmetic,
+  ``coordinate_plane`` for coordinate/location structure, and ``freeform`` only
+  when no existing structured family fits but a visual is still pedagogically
+  valuable. Use ``none`` when visual support is not recommended.
+- This recommendation does not choose an unapproved curriculum visual and does
+  not bypass the visual quality/safety pipeline. It only helps existing local /
+  structured renderers get first chance before any free-form SVG model.
 
 Important intent rules:
 - A learner asking whether a proposed value is right or wrong is asking an
@@ -733,10 +742,29 @@ def _parse_json_response(raw_content: Any) -> dict[str, Any]:
         in {"true", "1", "yes"}
     )
 
+    allowed_representation_hints = {
+        "none",
+        "division_reasoning",
+        "ratio_structure",
+        "unit_rate",
+        "fraction_bar",
+        "fraction_operation",
+        "coordinate_plane",
+        "freeform",
+    }
+    visual_representation_hint = str(
+        parsed.get("visual_representation_hint") or "none"
+    ).strip().casefold()
+    if visual_representation_hint not in allowed_representation_hints:
+        visual_representation_hint = "none"
+    if not visual_support_recommended:
+        visual_representation_hint = "none"
+
     return {
         "answer": answer,
         "student_intent": str(parsed.get("student_intent") or "learning_support"),
         "visual_support_recommended": visual_support_recommended,
+        "visual_representation_hint": visual_representation_hint,
         "selected_visual_id": str(parsed.get("selected_visual_id") or "").strip(),
         "selected_vocabulary_ids": (
             [str(value).strip() for value in parsed.get("selected_vocabulary_ids") or [] if str(value).strip()]
@@ -897,6 +925,7 @@ def _call_tutor(
             ),
             "student_intent": "answer_check_question" if is_question_like(user_message) else "answer_attempt",
             "visual_support_recommended": False,
+            "visual_representation_hint": "none",
             "curriculum_evidence_signal": "unknown",
             "needs_visual": False,
             "visual_type": "none",

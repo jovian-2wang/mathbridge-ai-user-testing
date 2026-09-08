@@ -12,6 +12,7 @@ def plan_deterministic_visual(
     concept: str = "",
     hint_level: int = 0,
     contextualization_context: str = "",
+    representation_hint: str = "",
 ) -> dict[str, Any]:
     """
     Reliable visual templates for high-confidence Grade 6 problem types.
@@ -27,9 +28,24 @@ def plan_deterministic_visual(
     problem = str(problem_text or "").strip()
     concept_text = str(concept or "").strip().lower()
     combined = f"{problem} {concept_text}".lower()
+    representation_hint = str(representation_hint or "").strip().casefold()
 
     if not problem:
         return _none("No problem text available for deterministic visual.")
+
+    hinted_planners = {
+        "division_reasoning": _division_reasoning_visual,
+        "ratio_structure": _ratio_visual,
+        "unit_rate": _unit_rate_visual,
+        "coordinate_plane": _coordinate_visual,
+        "fraction_operation": _fraction_division_visual,
+    }
+    hinted = hinted_planners.get(representation_hint)
+    if hinted is not None:
+        visual = hinted(problem)
+        if visual:
+            visual["representation_hint_used"] = representation_hint
+            return visual
 
     if _looks_like_fraction_addition(combined):
         visual = _fraction_addition_visual(problem)
@@ -651,48 +667,130 @@ def _division_reasoning_visual(problem: str) -> dict[str, Any] | None:
     parts = _extract_division_parts(problem)
     if not parts:
         return None
-    total, groups = parts
+
+    total, divisor = parts
     item_label = _extract_problem_item_label(problem, "items")
+    lowered = str(problem or "").casefold()
+
     try:
-        group_count = int(float(groups))
-    except ValueError:
-        group_count = 4
-    group_count = max(2, min(group_count, 8))
+        total_value = float(total)
+        divisor_value = float(divisor)
+    except (TypeError, ValueError):
+        return None
 
-    start_x = 110
-    y = 145
-    box_w = 64
-    box_h = 56
-    gap = 10
-    total_w = group_count * box_w + (group_count - 1) * gap
+    if divisor_value <= 0 or total_value < 0:
+        return None
 
-    boxes = []
-    for index in range(group_count):
-        x = start_x + index * (box_w + gap)
-        boxes.append(
-            f'<rect x="{x}" y="{y}" width="{box_w}" height="{box_h}" rx="8" fill="#e6fffa" stroke="#2c7a7b" stroke-width="2" />'
+    sharing_language = bool(
+        re.search(
+            r"(?:split|share|divide|separate|put)\s+.*?\s+(?:into|among)\s+"
+            r"(?:exactly\s+)?\d+\s+(?:equal\s+)?(?:groups|teams|people|boxes|rows|plates)",
+            lowered,
         )
-        boxes.append(
-            f'<text x="{x + box_w / 2}" y="{y + 35}" text-anchor="middle" font-size="20" font-weight="700" fill="#2c7a7b">?</text>'
-        )
+        or ("equal groups" in lowered and "into" in lowered)
+    )
 
-    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SVG_WIDTH} {SVG_HEIGHT}" width="{SVG_WIDTH}" height="{SVG_HEIGHT}" role="img" aria-label="Division reasoning equal groups diagram">
+    if sharing_language and divisor_value.is_integer() and 2 <= divisor_value <= 8:
+        group_count = int(divisor_value)
+        start_x = 110
+        y = 145
+        box_w = 64
+        box_h = 56
+        gap = 10
+        total_w = group_count * box_w + (group_count - 1) * gap
+
+        boxes = []
+        for index in range(group_count):
+            x = start_x + index * (box_w + gap)
+            boxes.append(
+                f'<rect x="{x}" y="{y}" width="{box_w}" height="{box_h}" rx="8" fill="#e6fffa" stroke="#2c7a7b" stroke-width="2" />'
+            )
+            boxes.append(
+                f'<text x="{x + box_w / 2}" y="{y + 35}" text-anchor="middle" font-size="20" font-weight="700" fill="#2c7a7b">?</text>'
+            )
+
+        svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SVG_WIDTH} {SVG_HEIGHT}" width="{SVG_WIDTH}" height="{SVG_HEIGHT}" role="img" aria-label="Division reasoning equal groups diagram">
   <rect width="720" height="360" fill="#ffffff" />
   <text x="360" y="44" text-anchor="middle" font-size="24" font-weight="700" fill="#1a202c">Division Reasoning</text>
-  <text x="360" y="78" text-anchor="middle" font-size="16" fill="#4a5568">Use equal groups to understand what the quotient represents.</text>
+  <text x="360" y="78" text-anchor="middle" font-size="16" fill="#4a5568">Share the total into equal groups.</text>
   {''.join(boxes)}
   <line x1="{start_x}" y1="{y + box_h + 36}" x2="{start_x + total_w}" y2="{y + box_h + 36}" stroke="#2c7a7b" stroke-width="3" />
   <text x="{start_x + total_w / 2}" y="{y + box_h + 68}" text-anchor="middle" font-size="20" font-weight="700" fill="#2d3748">Total = {_escape(total)}</text>
   <text x="{start_x + total_w / 2}" y="{y + box_h + 100}" text-anchor="middle" font-size="22" font-weight="700" fill="#dd6b20">Each group = ?</text>
-  <text x="360" y="334" text-anchor="middle" font-size="13" fill="#718096">The diagram shows {_escape(groups)} equal groups of {_escape(item_label)} without calculating the quotient.</text>
-</svg>'''
+</svg>"""
+        return _visual(
+            svg=svg,
+            caption=(
+                f"A total of {total} {item_label} is shared into {group_count} "
+                "equal groups; the amount in each group stays unknown."
+            ),
+            reason="Deterministic equal-sharing division visual.",
+            template="division_equal_groups",
+        )
 
-    return _visual(
-        svg=svg,
-        caption=f"An equal-groups diagram showing a total of {total} {item_label} split into {groups} groups, with each group left unknown.",
-        reason="Deterministic division visual selected for an equal-sharing or division-reasoning problem.",
-        template="division_equal_groups",
-    )
+    if divisor_value.is_integer() and total_value.is_integer():
+        total_i = int(total_value)
+        step_i = int(divisor_value)
+        first_values = [0]
+        for i in range(1, 4):
+            value = i * step_i
+            if value >= total_i:
+                break
+            first_values.append(value)
+
+        x0, x1, y = 90, 630, 188
+        usable_end = 420 if len(first_values) > 1 else 240
+        if len(first_values) == 1:
+            tick_positions = [(x0, 0)]
+        else:
+            gap = (usable_end - x0) / max(len(first_values) - 1, 1)
+            tick_positions = [
+                (x0 + i * gap, value)
+                for i, value in enumerate(first_values)
+            ]
+
+        parts_svg = [
+            f'<line x1="{x0}" y1="{y}" x2="{x1}" y2="{y}" stroke="#2d3748" stroke-width="3"/>',
+            f'<polygon points="{x1},{y} {x1-12},{y-7} {x1-12},{y+7}" fill="#2d3748"/>',
+        ]
+        for x, value in tick_positions:
+            parts_svg.extend([
+                f'<line x1="{x:.1f}" y1="{y-11}" x2="{x:.1f}" y2="{y+11}" stroke="#2d3748" stroke-width="2"/>',
+                f'<text x="{x:.1f}" y="{y+42}" text-anchor="middle" font-size="17" font-weight="700" fill="#2d3748">{value}</text>',
+            ])
+        for i in range(len(tick_positions) - 1):
+            xa = tick_positions[i][0]
+            xb = tick_positions[i + 1][0]
+            mid = (xa + xb) / 2
+            parts_svg.append(
+                f'<path d="M {xa:.1f} {y-4} Q {mid:.1f} {y-72} {xb:.1f} {y-4}" fill="none" stroke="#3182ce" stroke-width="3"/>'
+            )
+        parts_svg.extend([
+            f'<text x="470" y="{y+5}" text-anchor="middle" font-size="24" fill="#718096">…</text>',
+            f'<line x1="{x1-6}" y1="{y-11}" x2="{x1-6}" y2="{y+11}" stroke="#2d3748" stroke-width="2"/>',
+            f'<text x="{x1-6}" y="{y+42}" text-anchor="middle" font-size="17" font-weight="700" fill="#2d3748">{_escape(total)}</text>',
+            f'<text x="250" y="{y-90}" text-anchor="middle" font-size="18" font-weight="700" fill="#3182ce">Each jump = {_escape(divisor)}</text>',
+            f'<text x="530" y="{y-58}" text-anchor="middle" font-size="20" font-weight="700" fill="#dd6b20">How many jumps?</text>',
+        ])
+
+        svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SVG_WIDTH} {SVG_HEIGHT}" width="{SVG_WIDTH}" height="{SVG_HEIGHT}" role="img" aria-label="Division repeated-jumps number line">
+  <rect width="720" height="360" fill="#ffffff" />
+  <text x="360" y="44" text-anchor="middle" font-size="24" font-weight="700" fill="#1a202c">Division as Equal Jumps</text>
+  <text x="360" y="78" text-anchor="middle" font-size="16" fill="#4a5568">Use groups of {_escape(divisor)} to reach {_escape(total)}.</text>
+  {''.join(parts_svg)}
+  <text x="360" y="330" text-anchor="middle" font-size="13" fill="#718096">Continue equal jumps; the number of jumps is the unknown quotient.</text>
+</svg>"""
+        return _visual(
+            svg=svg,
+            caption=(
+                f"A number line starts at 0 and uses equal jumps of {divisor} "
+                f"toward {total}; the number of jumps remains unknown."
+            ),
+            reason="Deterministic measurement-division repeated-jumps visual.",
+            template="division_repeated_jumps",
+        )
+
+    return None
 
 
 def _looks_like_fraction_division(text: str) -> bool:

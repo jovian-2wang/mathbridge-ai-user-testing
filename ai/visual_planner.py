@@ -683,8 +683,8 @@ def plan_visual(
         # A compact SVG often takes longer than a text-only tutor response.
         # Seven seconds was causing the visual call to silently fall back to a
         # legacy template even when the tutor LLM itself was healthy.
-        timeout=30,
-        max_retries=1,
+        timeout=12,
+        max_retries=0,
     )
 
     user_payload = {
@@ -738,10 +738,10 @@ def plan_visual(
 
             _debug_visual("VISUAL SVG QUALITY ISSUES: PASS 1", issues)
 
-            # Up to two bounded repair passes.  The model may repair
-            # presentation only; the mathematical intent must stay the same.
+            # At most one bounded repair pass. The model may repair presentation
+            # only; the mathematical intent must stay the same.
             repair_pass = 0
-            while issues and repair_pass < 2:
+            while issues and repair_pass < 1:
                 repair_pass += 1
 
                 repaired_svg, repaired_caption = _repair_svg_with_llm(
