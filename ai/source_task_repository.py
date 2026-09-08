@@ -531,6 +531,111 @@ def get_runtime_prerequisite_diagnostics(micro_skill_id: str) -> list[dict[str, 
     return rows
 
 
+
+def get_runtime_student_learning_evidence(
+    *,
+    student_id: str,
+    limit: int = 500,
+) -> list[dict[str, Any]]:
+    """Read the student's persisted micro-skill evidence directly from Supabase.
+
+    Source of truth:
+        public.learning_evidence_events
+
+    This function does not assign mastery.  It only returns auditable evidence
+    already written by the approved source-task validator/runtime.
+    """
+    sid = str(student_id or "").strip()
+    if not sid:
+        return []
+
+    bounded_limit = min(max(int(limit), 1), 1000)
+
+    # Prefer the richer deployed schema, but keep a compatibility fallback for
+    # older databases that do not yet expose all optional columns.
+    rich_columns = (
+        "event_id,student_id,micro_skill_id,correctness,strategy,"
+        "explanation_quality,hint_level,vocabulary_support_needed,"
+        "similar_problem_success,transfer_success,source_task_id,created_at"
+    )
+    core_columns = (
+        "event_id,student_id,micro_skill_id,correctness,strategy,"
+        "explanation_quality,hint_level,vocabulary_support_needed,created_at"
+    )
+
+    try:
+        response = (
+            _client()
+            .table("learning_evidence_events")
+            .select(rich_columns)
+            .eq("student_id", sid)
+            .order("created_at")
+            .limit(bounded_limit)
+            .execute()
+        )
+        return _rows(response)
+    except Exception:
+        try:
+            response = (
+                _client()
+                .table("learning_evidence_events")
+                .select(core_columns)
+                .eq("student_id", sid)
+                .order("created_at")
+                .limit(bounded_limit)
+                .execute()
+            )
+            return _rows(response)
+        except Exception as exc:
+            raise CurriculumRepositoryError(
+                "Could not read student micro-skill evidence from "
+                "learning_evidence_events."
+            ) from exc
+
+
+def get_runtime_micro_skills(
+    micro_skill_ids: Iterable[str],
+) -> list[dict[str, Any]]:
+    """Read approved/runtime-enabled micro-skill records in one DB query."""
+    ids = []
+    seen = set()
+    for value in micro_skill_ids or []:
+        mid = str(value or "").strip()
+        if mid and mid not in seen:
+            ids.append(mid)
+            seen.add(mid)
+
+    if not ids:
+        return []
+
+    try:
+        response = (
+            _client()
+            .table("curriculum_micro_skills")
+            .select(
+                "micro_skill_id,payload,teacher_review_status,runtime_enabled"
+            )
+            .in_("micro_skill_id", ids)
+            .eq("teacher_review_status", "approved")
+            .eq("runtime_enabled", True)
+            .execute()
+        )
+    except Exception as exc:
+        raise CurriculumRepositoryError(
+            "Could not read approved micro-skill catalog records."
+        ) from exc
+
+    result: list[dict[str, Any]] = []
+    for row in _rows(response):
+        mid = str(row.get("micro_skill_id") or "").strip()
+        payload = row.get("payload")
+        payload = dict(payload) if isinstance(payload, dict) else {}
+        if mid:
+            result.append({"micro_skill_id": mid, **payload})
+    return result
+
+
+
 def get_runtime_student_learning_events(
     *, student_id: str, micro_skill_id: str, limit: int = 20
 ) -> list[dict[str, Any]]:
@@ -844,6 +949,8 @@ __all__ = [
     "get_runtime_learning_workflow",
     "get_runtime_prerequisite_diagnostics",
     "get_runtime_student_learning_events",
+    "get_runtime_student_learning_evidence",
+    "get_runtime_micro_skills",
     "get_source_task_runtime_context",
     "resolve_runtime_source_task",
     "get_source_task_visual_plan",
