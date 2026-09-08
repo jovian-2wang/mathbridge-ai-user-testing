@@ -4379,6 +4379,9 @@ def _reply(user_text: str, student_record: dict | None = None):
     tutor_visual_recommended = bool(
         response_payload.get("visual_support_recommended", False)
     )
+    tutor_visual_representation = str(
+        response_payload.get("visual_representation_hint") or "none"
+    ).strip().casefold()
 
     if explicit_visual_request:
         student_intent = "visual_support"
@@ -4556,7 +4559,8 @@ def _reply(user_text: str, student_record: dict | None = None):
     print("1. student_intent:", student_intent, flush=True)
     print("1b. explicit_visual_request:", explicit_visual_request, flush=True)
     print("1c. tutor_visual_recommended:", tutor_visual_recommended, flush=True)
-    print("1d. visual_support_needed:", visual_support_needed, flush=True)
+    print("1d. tutor_visual_representation:", tutor_visual_representation, flush=True)
+    print("1e. visual_support_needed:", visual_support_needed, flush=True)
     print("2. requested_visual_id:", requested_visual_id, flush=True)
     print("3. allowed_visual_ids:", sorted(allowed_visual_ids), flush=True)
     print("4. structured_visual_selection:", structured_visual_selection, flush=True)
@@ -4599,7 +4603,10 @@ def _reply(user_text: str, student_record: dict | None = None):
                 )
             ),
             turn_type=turn_type,
-            visual_selection=structured_visual_selection,
+            visual_selection={
+                **structured_visual_selection,
+                "tutor_representation_hint": tutor_visual_representation,
+            },
             student_requests_visual=bool(
                 explicit_visual_request
                 or student_intent == "visual_support"
@@ -4681,6 +4688,7 @@ def _reply(user_text: str, student_record: dict | None = None):
             #    use the existing stable deterministic templates.
             deterministic = plan_deterministic_visual(
                 problem_text=visual_user_text,
+                representation_hint=tutor_visual_representation,
                 concept=(
                     response_payload.get("concept")
                     or retrieval.get("concept")
@@ -4715,22 +4723,9 @@ def _reply(user_text: str, student_record: dict | None = None):
             ):
                 return fraction_bar_plan
 
-            # 4) Generic LLM SVG is the expensive fallback. Keep automatic
-            #    child-friendly visuals from the approved/deterministic/fraction
-            #    paths above, but do not invoke a general SVG LLM on an ordinary
-            #    turn that did not ask for a visual. This removes hidden visual
-            #    latency when the page ultimately shows no LLM-generated image.
-            if (
-                visual_support_needed
-                or structured_visual_selection
-            ):
-                return plan_visual(
-                    user_text=visual_user_text,
-                    tutor_reply=answer,
-                    curriculum_context=retrieval.get("context", ""),
-                    hint_level=current_hint_level,
-                )
-
+            # 4) Stop the primary stack here. The bridge gets one structured
+            #    Visual Contract chance next. Free-form SVG is a separate,
+            #    bounded LAST resort and never runs before structured rendering.
             return {
                 "needs_visual": False,
                 "visual_type": "none",
@@ -4744,6 +4739,26 @@ def _reply(user_text: str, student_record: dict | None = None):
                 "generated_by": "Free Mode Visual Router",
             }
 
+        def _last_resort_free_svg():
+            if not (
+                visual_support_needed
+                or structured_visual_selection
+            ):
+                return {
+                    "needs_visual": False,
+                    "visual_type": "none",
+                    "visual_data": {},
+                    "reason": "No visual support was requested or recommended.",
+                    "reveals_answer": False,
+                    "generated_by": "Free Mode Visual Router",
+                }
+            return plan_visual(
+                user_text=visual_user_text,
+                tutor_reply=answer,
+                curriculum_context=retrieval.get("context", ""),
+                hint_level=current_hint_level,
+            )
+
         visual_plan = resolve_student_visual(
             task=active_source_task,
             runtime_state=visual_runtime_state,
@@ -4753,6 +4768,11 @@ def _reply(user_text: str, student_record: dict | None = None):
                 None
                 if active_source_task
                 else _freeform_visual_fallback
+            ),
+            last_resort_fallback=(
+                None
+                if active_source_task
+                else _last_resort_free_svg
             ),
         )
 
@@ -4775,6 +4795,7 @@ def _reply(user_text: str, student_record: dict | None = None):
 
             explicit_visual_fallback = plan_deterministic_visual(
                 problem_text=visual_user_text,
+                representation_hint=tutor_visual_representation,
                 concept=(
                     response_payload.get("concept")
                     or retrieval.get("concept")
