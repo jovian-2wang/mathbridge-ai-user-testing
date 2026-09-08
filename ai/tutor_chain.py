@@ -144,7 +144,7 @@ Important completion rule:
   Do not automatically start another question or problem.
 
 Return ONLY valid JSON:
-{{"answer": "student-facing response", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation", "visual_support_recommended": true, "visual_representation_hint": "none | division_reasoning | ratio_structure | unit_rate | fraction_bar | fraction_operation | coordinate_plane | geometry_schematic | freeform", "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown"}}
+{{"answer": "student-facing response", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math", "visual_support_recommended": true, "visual_representation_hint": "none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_operation | coordinate_plane | geometry_schematic | freeform", "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown"}}
 
 Visual-support recommendation:
 - ``visual_support_recommended`` is a PEDAGOGICAL recommendation, not a copy of
@@ -163,8 +163,12 @@ Visual-support recommendation:
   SAME tutor call; it must never be selected from surface object words alone.
   Use ``division_reasoning`` for whole-number equal groups / repeated-jump /
   quotient structure, ``ratio_structure`` for static count comparisons/part-to-part,
-  ``equivalent_ratio_scale`` when the Socratic step is about scaling both quantities
-  in a ratio by the same factor / building an equivalent ratio,
+  and ``equivalent_ratio_scale`` when the CURRENT instructional step is about
+  scaling both quantities by the same factor, checking a scale factor, or
+  building/explaining an equivalent ratio. If the learner's latest answer is a
+  ratio string but your response is correcting it by returning to a base ratio
+  and a common scale factor, choose ``equivalent_ratio_scale`` rather than
+  ``ratio_structure``.
   ``unit_rate`` for covarying rate reasoning, ``fraction_bar`` for one whole
   partitioned into equal parts, ``fraction_operation`` for fraction arithmetic,
   ``coordinate_plane`` for coordinate/location structure,
@@ -195,6 +199,12 @@ Important intent rules:
   the scaffold step and how much support was actually used.
 - Do not label a support request as ``answer_attempt`` merely because it is
   phrased as a question.
+- MathBridge is a math-learning platform. If the learner asks for content that
+  is not mathematically related (for example general history, entertainment,
+  weather, unrelated coding, or other non-math knowledge), classify the turn as
+  ``off_topic_non_math``. Do not answer the requested non-math content.
+- A question about how to use MathBridge itself is ``platform_help``, not
+  ``off_topic_non_math``.
 - ``curriculum_evidence_signal`` is a conservative SOFT signal for Random Mode.
   Use ``correct`` or ``incorrect`` only for a clear answer attempt whose
   correctness can be determined from the displayed problem. Use ``unknown`` for
@@ -912,6 +922,7 @@ _KNOWN_INTENTS = {
     "language_support",
     "platform_help",
     "general_conversation",
+    "off_topic_non_math",
 }
 
 # These are semantic requests for instructional support. They do not encode
@@ -994,6 +1005,18 @@ def _call_tutor(
     payload["student_intent"] = _normalise_intent(
         payload.get("student_intent"), user_message
     )
+
+    if payload["student_intent"] == "off_topic_non_math":
+        payload["answer"] = (
+            "This question is not related to math, so MathBridge cannot answer "
+            "it here. Please ask a math question, and I can help you with that."
+        )
+        payload["curriculum_evidence_signal"] = "unknown"
+        payload["requested_visual_id"] = ""
+        payload["selected_visual_id"] = ""
+        payload["selected_vocabulary_ids"] = []
+        payload["possible_misconception_id"] = ""
+
     payload["answer"] = enforce_response_language(
         str(payload.get("answer") or ""), response_language, context_note="math tutoring"
     )
@@ -1174,6 +1197,28 @@ def get_tutor_response_payload_with_context(
     if student_intent_override in _KNOWN_INTENTS:
         payload["student_intent"] = student_intent_override
     intent = str(payload.get("student_intent") or "")
+
+    if intent == "off_topic_non_math":
+        payload.update({
+            "is_answer_attempt": False,
+            "is_correct_answer": False,
+            "evidence_is_correct": False,
+            "answer_status": "not_applicable_off_topic",
+            "should_stop_hinting": False,
+            "turn_complete": True,
+            "next_action_required": False,
+        })
+        retrieval = {
+            **retrieval,
+            "retrieval_method": "off_topic_non_math",
+        }
+        payload["_timings"] = {
+            "validation_contract": 0.0,
+            "tutor_llm": llm_seconds,
+            "total": time.perf_counter() - started,
+        }
+        return payload, retrieval
+
     step_kind = current_step_kind(workflow, state) if has_task else ""
     # During a reviewed vocabulary or misconception check, any non-question
     # learner response is evidence for that check, not a mathematical answer.
