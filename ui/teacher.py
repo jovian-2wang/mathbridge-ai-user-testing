@@ -116,145 +116,6 @@ def _current_diagnosis(signals: dict) -> dict:
     return diagnosis if isinstance(diagnosis, dict) else {}
 
 
-def _diagnosed_instructional_level(diagnosis: dict) -> str:
-    """Return the strongest grade-level statement actually supported by data.
-
-    The UI must not turn a broad "Grade 4/5 prerequisite" signal into a fake
-    exact Grade 4 or Grade 5 diagnosis. Exact levels are used only when an
-    explicit structured field or recorded prerequisite text supports them.
-    """
-    explicit = _first_text(
-        diagnosis.get("diagnosed_instructional_grade"),
-        diagnosis.get("instructional_grade"),
-        diagnosis.get("current_instructional_grade"),
-        diagnosis.get("prerequisite_grade"),
-    )
-    if explicit:
-        return explicit
-
-    grade_gap = _first_text(diagnosis.get("grade_level_of_gap"))
-    prereq_text = " ".join(
-        _as_clean_list(diagnosis.get("missing_prerequisite_skills"))
-    ).casefold()
-
-    has_g4 = "grade 4" in prereq_text or "g4" in prereq_text
-    has_g5 = "grade 5" in prereq_text or "g5" in prereq_text
-
-    if has_g4 and not has_g5:
-        return "Grade 4 support"
-    if has_g5 and not has_g4:
-        return "Grade 5 support"
-
-    normalized_gap = grade_gap.casefold()
-    if "grade 4" in normalized_gap and "grade 5" not in normalized_gap:
-        return "Grade 4 support"
-    if "grade 5" in normalized_gap and "grade 4" not in normalized_gap:
-        return "Grade 5 support"
-    if "grade 4/5" in normalized_gap or "grade 4 / 5" in normalized_gap:
-        return "Grade 4/5 prerequisite — exact level needs confirmation"
-
-    mastery = _first_text(
-        diagnosis.get("mastery_judgment"),
-        diagnosis.get("evidence_state"),
-        diagnosis.get("math_performance"),
-    ).casefold()
-
-    if (
-        "mastered" in mastery
-        or "independent success" in mastery
-        or "independent_success" in mastery
-    ):
-        return "Grade 6 ready"
-
-    if "grade 6" in normalized_gap:
-        return "Grade 6 target support"
-
-    return "Needs more evidence"
-
-
-def _skill_path_statuses(level: str) -> tuple[str, str, str]:
-    normalized = str(level or "").casefold()
-
-    if "grade 6 ready" in normalized:
-        return (
-            "✅ Independent evidence",
-            "Not currently indicated",
-            "Not currently indicated",
-        )
-
-    if "grade 4 support" in normalized:
-        return (
-            "⚠️ Current Grade 6 target needs support",
-            "↘ Prerequisite chain continues",
-            "❌ Teach / diagnose here",
-        )
-
-    if "grade 5 support" in normalized:
-        return (
-            "⚠️ Current Grade 6 target needs support",
-            "❌ Teach / diagnose here",
-            "Check only if Grade 5 evidence points lower",
-        )
-
-    if "grade 4/5" in normalized:
-        return (
-            "⚠️ Current Grade 6 target needs support",
-            "🔎 Check Grade 5 prerequisite",
-            "🔎 Check Grade 4 only if needed",
-        )
-
-    if "grade 6 target support" in normalized:
-        return (
-            "❌ Teach / diagnose at Grade 6 target",
-            "Not yet indicated",
-            "Not yet indicated",
-        )
-
-    return (
-        "Needs more evidence",
-        "Needs more evidence",
-        "Needs more evidence",
-    )
-
-
-def _diagnosis_evidence(signals: dict, diagnosis: dict) -> list[str]:
-    evidence = _as_clean_list(diagnosis.get("evidence"))
-
-    answer_status = _first_text(
-        diagnosis.get("answer_status"),
-        diagnosis.get("evidence_state"),
-    )
-    if answer_status:
-        evidence.append(f"Current evidence state: {answer_status}")
-
-    learning_outcome = _first_text(diagnosis.get("learning_outcome"))
-    if learning_outcome:
-        evidence.append(f"Learning outcome: {learning_outcome}")
-
-    hints_used = _first_text(signals.get("hints_used"))
-    if hints_used:
-        evidence.append(f"Hint/support usage: {hints_used}")
-
-    possible = _as_clean_list(diagnosis.get("possible_misconceptions"))
-    if possible:
-        evidence.append("Possible misconception: " + "; ".join(possible[:2]))
-
-    possible_id = _first_text(
-        diagnosis.get("confirmed_misconception_id"),
-        diagnosis.get("possible_misconception_id"),
-    )
-    if possible_id:
-        evidence.append(f"Misconception evidence ID: {possible_id}")
-
-    cleaned = []
-    seen = set()
-    for item in evidence:
-        item = str(item or "").strip()
-        if item and item not in seen:
-            cleaned.append(item)
-            seen.add(item)
-    return cleaned[:8]
-
 
 def _collect_staar_recommendations(
     student: dict,
@@ -462,24 +323,17 @@ def _render_instructional_level_and_staar_plan(
         None,
     )
 
-    # If the current signals do not carry a structured ID, use the most recent
-    # persisted micro-skill record rather than displaying free-form diagnosis
-    # prose as if it were an approved curriculum target.
-    if current is None and progress:
-        current = progress[0]
-
+    # Do not substitute a historical skill for the current target. If the latest
+    # persisted signals do not carry a structured micro-skill ID, say so.
     if current is None:
         st.info(
-            "No approved curriculum micro-skill is currently linked to this "
-            "student's latest tutoring evidence."
+            "The latest saved tutoring record does not contain a structured "
+            "micro-skill diagnosis. Historical micro-skill evidence is still "
+            "available in Skill Progress Overview below."
         )
 
-        # STAAR matching also requires a structured Grade 6 micro-skill.
-        st.markdown("### Recommended Teacher Action")
-        st.write(
-            "Collect one curriculum-grounded student response before assigning "
-            "a target skill or prerequisite level."
-        )
+        # STAAR matching requires an explicit structured Grade 6 micro-skill.
+        # Do not guess one from historical evidence.
         return
 
     target_label = current["label"]
@@ -499,7 +353,7 @@ def _render_instructional_level_and_staar_plan(
 
     with c2:
         with st.container(border=True):
-            st.caption("Current Learning Status")
+            st.caption("Saved Diagnosis / Runtime State")
             st.markdown(f"### {status}")
 
     with c3:
@@ -846,50 +700,60 @@ def _exact_prerequisite_grade(diagnosis: dict) -> str:
     return ""
 
 
-def _database_learning_status(
+def _diagnosis_display_status(
     diagnosis: dict,
-    evidence_rows: list[dict],
 ) -> str:
-    """Translate existing persisted diagnosis into the requested UI buckets.
+    """Display the persisted diagnosis/runtime state without re-diagnosing.
 
-    No new mastery model is created here.  The UI uses existing
-    mastery_judgment / prerequisite-grade fields; database evidence is shown
-    separately and never used to fabricate "mastered".
+    Teacher UI is presentation-only:
+    - no evidence threshold
+    - no "if there are attempts -> Needs Support"
+    - no inferred mastery from tutoring-turn count
+    - no inferred Math 4 / Math 5 gap unless the saved diagnosis explicitly
+      carries that grade information
     """
-    mastery = _first_text(
-        diagnosis.get("mastery_judgment"),
-        diagnosis.get("mastery_status"),
-    ).casefold()
+    if not isinstance(diagnosis, dict) or not diagnosis:
+        return "Not classified"
 
     exact_grade = _exact_prerequisite_grade(diagnosis)
-
-    # A confirmed lower-grade gap is shown before generic support.
     if exact_grade == "4":
         return "Missing Math 4 Foundation"
     if exact_grade == "5":
         return "Missing Math 5 Prerequisite"
 
-    if mastery == "mastered":
-        return "Mastered"
+    # Legacy/agent diagnosis already has the intended mastery taxonomy.
+    mastery = _first_text(
+        diagnosis.get("mastery_judgment"),
+        diagnosis.get("mastery_status"),
+    ).strip()
 
-    # developing / not yet mastered / needs more evidence / not yet classified
-    # all mean the learner still needs support at the current target unless an
-    # exact lower-grade gap has already been recorded.
-    if mastery in {
-        "developing",
-        "not yet mastered",
-        "needs more evidence",
-        "not yet classified",
+    if mastery and mastery.casefold() not in {
         "not_assigned",
+        "not assigned",
+        "unknown",
+        "none",
     }:
-        return "Needs Support"
+        return mastery.replace("_", " ").strip().title()
 
-    # If the DB contains learning evidence but no mastery decision yet, do not
-    # invent mastery. Keep the skill in the support bucket.
-    if evidence_rows:
-        return "Needs Support"
+    # Approved runtime deliberately keeps mastery_status="not_assigned".
+    # In that case show the runtime's own readiness/evidence state rather than
+    # turning it into a Teacher-UI mastery judgment.
+    readiness = _first_text(
+        diagnosis.get("readiness"),
+    ).strip()
+    if readiness:
+        return readiness.replace("_", " ").strip().title()
 
-    return "Needs Support"
+    evidence_state = _first_text(
+        diagnosis.get("evidence_state"),
+        diagnosis.get("math_performance"),
+    ).strip()
+    if evidence_state:
+        return evidence_state.replace("_", " ").strip().title()
+
+    return "Not classified"
+
+
 
 
 @st.cache_data(show_spinner=False, ttl=60)
@@ -1240,9 +1104,8 @@ def _collect_database_micro_skill_progress(
             micro_skill_id=mid,
         )
 
-        status = _database_learning_status(
+        status = _diagnosis_display_status(
             diagnosis,
-            rows,
         )
 
         progress.append(
@@ -1262,18 +1125,26 @@ def _collect_database_micro_skill_progress(
             }
         )
 
-    # Requested learning progression: unresolved lower foundations first,
-    # current support next, mastered LAST.
+    # Presentation order only. This does NOT create or change status.
+    # Explicit prerequisite gaps first; Mastered last as requested.
     status_rank = {
         "Missing Math 4 Foundation": 0,
         "Missing Math 5 Prerequisite": 1,
-        "Needs Support": 2,
-        "Mastered": 3,
+        "Not Yet Mastered": 2,
+        "Developing": 3,
+        "Needs More Evidence": 4,
+        "Needs More Evidence": 4,
+        "Support In Progress": 4,
+        "Collecting Evidence": 4,
+        "Supported Evidence": 5,
+        "Independent Evidence": 6,
+        "Independent Success Evidence": 6,
+        "Mastered": 9,
     }
 
     progress.sort(
         key=lambda item: (
-            status_rank.get(item["status"], 2),
+            status_rank.get(item["status"], 5),
             item["micro_skill_id"],
         )
     )
@@ -1331,9 +1202,8 @@ def _render_micro_skill_progress(
     status_icon = {
         "Missing Math 4 Foundation": "🔴",
         "Missing Math 5 Prerequisite": "🟠",
-        "Needs Support": "🟡",
         "Mastered": "✅",
-    }.get(selected["status"], "🟡")
+    }.get(selected["status"], "ℹ️")
 
     c1, c2 = st.columns(2)
 
@@ -1344,7 +1214,7 @@ def _render_micro_skill_progress(
 
     with c2:
         with st.container(border=True):
-            st.caption("Current learning status")
+            st.caption("Saved diagnosis / runtime state")
             st.markdown(
                 f"### {status_icon} {selected['status']}"
             )
