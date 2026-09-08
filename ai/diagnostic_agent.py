@@ -37,8 +37,15 @@ Diagnostic principles:
   3) representation/modeling,
   4) reading the quantities in a word problem,
   5) prerequisite skill recall.
-- Do not overstate certainty. Use "needs more evidence" when the interaction
-  does not show enough student thinking.
+- Do not overstate certainty.
+- Repeated hint, explanation, visual, vocabulary, or concept-support requests
+  tied to the same math skill ARE learning evidence. If the student repeatedly
+  needs support and there is no independent successful response yet, classify
+  the skill as "developing", not "needs more evidence".
+- Use "needs more evidence" only when there is neither a clear answer outcome
+  nor a meaningful support pattern that describes the student's current state.
+- Never return "not yet classified", "not classified", "unknown", or
+  "not_assigned" as a mastery judgment.
 - Do not diagnose a misconception unless there is evidence in the student's
   words, answer attempt, repeated question, or answer pattern.
 - When an answer is incorrect, explain what that error suggests about the
@@ -51,12 +58,16 @@ Diagnostic principles:
   class tomorrow. Avoid generic advice such as "provide more practice".
 - The practice_task should be a short mini-activity or paired problem type that
   targets the diagnosed gap.
+- For grade_level_of_gap, never combine Grade 4 and Grade 5. Choose Grade 4 or
+  Grade 5 only when the curriculum/prerequisite evidence supports that exact
+  grade. Otherwise keep the issue at the Grade 6 target skill or say that more
+  prerequisite evidence is needed.
 
 Return ONLY valid JSON in this exact shape:
 {
   "target_skill": "specific skill currently being practiced",
   "mastery_judgment": "mastered | developing | not yet mastered | needs more evidence",
-  "grade_level_of_gap": "Grade 6 target skill | Grade 4/5 prerequisite | needs more evidence",
+  "grade_level_of_gap": "Grade 6 target skill | Grade 5 prerequisite | Grade 4 prerequisite | needs more evidence",
   "diagnostic_focus": "concept meaning | procedure fluency | representation/modeling | word-problem quantities | prerequisite recall | needs more evidence",
   "missing_prerequisite_skills": ["specific prerequisite skill 1"],
   "possible_misconceptions": ["specific misconception, if evidenced"],
@@ -133,13 +144,25 @@ def _normalize_payload(payload: dict[str, Any], fallback: dict[str, Any]) -> dic
     if diagnostic_focus.lower() not in allowed_focus:
         diagnostic_focus = fallback.get("diagnostic_focus", "needs more evidence")
 
+    raw_grade_gap = _clean_optional_text(
+        payload.get("grade_level_of_gap"),
+        fallback.get("grade_level_of_gap", "needs more evidence"),
+    )
+    allowed_grade_gaps = {
+        "grade 6 target skill": "Grade 6 target skill",
+        "grade 5 prerequisite": "Grade 5 prerequisite",
+        "grade 4 prerequisite": "Grade 4 prerequisite",
+        "needs more evidence": "needs more evidence",
+    }
+    grade_level_of_gap = allowed_grade_gaps.get(
+        raw_grade_gap.casefold(),
+        "needs more evidence",
+    )
+
     result = {
         "target_skill": _clean_optional_text(payload.get("target_skill"), fallback["target_skill"]),
         "mastery_judgment": mastery,
-        "grade_level_of_gap": _clean_optional_text(
-            payload.get("grade_level_of_gap"),
-            fallback.get("grade_level_of_gap", "needs more evidence"),
-        ),
+        "grade_level_of_gap": grade_level_of_gap,
         "diagnostic_focus": diagnostic_focus,
         "missing_prerequisite_skills": _as_list(payload.get("missing_prerequisite_skills")) or fallback["missing_prerequisite_skills"],
         "possible_misconceptions": _as_list(payload.get("possible_misconceptions")) or fallback["possible_misconceptions"],
@@ -213,7 +236,7 @@ def _fallback_diagnosis(
         prereq = ["understanding a variable as an unknown quantity", "using inverse operations to check a solution"]
         misconceptions = ["may not yet connect the coefficient with equal groups of the variable"] if mastery != "needs more evidence" else []
         question = "What does the variable represent, and how could you check one possible value?"
-        grade_gap = "Grade 4/5 prerequisite"
+        grade_gap = "needs more evidence"
         focus = "concept meaning"
         action = "Ask the student to explain what the variable and coefficient represent before applying inverse operations."
         task = "Give two one-step equations with tape diagrams and ask the student to label the unknown before solving."
@@ -221,7 +244,7 @@ def _fallback_diagnosis(
         prereq = ["understanding rectangle area as base × height", "seeing a triangle as half of a related rectangle"]
         misconceptions = ["may not yet connect the triangle to half of a matching rectangle"] if mastery != "needs more evidence" else []
         question = "What rectangle could you imagine around this triangle, and how does the triangle compare to it?"
-        grade_gap = "Grade 4/5 prerequisite"
+        grade_gap = "needs more evidence"
         focus = "representation/modeling"
         action = "Have the student draw the matching rectangle first, then shade the triangle as one half of it."
         task = "Use three base-height pairs and ask the student to find the rectangle area first, then reason about half."
@@ -229,7 +252,7 @@ def _fallback_diagnosis(
         prereq = ["identifying the two quantities being compared", "understanding part-to-part versus part-to-whole comparisons"]
         misconceptions = ["may compare the first two numbers in a story before checking what the question asks"] if mastery != "needs more evidence" else []
         question = "Which two quantities is the question asking you to compare before you simplify the ratio?"
-        grade_gap = "Grade 4/5 prerequisite"
+        grade_gap = "needs more evidence"
         focus = "word-problem quantities"
         action = "Before simplifying, ask the student to underline the two quantities being compared and say whether the second quantity is another part or the total."
         task = "Give paired ratio prompts using the same numbers: one asks part-to-part and one asks part-to-total; have the student explain why the ratio changes."
@@ -237,7 +260,7 @@ def _fallback_diagnosis(
         prereq = ["understanding per one", "connecting division to equal-size groups"]
         misconceptions = []
         question = "What does one unit mean in this situation?"
-        grade_gap = "Grade 4/5 prerequisite"
+        grade_gap = "needs more evidence"
         focus = "concept meaning"
         action = "Ask the student to name the one-unit quantity before calculating."
         task = "Use a price-per-one or pages-per-day problem and ask the student to state the unit rate sentence in words."
@@ -264,6 +287,156 @@ def _fallback_diagnosis(
         "practice_task": task,
         "teacher_note": "Use the next diagnostic question to reveal the student's reasoning before giving a procedure.",
     }
+
+
+
+def classify_persisted_skill_state(
+    diagnosis: dict[str, Any] | None,
+    evidence_summary: dict[str, Any] | None,
+) -> dict[str, str]:
+    """Return one teacher-facing diagnosis state from persisted evidence.
+
+    Internal runtime placeholders such as ``not_yet_classified`` are never
+    returned to the teacher.
+
+    The status vocabulary is intentionally small:
+    - Mastered
+    - Needs Support
+    - Needs More Evidence
+    - Independent Evidence
+    - Missing Math 5 Prerequisite
+    - Missing Math 4 Foundation
+    """
+    diagnosis = diagnosis if isinstance(diagnosis, dict) else {}
+    evidence = evidence_summary if isinstance(evidence_summary, dict) else {}
+
+    missing = _as_list(diagnosis.get("missing_prerequisite_skills"))
+    grade_blob = " ".join([
+        str(diagnosis.get("grade_level_of_gap") or ""),
+        str(diagnosis.get("prerequisite_level") or ""),
+        str(diagnosis.get("diagnosed_prerequisite_grade") or ""),
+        *missing,
+    ]).casefold()
+
+    has_g4 = bool(re.search(r"\bgrade\s*4\b|\bmath\s*4\b|\bg4\.", grade_blob))
+    has_g5 = bool(re.search(r"\bgrade\s*5\b|\bmath\s*5\b|\bg5\.", grade_blob))
+
+    if has_g4 and not has_g5:
+        return {
+            "status": "Missing Math 4 Foundation",
+            "reason": "the saved diagnosis explicitly identifies a Math 4 foundation gap",
+        }
+
+    if has_g5 and not has_g4:
+        return {
+            "status": "Missing Math 5 Prerequisite",
+            "reason": "the saved diagnosis explicitly identifies a Math 5 prerequisite gap",
+        }
+
+    mastery = str(
+        diagnosis.get("mastery_judgment")
+        or diagnosis.get("mastery_status")
+        or ""
+    ).strip().casefold()
+
+    attempts = int(evidence.get("attempts") or 0)
+    incorrect = int(evidence.get("incorrect") or 0)
+    independent = int(evidence.get("independent_correct") or 0)
+    supported = int(evidence.get("supported") or 0)
+    tutoring_turns = int(evidence.get("tutoring_turns") or 0)
+
+    if mastery == "mastered":
+        saved_evidence = _as_list(diagnosis.get("evidence"))
+        return {
+            "status": "Mastered",
+            "reason": (
+                saved_evidence[0]
+                if saved_evidence
+                else "the saved Diagnostic Agent judgment marks this skill as mastered"
+            ),
+        }
+
+    # Repeated support is meaningful evidence and should never display as
+    # "Not Yet Classified".
+    if supported > 0 and independent == 0:
+        return {
+            "status": "Needs Support",
+            "reason": (
+                f"{supported} support interaction"
+                f"{'' if supported == 1 else 's'} "
+                f"{'was' if supported == 1 else 'were'} recorded for this "
+                "micro-skill, with no independent correct response recorded yet"
+            ),
+        }
+
+    if mastery in {"developing", "not yet mastered"}:
+        saved_evidence = _as_list(diagnosis.get("evidence"))
+        return {
+            "status": "Needs Support",
+            "reason": (
+                saved_evidence[0]
+                if saved_evidence
+                else "the saved diagnosis shows the student still needs guided practice"
+            ),
+        }
+
+    if incorrect > 0:
+        return {
+            "status": "Needs More Evidence",
+            "reason": (
+                f"{incorrect} incorrect answer attempt"
+                f"{'' if incorrect == 1 else 's'} "
+                f"{'was' if incorrect == 1 else 'were'} recorded; another "
+                "response is needed to identify whether the difficulty is "
+                "conceptual, procedural, or prerequisite-related"
+            ),
+        }
+
+    if independent > 0:
+        return {
+            "status": "Independent Evidence",
+            "reason": (
+                f"{independent} independent correct response"
+                f"{'' if independent == 1 else 's'} "
+                f"{'was' if independent == 1 else 'were'} recorded without "
+                "instructional support; the saved diagnosis has not yet marked "
+                "the skill as Mastered"
+            ),
+        }
+
+    if mastery == "needs more evidence":
+        saved_evidence = _as_list(diagnosis.get("evidence"))
+        return {
+            "status": "Needs More Evidence",
+            "reason": (
+                saved_evidence[0]
+                if saved_evidence
+                else "the saved diagnosis needs another student response before a stronger judgment"
+            ),
+        }
+
+    if tutoring_turns > 0:
+        return {
+            "status": "Needs More Evidence",
+            "reason": (
+                f"{tutoring_turns} tutoring turn"
+                f"{'' if tutoring_turns == 1 else 's'} "
+                f"{'is' if tutoring_turns == 1 else 'are'} recorded for this "
+                "micro-skill, but no explicit answer result is available yet"
+            ),
+        }
+
+    if attempts > 0:
+        return {
+            "status": "Needs More Evidence",
+            "reason": "answer activity is recorded, but the saved evidence does not yet support a stronger diagnosis",
+        }
+
+    return {
+        "status": "Needs More Evidence",
+        "reason": "no student answer or support behavior has been recorded for this micro-skill yet",
+    }
+
 
 
 def generate_skill_diagnosis(
