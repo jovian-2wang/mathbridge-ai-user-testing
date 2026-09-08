@@ -1,4 +1,5 @@
 import json
+import re
 
 import pandas as pd
 import streamlit as st
@@ -8,6 +9,8 @@ from ai.contextualization import (
     summarize_class_context_patterns,
     summarize_context_profile_for_class,
 )
+from ai.curriculum_repository import CurriculumRepositoryError
+from ai.source_task_repository import get_runtime_student_profiles
 from memory.student_memory import list_student_ids, load_student
 EXCLUDED_STUDENT_IDS = {"demo_users", "skill_buckets"}
 
@@ -99,6 +102,160 @@ def _join_top_items(items: list[str], limit: int = 4) -> str:
     if not items:
         return "No pattern yet"
     return ", ".join(items[:limit])
+
+
+
+def _profile_list(value) -> list[str]:
+    """Normalize only SAVED profile values for compact class display."""
+    if value is None:
+        return []
+
+    if isinstance(value, str):
+        # Student profile values are sometimes saved as comma/semicolon/slash
+        # separated text instead of a JSON list.
+        raw_items = re.split(r"[,;/\n]+", value)
+    elif isinstance(value, (list, tuple, set)):
+        raw_items = value
+    else:
+        raw_items = [value]
+
+    cleaned = []
+    seen = set()
+
+    for raw in raw_items:
+        text = " ".join(str(raw or "").strip().split())
+        text = re.sub(r"^(?:and|or)\s+", "", text, flags=re.IGNORECASE)
+
+        if not text:
+            continue
+
+        # Class Snapshot is a tag-style summary. Long explanatory sentences
+        # belong in the individual student profile, not in these three cards.
+        if len(text) > 42:
+            continue
+
+        key = text.casefold()
+        if key in seen:
+            continue
+
+        seen.add(key)
+        cleaned.append(text)
+
+    return cleaned
+
+
+def _saved_profile_context_items(profile: dict) -> dict[str, list[str]]:
+    """Extract concise context tags without adding defaults."""
+    profile = profile if isinstance(profile, dict) else {}
+    learner = profile.get("learner")
+    learner = learner if isinstance(learner, dict) else {}
+
+    # For real-life context, a student's explicitly saved interests are useful
+    # first; saved real_world_contexts are included when they are concise.
+    contexts = []
+    contexts.extend(_profile_list(profile.get("interests")))
+    contexts.extend(_profile_list(profile.get("real_world_contexts")))
+
+    return {
+        "contexts": list(dict.fromkeys(contexts)),
+        "styles": _profile_list(learner.get("learning_style")),
+        "needs": _profile_list(profile.get("learning_needs")),
+    }
+
+
+def _top_saved_profile_items(
+    profiles: dict[str, dict],
+    key: str,
+    *,
+    limit: int = 4,
+) -> list[str]:
+    counts: dict[str, int] = {}
+    canonical: dict[str, str] = {}
+
+    for profile in profiles.values():
+        items = _saved_profile_context_items(profile).get(key, [])
+        for item in items:
+            normalized = item.casefold()
+            counts[normalized] = counts.get(normalized, 0) + 1
+            canonical.setdefault(normalized, item)
+
+    ranked = sorted(
+        counts,
+        key=lambda normalized: (
+            -counts[normalized],
+            canonical[normalized].casefold(),
+        ),
+    )
+    return [canonical[item] for item in ranked[:limit]]
+
+
+@st.cache_data(show_spinner=False, ttl=60)
+def _cached_class_student_profiles(
+    student_ids: tuple[str, ...],
+) -> dict[str, dict]:
+    return get_runtime_student_profiles(student_ids)
+
+
+def _render_saved_class_context_snapshot(
+    student_ids: list[str],
+) -> None:
+    st.divider()
+    st.subheader("Class Context Snapshot")
+    st.caption(
+        "Common patterns from saved student profiles. "
+        "Only persisted profile values are shown here."
+    )
+
+    try:
+        profiles = _cached_class_student_profiles(
+            tuple(sorted(student_ids))
+        )
+    except CurriculumRepositoryError as exc:
+        print(
+            "CLASS PROFILE READ ERROR:",
+            repr(exc),
+            flush=True,
+        )
+        st.info(
+            "Saved learner-profile context is currently unavailable."
+        )
+        return
+
+    contexts = _top_saved_profile_items(
+        profiles,
+        "contexts",
+        limit=4,
+    )
+    styles = _top_saved_profile_items(
+        profiles,
+        "styles",
+        limit=4,
+    )
+    needs = _top_saved_profile_items(
+        profiles,
+        "needs",
+        limit=4,
+    )
+
+    cards = [
+        ("Common real-life contexts", contexts),
+        ("Learning style pattern", styles),
+        ("Shared learning needs", needs),
+    ]
+
+    columns = st.columns(3)
+
+    for column, (label, values) in zip(columns, cards):
+        with column:
+            with st.container(border=True):
+                st.caption(label)
+
+                if values:
+                    st.markdown(
+                        "**" + " · ".join(values) + "**"
+                    )
+                else:
+                    st.markdown("**No saved pattern yet**")
 
 
 def _local_contextualized_group_suggestions(rows: list[dict]) -> list[dict]:
@@ -444,51 +601,9 @@ def render():
                 else "## —"
             )
 
-    class_context_patterns = summarize_class_context_patterns(rows)
-
-    st.divider()
-    st.subheader("Class Context Snapshot")
-    st.caption(
-        "Common learner-context patterns that can guide examples, grouping, and support moves."
-    )
-
-    ctx_col1, ctx_col2, ctx_col3 = st.columns(3)
-
-    with ctx_col1:
-        with st.container(border=True):
-            st.caption("Common real-life contexts")
-            st.markdown(
-                "**"
-                + _join_top_items(
-                    class_context_patterns.get("common_contexts", []),
-                    limit=4,
-                )
-                + "**"
-            )
-
-    with ctx_col2:
-        with st.container(border=True):
-            st.caption("Learning style pattern")
-            st.markdown(
-                "**"
-                + _join_top_items(
-                    class_context_patterns.get("common_learning_styles", []),
-                    limit=4,
-                )
-                + "**"
-            )
-
-    with ctx_col3:
-        with st.container(border=True):
-            st.caption("Shared learning needs")
-            st.markdown(
-                "**"
-                + _join_top_items(
-                    class_context_patterns.get("common_learning_needs", []),
-                    limit=4,
-                )
-                + "**"
-            )
+    # Class Context Snapshot now reads public.student_profiles directly.
+    # Do not use normalized demo/default contextualization values here.
+    _render_saved_class_context_snapshot(student_ids)
 
     st.divider()
     st.subheader("AI Class Insights")
