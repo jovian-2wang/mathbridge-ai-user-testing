@@ -671,35 +671,213 @@ def _render_personalize_instruction(
             st.write(teaching_move)
 
 
-def _render_mastery_map(mastery: dict) -> None:
-    st.subheader("Skill Progress Overview")
-    st.caption(
-        "Preliminary skill estimates from tutoring interactions, not formal assessment scores."
+def _structured_micro_skill_id(signals: dict) -> str:
+    diagnosis = _current_diagnosis(signals)
+    return _first_text(
+        diagnosis.get("micro_skill_id"),
+        diagnosis.get("target_micro_skill_id"),
+        signals.get("micro_skill_id"),
+        signals.get("target_micro_skill_id"),
     )
 
-    if not mastery:
-        st.info("No mastery scores are available.")
-        return
 
-    for skill, score in mastery.items():
-        try:
-            safe_score = max(0, min(int(score), 100))
-        except (TypeError, ValueError):
+def _micro_skill_progress_status(diagnosis: dict) -> str:
+    """Map existing diagnosis evidence into the Teacher UI categories.
+
+    No new diagnosis classification is created here.  The UI simply translates
+    the already-supported instructional level into a compact teacher-facing
+    status.
+    """
+    level = _diagnosed_instructional_level(diagnosis)
+    normalized = str(level or "").casefold()
+
+    if "grade 6 ready" in normalized:
+        return "Mastered"
+
+    if "grade 5 support" in normalized:
+        return "Not Yet Mastered — Missing Math 5 Prerequisite"
+
+    if "grade 4 support" in normalized:
+        return "Not Yet Mastered — Missing Math 4 Foundation"
+
+    # If the diagnosis only says Grade 4/5 but does not justify choosing one,
+    # do not fabricate an exact prerequisite level.
+    return "Needs Support"
+
+
+def _collect_micro_skill_progress(
+    student: dict,
+    signals: dict,
+) -> list[dict]:
+    """Collect the latest structured record for each observed micro-skill."""
+    records: list[dict] = []
+    seen: set[str] = set()
+
+    # Current signals are authoritative for the latest active skill.
+    candidates = [signals]
+    candidates.extend(
+        reversed(student.get("signals_history") or [])
+    )
+
+    for record in candidates:
+        if not isinstance(record, dict):
             continue
 
-        if safe_score >= 75:
-            status_icon = "🟢"
-            status_text = "Proficient"
-        elif safe_score >= 50:
-            status_icon = "🟡"
-            status_text = "Developing"
-        else:
-            status_icon = "🔴"
-            status_text = "Needs support"
+        micro_skill_id = _structured_micro_skill_id(record)
+        if not micro_skill_id or micro_skill_id in seen:
+            continue
 
-        st.markdown(f"**{status_icon} {skill} — {safe_score}%**")
-        st.progress(safe_score / 100)
-        st.caption(status_text)
+        diagnosis = _current_diagnosis(record)
+        if not diagnosis:
+            continue
+
+        seen.add(micro_skill_id)
+        target_skill = _first_text(
+            diagnosis.get("target_skill"),
+            record.get("concept"),
+            micro_skill_id,
+        )
+        level = _diagnosed_instructional_level(diagnosis)
+        status = _micro_skill_progress_status(diagnosis)
+        evidence_state = _first_text(
+            diagnosis.get("mastery_judgment"),
+            diagnosis.get("evidence_state"),
+            diagnosis.get("math_performance"),
+            "Needs more evidence",
+        )
+        missing = _as_clean_list(
+            diagnosis.get("missing_prerequisite_skills")
+        )
+
+        records.append(
+            {
+                "micro_skill_id": micro_skill_id,
+                "target_skill": target_skill,
+                "status": status,
+                "instructional_level": level,
+                "evidence_state": evidence_state,
+                "missing_prerequisites": missing,
+                "confidence": _first_text(
+                    diagnosis.get("confidence"),
+                    "Not recorded",
+                ),
+            }
+        )
+
+    return records
+
+
+def _render_micro_skill_progress(
+    student: dict,
+    signals: dict,
+) -> None:
+    st.subheader("Skill Progress Overview")
+    st.caption(
+        "View the student's curriculum micro-skills by current learning status."
+    )
+
+    progress = _collect_micro_skill_progress(student, signals)
+    if not progress:
+        st.info(
+            "No structured micro-skill progress has been recorded yet. "
+            "Complete a curriculum-grounded tutoring interaction first."
+        )
+        return
+
+    status_order = [
+        "All",
+        "Mastered",
+        "Needs Support",
+        "Not Yet Mastered — Missing Math 5 Prerequisite",
+        "Not Yet Mastered — Missing Math 4 Foundation",
+    ]
+
+    status_filter = st.selectbox(
+        "Learning status",
+        options=status_order,
+        key="teacher_micro_skill_status_filter",
+    )
+
+    if status_filter == "All":
+        filtered = progress
+    else:
+        filtered = [
+            item
+            for item in progress
+            if item["status"] == status_filter
+        ]
+
+    if not filtered:
+        st.caption(
+            "No recorded micro-skills currently match this status."
+        )
+        return
+
+    selected_id = st.selectbox(
+        "Micro-skill",
+        options=[item["micro_skill_id"] for item in filtered],
+        format_func=lambda micro_id: next(
+            (
+                f"{item['micro_skill_id']} — {item['target_skill']}"
+                for item in filtered
+                if item["micro_skill_id"] == micro_id
+            ),
+            micro_id,
+        ),
+        key="teacher_micro_skill_selector",
+    )
+
+    selected = next(
+        item
+        for item in filtered
+        if item["micro_skill_id"] == selected_id
+    )
+
+    status_icon = {
+        "Mastered": "✅",
+        "Needs Support": "🟡",
+        "Not Yet Mastered — Missing Math 5 Prerequisite": "🟠",
+        "Not Yet Mastered — Missing Math 4 Foundation": "🔴",
+    }.get(selected["status"], "🟡")
+
+    c1, c2 = st.columns(2)
+    with c1:
+        with st.container(border=True):
+            st.caption("Micro-skill")
+            st.markdown(f"### {selected['micro_skill_id']}")
+            st.write(selected["target_skill"])
+
+    with c2:
+        with st.container(border=True):
+            st.caption("Learning status")
+            st.markdown(
+                f"### {status_icon} {selected['status']}"
+            )
+            st.caption(
+                f"Instructional level: "
+                f"{selected['instructional_level']}"
+            )
+
+    with st.expander("View supporting diagnosis", expanded=False):
+        st.write(
+            f"**Current evidence:** "
+            f"{selected['evidence_state']}"
+        )
+        st.write(
+            f"**Confidence:** {selected['confidence']}"
+        )
+
+        missing = selected["missing_prerequisites"]
+        if missing:
+            st.markdown("**Missing prerequisite skills:**")
+            for item in missing[:6]:
+                st.markdown(f"- {item}")
+        else:
+            st.caption(
+                "No exact Math 4/Math 5 prerequisite gap is currently "
+                "recorded for this micro-skill."
+            )
+
 
 
 def _render_recent_learning_history(
@@ -824,5 +1002,8 @@ def render():
     )
 
     st.divider()
-    _render_personalize_instruction(student, teacher_insights)
+    _render_micro_skill_progress(
+        student=student,
+        signals=signals,
+    )
 
