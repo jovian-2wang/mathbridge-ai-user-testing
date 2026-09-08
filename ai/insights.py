@@ -70,8 +70,13 @@ Contextualization rules:
 _PARENT_PROMPT = """\
 You are the MathBridge Parent Summary Agent.
 
-Use the student's recent tutoring signals, mastery history, and session data to
-write a parent-friendly weekly learning summary.
+Use the student's full supplied ``learning_history_summary`` together with
+recent tutoring signals to write a parent-friendly learning-period summary.
+
+The learning_history_summary contains the persisted time range, captured student
+questions, and topic coverage for the period. Treat that period-wide history as
+the primary evidence. The final/current question is useful context, but it must
+not overwrite the broader learning pattern.
 
 The audience is a parent or caregiver, not a math teacher.
 
@@ -81,12 +86,16 @@ Skill diagnosis rules:
 - Explain what the child is practicing and what kind of thinking the parent should listen for.
 
 Important rules:
-- Keep the headline and focus consistent with the most recent problem type.
+- Keep the headline, focus, what_went_well, and needs_support consistent with
+  the WHOLE supplied learning period.
+- Summarize the major kinds of questions the student asked across the time
+  range; do not reduce the report to the final problem.
+- If exact older student questions were not persisted, use only the supplied
+  topic-level legacy signals and do not invent wording for those old questions.
 - If the recent problem asks how many groups can be made, describe it as
   "figuring out how many groups can be made when each group has the same size,"
   not as "sharing things into equal groups."
-- Prioritize the most recent tutoring signal and current concept.
-- Do not mix in older topics unless they clearly explain a trend.
+- Use the most recent signal only to clarify the latest state within the broader period.
 - Translate math concepts into plain language.
   Example:
   "division with whole numbers" -> "figuring out how many equal groups can be made"
@@ -123,7 +132,8 @@ Language mode rules:
 Return this exact shape:
 {
   "headline": "one warm sentence about the child's recent learning",
-  "focus_plain_language": "one sentence explaining the current math focus in parent-friendly language",
+  "learning_period_summary": "2-4 concise sentences summarizing the major questions/topics across the supplied time range",
+  "focus_plain_language": "one sentence explaining the main learning themes in parent-friendly language",
   "what_went_well": "specific parent-friendly description of what the child did well",
   "needs_support": "gentle description of what the child is still practicing",
   "try_at_home": "one concrete question a parent can ask the child at home",
@@ -192,6 +202,7 @@ def _compact_student_context(student: dict) -> dict:
         "current_signals": student.get("current_signals") or {},
         "skill_diagnosis": (student.get("current_signals") or {}).get("skill_diagnosis") or {},
         "recent_signals_history": signals_history[-5:],
+        "learning_history_summary": student.get("learning_history_summary") or {},
         "mastery": student.get("mastery") or {},
         "recent_mastery_history": mastery_history[-5:],
         "recent_sessions": compact_sessions,
@@ -543,6 +554,12 @@ def _normalize_parent_payload(payload: dict[str, Any]) -> dict[str, str]:
             return {}
         
         result[key] = value
+    period_summary = str(
+        payload.get("learning_period_summary") or ""
+    ).strip()
+    if period_summary:
+        result["learning_period_summary"] = period_summary
+
     focus = str(payload.get("focus_plain_language") or "").strip()
     if focus:
         result["focus_plain_language"] = focus
@@ -692,12 +709,41 @@ def _fallback_parent_summary(
         or "the current math topic"
     )
 
+    history = student.get("learning_history_summary") or {}
+    coverage = history.get("coverage") if isinstance(history, dict) else []
+    coverage = coverage if isinstance(coverage, list) else []
+
+    period_topics = [
+        str(item.get("topic") or "").strip()
+        for item in coverage[:5]
+        if isinstance(item, dict)
+        and str(item.get("topic") or "").strip()
+    ]
+
     home_practice = _fallback_contextualized_home_practice(student)
 
     return {
-        "headline": f"{name} recently worked on {topic}.",
+        "headline": (
+            f"{name} recently worked across "
+            f"{', '.join(period_topics) if period_topics else topic}."
+        ),
+        "learning_period_summary": (
+            "Recent learning covered "
+            + (
+                ", ".join(period_topics)
+                if period_topics
+                else topic
+            )
+            + "."
+        ),
         "focus_plain_language": (
-            f"The current focus is practicing {topic} in a way that connects to everyday reasoning."
+            "The recent focus includes "
+            + (
+                ", ".join(period_topics)
+                if period_topics
+                else topic
+            )
+            + " in parent-friendly, step-by-step practice."
         ),
         "what_went_well": (
             f"{name} participated in a tutoring session and practiced explaining math steps."
