@@ -3,6 +3,7 @@ import json
 import streamlit as st
 
 from ai.insights import generate_teacher_insights
+from ai.diagnostic_agent import classify_persisted_skill_state
 from ai.contextualization import get_context_profile
 from ai.staar_question_matcher import (
     StaarMatcherError,
@@ -353,8 +354,12 @@ def _render_instructional_level_and_staar_plan(
 
     with c2:
         with st.container(border=True):
-            st.caption("Current Diagnosis / Runtime State")
-            st.markdown(f"### {_status_with_reason(current_diagnosis, status)}")
+            st.caption("Current Diagnosis")
+            status_reason = str(current.get("status_reason") or "").strip()
+            st.markdown(
+                f"### {status}"
+                + (f" ({status_reason})" if status_reason else "")
+            )
 
     with c3:
         with st.container(border=True):
@@ -445,7 +450,10 @@ def _render_instructional_level_and_staar_plan(
         with st.container(border=True):
             st.markdown("#### Grade 6 Target")
             st.write(target_label)
-            st.caption(_status_with_reason(current_diagnosis, status))
+            status_reason = str(current.get("status_reason") or "").strip()
+            st.caption(
+                status + (f" ({status_reason})" if status_reason else "")
+            )
 
     with p2:
         with st.container(border=True):
@@ -530,13 +538,10 @@ def _render_instructional_level_and_staar_plan(
                 f"{evidence_summary['latest_at']}"
             )
 
-        saved_judgment = _first_text(
-            current_diagnosis.get("mastery_judgment"),
-            current_diagnosis.get("evidence_state"),
-            current_diagnosis.get("math_performance"),
-        )
-        if saved_judgment:
-            st.write(f"**Saved diagnosis:** {saved_judgment}")
+        status_reason = str(current.get("status_reason") or "").strip()
+        st.write(f"**Current diagnosis:** {status}")
+        if status_reason:
+            st.write(f"**Why:** {status_reason}")
 
         if missing:
             st.markdown("**Recorded prerequisite evidence:**")
@@ -698,228 +703,6 @@ def _exact_prerequisite_grade(diagnosis: dict) -> str:
             return "5"
 
     return ""
-
-
-def _diagnosis_display_status(
-    diagnosis: dict,
-) -> str:
-    """Display saved diagnosis/runtime state without re-diagnosing mastery.
-
-    For approved-runtime records, older rows may have accumulated counters but
-    no persisted readiness field. In that case reconstruct ONLY the runtime
-    evidence state using the runtime's existing semantics.
-
-    This function never converts evidence volume into Mastered / Not Mastered.
-    """
-    if not isinstance(diagnosis, dict) or not diagnosis:
-        return "Not classified"
-
-    exact_grade = _exact_prerequisite_grade(diagnosis)
-    if exact_grade == "4":
-        return "Missing Math 4 Foundation"
-    if exact_grade == "5":
-        return "Missing Math 5 Prerequisite"
-
-    diagnosis_source = str(
-        diagnosis.get("diagnosis_source") or ""
-    ).strip().casefold()
-
-    # New records persist diagnosis_status explicitly.
-    diagnostic_state = _first_text(
-        diagnosis.get("diagnosis_status"),
-    ).strip()
-
-    readiness = _first_text(
-        diagnosis.get("readiness"),
-    ).strip()
-
-    evidence_state = _first_text(
-        diagnosis.get("evidence_state"),
-        diagnosis.get("math_performance"),
-    ).strip()
-
-    # Existing approved-runtime rows can be reconstructed from their already
-    # persisted counters. These are behavioral evidence states, NOT mastery.
-    independent_correct = int(
-        diagnosis.get("independent_correct_count") or 0
-    )
-    supported_correct = int(
-        diagnosis.get("supported_correct_count") or 0
-    )
-    incorrect = int(
-        diagnosis.get("incorrect_count") or 0
-    )
-    support_used = int(
-        diagnosis.get("support_used_count") or 0
-    )
-
-    if diagnosis_source == "approved_runtime" or any(
-        value > 0
-        for value in (
-            independent_correct,
-            supported_correct,
-            incorrect,
-            support_used,
-        )
-    ):
-        if diagnostic_state:
-            return diagnostic_state.replace("_", " ").strip().title()
-
-        if readiness:
-            return readiness.replace("_", " ").strip().title()
-
-        if independent_correct > 0:
-            return "Independent Evidence"
-
-        if supported_correct > 0:
-            return "Supported Evidence"
-
-        if incorrect > 0:
-            return "Needs More Evidence"
-
-        if support_used > 0:
-            return "Support In Progress"
-
-        if evidence_state:
-            return evidence_state.replace("_", " ").strip().title()
-
-        return "Collecting Evidence"
-
-    # Diagnostic Agent / legacy structured diagnosis.
-    mastery = _first_text(
-        diagnosis.get("mastery_judgment"),
-        diagnosis.get("mastery_status"),
-    ).strip()
-
-    placeholder_mastery = {
-        "not_assigned",
-        "not assigned",
-        "unknown",
-        "none",
-        "not yet classified",
-        "not classified",
-        "",
-    }
-
-    if mastery.casefold() not in placeholder_mastery:
-        return mastery.replace("_", " ").strip().title()
-
-    if diagnostic_state:
-        return diagnostic_state.replace("_", " ").strip().title()
-
-    if readiness:
-        return readiness.replace("_", " ").strip().title()
-
-    if evidence_state:
-        return evidence_state.replace("_", " ").strip().title()
-
-    return "Not classified"
-
-
-
-def _diagnosis_display_reason(
-    diagnosis: dict,
-    status: str,
-) -> str:
-    """Explain the persisted runtime/diagnosis state using its saved evidence."""
-    diagnosis = diagnosis if isinstance(diagnosis, dict) else {}
-    normalized = str(status or "").strip().casefold()
-
-    independent_correct = int(
-        diagnosis.get("independent_correct_count") or 0
-    )
-    supported_correct = int(
-        diagnosis.get("supported_correct_count") or 0
-    )
-    incorrect = int(
-        diagnosis.get("incorrect_count") or 0
-    )
-    support_used = int(
-        diagnosis.get("support_used_count") or 0
-    )
-
-    if normalized == "independent evidence":
-        count_text = (
-            f"{independent_correct} independent correct answer"
-            f"{'' if independent_correct == 1 else 's'}"
-            if independent_correct > 0
-            else "an independent correct answer"
-        )
-        return (
-            f"{count_text} were recorded without instructional support"
-            if independent_correct != 1
-            else f"{count_text} was recorded without instructional support"
-        )
-
-    if normalized == "supported evidence":
-        count_text = (
-            f"{supported_correct} correct answer"
-            f"{'' if supported_correct == 1 else 's'}"
-            if supported_correct > 0
-            else "a correct answer"
-        )
-        return (
-            f"{count_text} were recorded after support was used"
-            if supported_correct != 1
-            else f"{count_text} was recorded after support was used"
-        )
-
-    if normalized == "needs more evidence":
-        if incorrect > 0:
-            return (
-                f"{incorrect} incorrect answer attempt"
-                f"{'' if incorrect == 1 else 's'} "
-                "was recorded; more evidence is needed before mastery can be judged"
-                if incorrect == 1
-                else
-                f"{incorrect} incorrect answer attempts were recorded; "
-                "more evidence is needed before mastery can be judged"
-            )
-        return (
-            "the runtime marked the current evidence as insufficient to judge mastery"
-        )
-
-    if normalized == "support in progress":
-        if support_used > 0:
-            return (
-                f"{support_used} support interaction"
-                f"{'' if support_used == 1 else 's'} "
-                "was recorded, with no independent success recorded yet"
-                if support_used == 1
-                else
-                f"{support_used} support interactions were recorded, "
-                "with no independent success recorded yet"
-            )
-        return "the student is currently using instructional support"
-
-    if normalized == "collecting evidence":
-        return "no explicit correct or incorrect answer result has been saved yet"
-
-    if normalized == "missing math 5 prerequisite":
-        return "the saved diagnosis explicitly identifies a Math 5 prerequisite gap"
-
-    if normalized == "missing math 4 foundation":
-        return "the saved diagnosis explicitly identifies a Math 4 foundation gap"
-
-    # For Diagnostic Agent mastery categories, use its own persisted evidence
-    # when available rather than creating a new reason in the UI.
-    evidence = diagnosis.get("evidence") or []
-    if isinstance(evidence, list):
-        for item in evidence:
-            text = " ".join(str(item or "").strip().split())
-            if text:
-                return text
-
-    return ""
-
-
-def _status_with_reason(
-    diagnosis: dict,
-    status: str,
-) -> str:
-    reason = _diagnosis_display_reason(diagnosis, status)
-    return f"{status} ({reason})" if reason else status
-
 
 
 @st.cache_data(show_spinner=False, ttl=60)
@@ -1270,23 +1053,26 @@ def _collect_database_micro_skill_progress(
             micro_skill_id=mid,
         )
 
-        status = _diagnosis_display_status(
+        evidence_summary = _combined_evidence_summary(
+            evidence_rows=rows,
+            diagnosis=diagnosis,
+            structured_records=structured_records,
+        )
+        diagnosis_state = classify_persisted_skill_state(
             diagnosis,
+            evidence_summary,
         )
 
         progress.append(
             {
                 "micro_skill_id": mid,
                 "label": label,
-                "status": status,
+                "status": diagnosis_state["status"],
+                "status_reason": diagnosis_state["reason"],
                 "diagnosis": diagnosis,
                 "evidence_rows": rows,
                 "structured_records": structured_records,
-                "evidence_summary": _combined_evidence_summary(
-                    evidence_rows=rows,
-                    diagnosis=diagnosis,
-                    structured_records=structured_records,
-                ),
+                "evidence_summary": evidence_summary,
                 "prerequisite_grade": _exact_prerequisite_grade(diagnosis),
             }
         )
@@ -1296,15 +1082,9 @@ def _collect_database_micro_skill_progress(
     status_rank = {
         "Missing Math 4 Foundation": 0,
         "Missing Math 5 Prerequisite": 1,
-        "Not Yet Mastered": 2,
-        "Developing": 3,
-        "Needs More Evidence": 4,
-        "Needs More Evidence": 4,
-        "Support In Progress": 4,
-        "Collecting Evidence": 4,
-        "Supported Evidence": 5,
-        "Independent Evidence": 6,
-        "Independent Success Evidence": 6,
+        "Needs Support": 2,
+        "Needs More Evidence": 3,
+        "Independent Evidence": 4,
         "Mastered": 9,
     }
 
@@ -1347,8 +1127,12 @@ def _render_micro_skill_progress(
     option_ids = [item["micro_skill_id"] for item in progress]
     display_lookup = {
         item["micro_skill_id"]: (
-            f"{item['label']} — "
-            f"{_status_with_reason(item['diagnosis'], item['status'])}"
+            f"{item['label']} — {item['status']}"
+            + (
+                f" ({item['status_reason']})"
+                if str(item.get("status_reason") or "").strip()
+                else ""
+            )
         )
         for item in progress
     }
@@ -1391,6 +1175,9 @@ def _render_micro_skill_progress(
     status_icon = {
         "Missing Math 4 Foundation": "🔴",
         "Missing Math 5 Prerequisite": "🟠",
+        "Needs Support": "🟡",
+        "Needs More Evidence": "🔎",
+        "Independent Evidence": "🔵",
         "Mastered": "✅",
     }.get(selected["status"], "ℹ️")
 
@@ -1404,9 +1191,12 @@ def _render_micro_skill_progress(
     with c2:
         with st.container(border=True):
             st.caption("Current diagnosis / runtime state")
+            selected_reason = str(
+                selected.get("status_reason") or ""
+            ).strip()
             st.markdown(
-                f"### {status_icon} "
-                f"{_status_with_reason(selected['diagnosis'], selected['status'])}"
+                f"### {status_icon} {selected['status']}"
+                + (f" ({selected_reason})" if selected_reason else "")
             )
 
             grade = selected["prerequisite_grade"]
