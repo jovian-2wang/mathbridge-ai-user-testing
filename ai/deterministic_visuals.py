@@ -38,6 +38,7 @@ def plan_deterministic_visual(
     hinted_planners = {
         "division_reasoning": _division_reasoning_visual,
         "ratio_structure": _ratio_visual,
+        "equivalent_ratio_scale": _equivalent_ratio_visual,
         "unit_rate": _unit_rate_visual,
         "coordinate_plane": _coordinate_visual,
         "geometry_schematic": _triangle_area_visual,
@@ -62,6 +63,11 @@ def plan_deterministic_visual(
 
     if _looks_like_unit_rate(combined):
         visual = _unit_rate_visual(problem)
+        if visual:
+            return visual
+
+    if _looks_like_equivalent_ratio(combined):
+        visual = _equivalent_ratio_visual(problem)
         if visual:
             return visual
 
@@ -446,6 +452,151 @@ def _singular(word: str) -> str:
     if len(word) > 3 and word.endswith("s"):
         return word[:-1]
     return word or "item"
+
+
+
+def _looks_like_equivalent_ratio(text: str) -> bool:
+    lowered = str(text or "").lower()
+    if "equivalent ratio" in lowered or "scale factor" in lowered:
+        return True
+    if "same relationship" in lowered and _looks_like_ratio(lowered):
+        return True
+    if re.search(r"\bmultiply\s+both\b", lowered) and _looks_like_ratio(lowered):
+        return True
+    if re.search(r"\bdouble\b|\btriple\b", lowered) and _looks_like_ratio(lowered):
+        return True
+    return False
+
+
+def _extract_scale_factor(text: str) -> int | None:
+    lowered = str(text or "").lower()
+
+    patterns = [
+        r"scale factor\s*(?:is|=|of)?\s*(\d+)",
+        r"multiply\s+both(?:\s+corresponding\s+quantities)?\s+by\s+(\d+)",
+        r"times\s+(\d+)",
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, lowered, flags=re.IGNORECASE)
+        if match:
+            try:
+                value = int(float(match.group(1)))
+            except (TypeError, ValueError):
+                continue
+            if value > 1:
+                return value
+
+    word_map = {"double": 2, "triple": 3, "quadruple": 4}
+    for word, value in word_map.items():
+        if re.search(rf"\b{word}\b", lowered):
+            return value
+    return None
+
+
+def _extract_equivalent_ratio_data(text: str) -> dict[str, Any] | None:
+    if not _looks_like_equivalent_ratio(text):
+        return None
+
+    base_pair = _extract_ratio(text)
+    scale_factor = _extract_scale_factor(text)
+    if not base_pair or not scale_factor:
+        return None
+
+    base_a, base_b = base_pair
+    if base_a <= 0 or base_b <= 0:
+        return None
+
+    label_a, label_b = _extract_ratio_labels(text)
+    target_a = base_a * scale_factor
+    target_b = base_b * scale_factor
+
+    return {
+        "label_a": _clean_label(label_a, "First quantity"),
+        "label_b": _clean_label(label_b, "Second quantity"),
+        "base_a": int(base_a),
+        "base_b": int(base_b),
+        "scale_factor": int(scale_factor),
+        "target_a": int(target_a),
+        "target_b": int(target_b),
+    }
+
+
+def _equivalent_ratio_visual(problem: str) -> dict[str, Any] | None:
+    data = _extract_equivalent_ratio_data(problem)
+    if not data:
+        return None
+
+    label_a = data["label_a"]
+    label_b = data["label_b"]
+    base_a = data["base_a"]
+    base_b = data["base_b"]
+    scale_factor = data["scale_factor"]
+    target_a = data["target_a"]
+    target_b = data["target_b"]
+
+    color_a = resolve_visual_color(label_a)
+    color_b = resolve_visual_color(label_b)
+
+    def dots(start_x: int, y: int, count: int, fill: str) -> str:
+        shown = min(int(count), 12)
+        radius = 9
+        gap = 30
+        parts = []
+        for idx in range(shown):
+            cx = start_x + idx * gap
+            parts.append(
+                f'<circle cx="{cx}" cy="{y}" r="{radius}" fill="{fill}" stroke="#5b667a" stroke-width="1.5" />'
+            )
+        if count > shown:
+            parts.append(
+                f'<text x="{start_x + shown * gap + 8}" y="{y + 6}" font-size="18" fill="#2d3748">…</text>'
+            )
+        return "".join(parts)
+
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SVG_WIDTH} {SVG_HEIGHT}" width="{SVG_WIDTH}" height="{SVG_HEIGHT}" role="img" aria-label="Equivalent ratio scale diagram">
+  <rect width="{SVG_WIDTH}" height="{SVG_HEIGHT}" fill="#ffffff" />
+  <text x="360" y="36" text-anchor="middle" font-size="26" font-weight="700" fill="#1a202c">Equivalent Ratio by Scale Factor</text>
+  <text x="360" y="62" text-anchor="middle" font-size="16" fill="#4a5568">Multiply both quantities by the same factor to keep the relationship.</text>
+
+  <rect x="34" y="88" width="250" height="208" rx="14" fill="#f7fafc" stroke="#cbd5e0" />
+  <text x="159" y="117" text-anchor="middle" font-size="20" font-weight="700" fill="#2d3748">Original ratio</text>
+
+  <text x="80" y="154" font-size="16" font-weight="700" fill="#2d3748">{_escape(label_a)}</text>
+  <text x="80" y="214" font-size="16" font-weight="700" fill="#2d3748">{_escape(label_b)}</text>
+  {dots(165, 149, base_a, color_a)}
+  {dots(165, 209, base_b, color_b)}
+  <text x="159" y="260" text-anchor="middle" font-size="20" font-weight="700" fill="#2b6cb0">{base_a} : {base_b}</text>
+
+  <circle cx="360" cy="190" r="45" fill="#ebf8ff" stroke="#90cdf4" stroke-width="2" />
+  <text x="360" y="183" text-anchor="middle" font-size="18" font-weight="700" fill="#2c5282">Scale</text>
+  <text x="360" y="207" text-anchor="middle" font-size="26" font-weight="700" fill="#2c5282">× {scale_factor}</text>
+
+  <path d="M284 190 L312 190" stroke="#4a5568" stroke-width="3" />
+  <polygon points="312,190 301,184 301,196" fill="#4a5568" />
+  <path d="M408 190 L436 190" stroke="#4a5568" stroke-width="3" />
+  <polygon points="436,190 425,184 425,196" fill="#4a5568" />
+
+  <rect x="436" y="88" width="250" height="208" rx="14" fill="#f7fafc" stroke="#cbd5e0" />
+  <text x="561" y="117" text-anchor="middle" font-size="20" font-weight="700" fill="#2d3748">Scaled ratio</text>
+
+  <text x="482" y="154" font-size="16" font-weight="700" fill="#2d3748">{_escape(label_a)}</text>
+  <text x="482" y="214" font-size="16" font-weight="700" fill="#2d3748">{_escape(label_b)}</text>
+  {dots(567, 149, target_a, color_a)}
+  {dots(567, 209, target_b, color_b)}
+  <text x="561" y="260" text-anchor="middle" font-size="20" font-weight="700" fill="#2b6cb0">{target_a} : {target_b}</text>
+
+  <text x="360" y="324" text-anchor="middle" font-size="15" fill="#4a5568">Both rows are scaled by the same factor, so the ratio stays equivalent.</text>
+</svg>"""
+
+    return _visual(
+        svg=svg,
+        caption=(
+            f"A scaled-ratio diagram showing {label_a.lower()} to {label_b.lower()} "
+            f"growing by a scale factor of {scale_factor}."
+        ),
+        reason="Deterministic equivalent-ratio visual selected from scale-factor language in the problem.",
+        template="equivalent_ratio_scale",
+    )
 
 
 def _looks_like_ratio(text: str) -> bool:

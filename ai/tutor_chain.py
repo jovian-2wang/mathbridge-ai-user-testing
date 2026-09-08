@@ -162,7 +162,9 @@ Visual-support recommendation:
 - ``visual_representation_hint`` gives the renderer a STRUCTURAL family in the
   SAME tutor call; it must never be selected from surface object words alone.
   Use ``division_reasoning`` for whole-number equal groups / repeated-jump /
-  quotient structure, ``ratio_structure`` for count comparisons/part-to-part,
+  quotient structure, ``ratio_structure`` for static count comparisons/part-to-part,
+  ``equivalent_ratio_scale`` when the Socratic step is about scaling both quantities
+  in a ratio by the same factor / building an equivalent ratio,
   ``unit_rate`` for covarying rate reasoning, ``fraction_bar`` for one whole
   partitioned into equal parts, ``fraction_operation`` for fraction arithmetic,
   ``coordinate_plane`` for coordinate/location structure,
@@ -795,6 +797,7 @@ def _parse_json_response(raw_content: Any) -> dict[str, Any]:
         "none",
         "division_reasoning",
         "ratio_structure",
+        "equivalent_ratio_scale",
         "unit_rate",
         "fraction_bar",
         "fraction_operation",
