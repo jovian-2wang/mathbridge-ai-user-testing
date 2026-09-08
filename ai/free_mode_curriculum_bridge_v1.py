@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import re
+import time
 from copy import deepcopy
 from datetime import datetime, timezone
 from typing import Any
@@ -298,32 +299,70 @@ def get_shared_runtime_course_tasks() -> list[dict[str, Any]]:
     return tasks
 
 
-def _runtime_bridge_catalog() -> list[dict[str, Any]]:
-    """Build the compact LLM payload from the one shared runtime cache."""
-    result: list[dict[str, Any]] = []
+def _runtime_bridge_catalog_with_timings(
+) -> tuple[list[dict[str, Any]], dict[str, float | int]]:
+    """Build the compact LLM payload and expose timing for existing work only."""
+    timings: dict[str, float | int] = {
+        "catalog_load": 0.0,
+        "graph_build": 0.0,
+        "micro_skill_load": 0.0,
+        "catalog_payload_build": 0.0,
+        "micro_skill_count": 0,
+        "task_count": 0,
+    }
 
-    for mid in _runtime_micro_skill_ids()[:32]:
+    t0 = time.perf_counter()
+    micro_skill_ids = _runtime_micro_skill_ids()[:32]
+    timings["catalog_load"] = time.perf_counter() - t0
+    timings["micro_skill_count"] = len(micro_skill_ids)
+
+    result: list[dict[str, Any]] = []
+    task_count = 0
+
+    for mid in micro_skill_ids:
+        step = time.perf_counter()
         tasks = _cached_runtime_graph(mid)
+        timings["graph_build"] = float(timings["graph_build"]) + (
+            time.perf_counter() - step
+        )
         if not tasks:
             continue
 
+        step = time.perf_counter()
         micro_skill = _cached_runtime_micro_skill(mid)
+        timings["micro_skill_load"] = float(
+            timings["micro_skill_load"]
+        ) + (time.perf_counter() - step)
+
+        step = time.perf_counter()
+        compact_tasks = [
+            {
+                "source_task_id": task.get("source_task_id"),
+                "canonical_title": task.get("canonical_title"),
+                "task_summary": task.get("task_summary"),
+                "task_spec": _task_match_spec(task),
+                "is_primary": bool(task.get("is_primary")),
+            }
+            for task in tasks[:8]
+        ]
         result.append({
             "micro_skill_id": mid,
             "micro_skill": _micro_skill_payload(micro_skill),
-            "tasks": [
-                {
-                    "source_task_id": task.get("source_task_id"),
-                    "canonical_title": task.get("canonical_title"),
-                    "task_summary": task.get("task_summary"),
-                    "task_spec": _task_match_spec(task),
-                    "is_primary": bool(task.get("is_primary")),
-                }
-                for task in tasks[:8]
-            ],
+            "tasks": compact_tasks,
         })
+        task_count += len(compact_tasks)
+        timings["catalog_payload_build"] = float(
+            timings["catalog_payload_build"]
+        ) + (time.perf_counter() - step)
 
-    return result
+    timings["task_count"] = task_count
+    return result, timings
+
+
+def _runtime_bridge_catalog() -> list[dict[str, Any]]:
+    """Compatibility wrapper for callers that only need the catalog."""
+    catalog, _ = _runtime_bridge_catalog_with_timings()
+    return catalog
 
 
 def _load_full_task(micro_skill_id: str, source_task_id: str) -> dict[str, Any]:
@@ -392,10 +431,42 @@ def _problem_fingerprint(problem_text: str) -> str:
 
 
 def match_free_mode_problem_to_curriculum(problem_text: str) -> dict[str, Any]:
-    """Map one new Random Mode problem to exact task / micro-skill / untracked."""
+    """Map one new Random Mode problem to exact task / micro-skill / untracked.
+
+    Timing output observes existing work only. It does not add a database read,
+    model call, retry, or curriculum transformation.
+    """
+    bridge_started = time.perf_counter()
+    timing: dict[str, float | int | str] = {
+        "catalog_load": 0.0,
+        "graph_build": 0.0,
+        "micro_skill_load": 0.0,
+        "catalog_payload_build": 0.0,
+        "matcher_llm": 0.0,
+        "exact_task_hydration": 0.0,
+        "micro_skill_context": 0.0,
+        "result_validation": 0.0,
+        "micro_skill_count": 0,
+        "task_count": 0,
+    }
+
+    def _emit_timing(outcome: str) -> None:
+        timing["outcome"] = outcome
+        timing["total"] = time.perf_counter() - bridge_started
+        print(
+            "[FREE_CURRICULUM_BRIDGE_TIMINGS]",
+            json.dumps(
+                timing,
+                ensure_ascii=False,
+                default=str,
+            ),
+            flush=True,
+        )
+
     problem = str(problem_text or "").strip()
     problem_fingerprint = _problem_fingerprint(problem)
     if not problem:
+        _emit_timing("empty_problem")
         return {
             "matched": False,
             "match_type": "untracked",
@@ -404,22 +475,29 @@ def match_free_mode_problem_to_curriculum(problem_text: str) -> dict[str, Any]:
             "problem_fingerprint": problem_fingerprint,
         }
 
-    catalog = _runtime_bridge_catalog()
+    catalog, catalog_timing = _runtime_bridge_catalog_with_timings()
+    for key_name, value in catalog_timing.items():
+        timing[key_name] = value
+
     if not catalog:
+        _emit_timing("no_catalog")
         return {
             "matched": False,
             "match_type": "untracked",
             "confidence": "low",
             "reason": "No approved runtime curriculum catalog is available.",
+            "problem_fingerprint": problem_fingerprint,
         }
 
     key = _api_key()
     if not key:
+        _emit_timing("no_api_key")
         return {
             "matched": False,
             "match_type": "untracked",
             "confidence": "low",
             "reason": "Curriculum bridge matcher unavailable.",
+            "problem_fingerprint": problem_fingerprint,
         }
 
     try:
@@ -430,6 +508,7 @@ def match_free_mode_problem_to_curriculum(problem_text: str) -> dict[str, Any]:
             timeout=20,
             max_retries=1,
         )
+        t0 = time.perf_counter()
         response = llm.invoke(
             [
                 SystemMessage(content=_MATCH_PROMPT),
@@ -445,48 +524,74 @@ def match_free_mode_problem_to_curriculum(problem_text: str) -> dict[str, Any]:
                 ),
             ]
         )
+        timing["matcher_llm"] = time.perf_counter() - t0
         result = _safe_json(str(response.content))
     except Exception as exc:
+        timing["matcher_llm"] = max(
+            float(timing["matcher_llm"]),
+            time.perf_counter() - t0 if "t0" in locals() else 0.0,
+        )
         print("FREE CURRICULUM BRIDGE MATCH ERROR:", repr(exc), flush=True)
+        _emit_timing("matcher_error")
         return {
             "matched": False,
             "match_type": "untracked",
             "confidence": "low",
             "reason": f"Curriculum bridge failed safely: {type(exc).__name__}",
+            "problem_fingerprint": problem_fingerprint,
         }
 
+    t0 = time.perf_counter()
     match_type = str(result.get("match_type") or "no_match").strip().lower()
     confidence = str(result.get("confidence") or "low").strip().lower()
     micro_skill_id = str(result.get("micro_skill_id") or "").strip()
     source_task_id = str(result.get("source_task_id") or "").strip()
     reason = str(result.get("reason") or "").strip()
 
-    valid_mids = {str(item.get("micro_skill_id") or "").strip() for item in catalog}
+    valid_mids = {
+        str(item.get("micro_skill_id") or "").strip()
+        for item in catalog
+    }
+    timing["result_validation"] = time.perf_counter() - t0
+
     if confidence != "high" or match_type not in {"exact_task", "micro_skill"}:
+        _emit_timing("untracked_low_confidence")
         return {
             "matched": False,
             "match_type": "untracked",
             "confidence": confidence,
             "reason": reason or "No high-confidence curriculum match.",
+            "problem_fingerprint": problem_fingerprint,
         }
 
     if not micro_skill_id or micro_skill_id not in valid_mids:
+        _emit_timing("untracked_invalid_micro_skill")
         return {
             "matched": False,
             "match_type": "untracked",
             "confidence": "low",
             "reason": "Matcher returned a micro-skill outside the approved runtime catalog.",
+            "problem_fingerprint": problem_fingerprint,
         }
 
     if match_type == "exact_task":
+        t0 = time.perf_counter()
         task = _load_full_task(micro_skill_id, source_task_id)
+        timing["exact_task_hydration"] = time.perf_counter() - t0
         if not task:
+            _emit_timing("exact_task_not_found")
             return {
                 "matched": False,
                 "match_type": "untracked",
                 "confidence": "low",
                 "reason": "Exact-task result was not found in the approved runtime graph.",
+                "problem_fingerprint": problem_fingerprint,
             }
+
+        t0 = time.perf_counter()
+        curriculum_context = _build_micro_skill_context(micro_skill_id)
+        timing["micro_skill_context"] = time.perf_counter() - t0
+        _emit_timing("exact_task")
         return {
             "matched": True,
             "match_type": "exact_task",
@@ -494,11 +599,15 @@ def match_free_mode_problem_to_curriculum(problem_text: str) -> dict[str, Any]:
             "micro_skill_id": micro_skill_id,
             "source_task_id": source_task_id,
             "task": task,
-            "curriculum_context": _build_micro_skill_context(micro_skill_id),
+            "curriculum_context": curriculum_context,
             "reason": reason,
             "problem_fingerprint": problem_fingerprint,
         }
 
+    t0 = time.perf_counter()
+    curriculum_context = _build_micro_skill_context(micro_skill_id)
+    timing["micro_skill_context"] = time.perf_counter() - t0
+    _emit_timing("micro_skill")
     return {
         "matched": True,
         "match_type": "micro_skill",
@@ -506,7 +615,7 @@ def match_free_mode_problem_to_curriculum(problem_text: str) -> dict[str, Any]:
         "micro_skill_id": micro_skill_id,
         "source_task_id": "",
         "task": {},
-        "curriculum_context": _build_micro_skill_context(micro_skill_id),
+        "curriculum_context": curriculum_context,
         "reason": reason,
         "problem_fingerprint": problem_fingerprint,
     }

@@ -10,9 +10,110 @@ from __future__ import annotations
 
 from collections import defaultdict
 from copy import deepcopy
+import time
+from threading import Lock
 from typing import Any, Iterable
 
 from ai.curriculum_repository import CurriculumRepositoryError, _client
+
+
+# These two views are optional enhancement layers.  If Supabase tells us that
+# one is stably unavailable (missing from schema cache, permission denied, etc.),
+# do not repeat the same failing network request for every micro-skill graph.
+# The cache is deliberately short-lived so a newly deployed/fixed view is
+# retried automatically without requiring a permanent code change.
+_OPTIONAL_VIEW_NEGATIVE_TTL_SECONDS = 300.0
+_OPTIONAL_VIEW_UNAVAILABLE_UNTIL: dict[str, float] = {}
+_OPTIONAL_VIEW_CACHE_LOCK = Lock()
+
+
+def _exception_chain_text(exc: BaseException) -> str:
+    parts: list[str] = []
+    current: BaseException | None = exc
+    for _ in range(5):
+        if current is None:
+            break
+        parts.append(repr(current))
+        current = current.__cause__
+    return " ".join(parts).casefold()
+
+
+def _is_stable_optional_view_failure(exc: BaseException) -> bool:
+    """Cache only failures that look like stable schema/permission failures.
+
+    A transient timeout/network error is intentionally NOT negative-cached.
+    """
+    text = _exception_chain_text(exc)
+    stable_markers = (
+        "pgrst205",
+        "schema cache",
+        "could not find the table",
+        "relation",
+        "does not exist",
+        "permission denied",
+        "42501",
+        "42p01",
+        "not found",
+    )
+    return any(marker in text for marker in stable_markers)
+
+
+def _optional_view_is_negative_cached(table: str) -> bool:
+    now = time.monotonic()
+    with _OPTIONAL_VIEW_CACHE_LOCK:
+        until = float(_OPTIONAL_VIEW_UNAVAILABLE_UNTIL.get(table) or 0.0)
+        if until > now:
+            return True
+        if table in _OPTIONAL_VIEW_UNAVAILABLE_UNTIL:
+            _OPTIONAL_VIEW_UNAVAILABLE_UNTIL.pop(table, None)
+    return False
+
+
+def _mark_optional_view_unavailable(table: str) -> None:
+    with _OPTIONAL_VIEW_CACHE_LOCK:
+        _OPTIONAL_VIEW_UNAVAILABLE_UNTIL[table] = (
+            time.monotonic() + _OPTIONAL_VIEW_NEGATIVE_TTL_SECONDS
+        )
+
+
+def _read_optional_rows(
+    table: str,
+    columns: str,
+    *,
+    ids: Iterable[str],
+    log_label: str,
+) -> list[dict[str, Any]]:
+    """Read one optional runtime view with a short negative cache.
+
+    Returned data is intentionally identical to the old failure behavior:
+    an unavailable optional view contributes an empty list.
+    """
+    if _optional_view_is_negative_cached(table):
+        return []
+
+    try:
+        return _read_rows(
+            table,
+            columns,
+            ids=ids,
+        )
+    except CurriculumRepositoryError as exc:
+        if _is_stable_optional_view_failure(exc):
+            _mark_optional_view_unavailable(table)
+            print(
+                f"{log_label} VIEW UNAVAILABLE; negative-cached for "
+                f"{int(_OPTIONAL_VIEW_NEGATIVE_TTL_SECONDS)}s:",
+                repr(exc),
+                flush=True,
+            )
+        else:
+            # Preserve retry behavior for transient/network failures.
+            print(
+                f"{log_label} VIEW TEMPORARILY UNAVAILABLE:",
+                repr(exc),
+                flush=True,
+            )
+        return []
 
 
 def _rows(response: Any) -> list[dict[str, Any]]:
@@ -92,32 +193,27 @@ def _runtime_graph(micro_skill_id: str) -> list[dict[str, Any]]:
         "source_task_id,vocabulary_id,is_required_before_procedural_hint,vocabulary_payload",
         ids=task_ids,
     )
-    # This view arrives with the curriculum-grounding migration.  Keep the
-    # older, already-approved runtime readable during a staged deployment; a
-    # missing optional diagnostic layer must not make source tasks disappear.
-    try:
-        vocabulary_support = _read_rows(
-            "curriculum_runtime_source_task_vocabulary_support",
-            "source_task_id,vocabulary_id,rephrased_task_prompt,priority,access_check_payload,aliases",
-            ids=task_ids,
-        )
-    except CurriculumRepositoryError as exc:
-        print("VOCABULARY SUPPORT VIEW UNAVAILABLE:", repr(exc), flush=True)
-        vocabulary_support = []
+    # This optional enhancement view may be deployed after the core runtime.
+    # A stable "unavailable" response is negative-cached for 5 minutes so one
+    # cold catalog build does not repeat the same failing Supabase request for
+    # every micro-skill.
+    vocabulary_support = _read_optional_rows(
+        "curriculum_runtime_source_task_vocabulary_support",
+        "source_task_id,vocabulary_id,rephrased_task_prompt,priority,access_check_payload,aliases",
+        ids=task_ids,
+        log_label="VOCABULARY SUPPORT",
+    )
     visuals = _read_rows(
         "curriculum_runtime_source_task_visuals",
         "source_task_id,visual_id,visual_role,visual_payload",
         ids=task_ids,
     )
-    try:
-        visual_capabilities = _read_rows(
-            "curriculum_runtime_source_task_visual_capabilities",
-            "source_task_id,visual_id,canonical_representation_name,pedagogical_purpose,supports_vocabulary_ids,supports_misconception_ids,aliases",
-            ids=task_ids,
-        )
-    except CurriculumRepositoryError as exc:
-        print("VISUAL CAPABILITIES VIEW UNAVAILABLE:", repr(exc), flush=True)
-        visual_capabilities = []
+    visual_capabilities = _read_optional_rows(
+        "curriculum_runtime_source_task_visual_capabilities",
+        "source_task_id,visual_id,canonical_representation_name,pedagogical_purpose,supports_vocabulary_ids,supports_misconception_ids,aliases",
+        ids=task_ids,
+        log_label="VISUAL CAPABILITIES",
+    )
     hints = _read_rows(
         "curriculum_runtime_source_task_hints",
         "hint_id,source_task_id,micro_skill_id,level,purpose,hint_text,visual_id",
