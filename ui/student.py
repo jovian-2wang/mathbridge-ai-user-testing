@@ -3399,6 +3399,37 @@ def _fast_signals_from_turn(
     random_bridge = dict(
         st.session_state.get("random_curriculum_bridge", {}) or {}
     )
+
+    # Persist the structured curriculum identity that already exists in the
+    # runtime.  Teacher / Parent views must not have to infer a micro-skill ID
+    # from diagnosis prose.
+    #
+    # This adds NO new curriculum match, LLM call, database schema, or STAAR
+    # record.  It simply carries the existing approved ID into current_signals.
+    structured_micro_skill_id = ""
+    curriculum_match_type = ""
+
+    if isinstance(active_task, dict):
+        structured_micro_skill_id = str(
+            active_task.get("micro_skill_id") or ""
+        ).strip()
+        curriculum_match_type = "course_task"
+
+    elif (
+        random_bridge.get("matched")
+        and str(random_bridge.get("micro_skill_id") or "").strip()
+    ):
+        structured_micro_skill_id = str(
+            random_bridge.get("micro_skill_id") or ""
+        ).strip()
+        curriculum_match_type = str(
+            random_bridge.get("match_type") or ""
+        ).strip()
+
+    if structured_micro_skill_id:
+        result["micro_skill_id"] = structured_micro_skill_id
+        result["target_micro_skill_id"] = structured_micro_skill_id
+        result["curriculum_match_type"] = curriculum_match_type
     random_exact_task = bool(
         not active_task
         and random_bridge.get("matched")
@@ -3460,6 +3491,25 @@ def _fast_signals_from_turn(
                 result["next_support"] = diagnostic_question
         except Exception as exc:
             print("SKILL DIAGNOSIS FAST SIGNAL ERROR:", repr(exc))
+
+    # Keep the existing diagnosis wording, evidence schema, and mastery logic.
+    # Attach only the exact runtime identity so downstream teacher supports
+    # (including STAAR) can use the approved micro-skill deterministically.
+    if structured_micro_skill_id:
+        diagnosis_payload = result.get("skill_diagnosis")
+        if isinstance(diagnosis_payload, dict):
+            diagnosis_payload.setdefault(
+                "micro_skill_id",
+                structured_micro_skill_id,
+            )
+            diagnosis_payload.setdefault(
+                "target_micro_skill_id",
+                structured_micro_skill_id,
+            )
+            diagnosis_payload.setdefault(
+                "curriculum_match_type",
+                curriculum_match_type,
+            )
 
     return result
 
