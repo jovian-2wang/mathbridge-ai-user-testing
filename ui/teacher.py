@@ -826,9 +826,3 @@ def render():
     st.divider()
     _render_personalize_instruction(student, teacher_insights)
 
-    st.divider()
-    _render_mastery_map(mastery)
-
-    st.divider()
-    _render_recent_learning_history(signals_history, mastery_history)
-
