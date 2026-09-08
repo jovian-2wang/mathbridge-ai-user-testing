@@ -4827,6 +4827,7 @@ def _reply(user_text: str, student_record: dict | None = None):
             deterministic = plan_deterministic_visual(
                 problem_text=visual_user_text,
                 representation_hint=tutor_visual_representation,
+                tutor_reply=answer,
                 concept=(
                     response_payload.get("concept")
                     or retrieval.get("concept")
@@ -4934,6 +4935,7 @@ def _reply(user_text: str, student_record: dict | None = None):
             explicit_visual_fallback = plan_deterministic_visual(
                 problem_text=visual_user_text,
                 representation_hint=tutor_visual_representation,
+                tutor_reply=answer,
                 concept=(
                     response_payload.get("concept")
                     or retrieval.get("concept")
@@ -5290,6 +5292,21 @@ def _reply(user_text: str, student_record: dict | None = None):
             current_problem=st.session_state.get("current_problem_text", "") or user_text,
             context_profile=get_context_profile(student_record),
         )
+
+    # Persist a compact student-turn record together with the existing learning
+    # signals. This gives Parent/Teacher reports a durable history of what the
+    # learner actually asked without storing the full tutor conversation in
+    # student_sessions.
+    signals["student_message"] = str(user_text or "").strip()
+    signals["problem_text"] = str(
+        st.session_state.get("current_problem_text") or user_text or ""
+    ).strip()
+    signals["student_intent"] = str(
+        response_payload.get("student_intent") or ""
+    ).strip()
+    signals["turn_type"] = str(
+        response_payload.get("turn_type") or ""
+    ).strip()
 
     st.session_state.signals = signals
 
