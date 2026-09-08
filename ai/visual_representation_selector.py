@@ -96,6 +96,14 @@ Important distinctions:
   proportional values.
 - A double number line is strongest for aligned covarying quantities, rates,
   conversions, or percent relationships.
+- ``fraction_number_line`` is ONLY for actual fraction magnitude, fraction
+  ordering, equivalent fractions/positions, or fraction-decimal connections.
+  Do NOT use ``fraction_number_line`` for whole-number division, equal groups,
+  repeated jumps, quotient reasoning, or ordinary whole-number arithmetic.
+  A slash such as ``600/20`` is NOT by itself evidence that the task is about
+  fraction magnitude. If the supplied policy has no suitable whole-number
+  number-line representation, return an empty representation instead of
+  forcing ``fraction_number_line``.
 - If no representation is appropriate, return an empty representation and
   empty parameters.
 - Do not invent quantities not supported by the current problem.
@@ -150,6 +158,80 @@ Return ONLY valid JSON:
             f"Selector returned a representation outside policy: {rep_id!r}."
         )
 
+    mathematical_structure = (
+        dict(data.get("mathematical_structure"))
+        if isinstance(data.get("mathematical_structure"), Mapping)
+        else {}
+    )
+    selector_goal = str(data.get("instructional_goal") or "")
+    selector_reason = str(data.get("reason") or "")
+
+    # Semantic safety gate:
+    # The policy currently has a fraction number line but no generic
+    # whole-number repeated-jumps number line. Do not force the fraction
+    # renderer simply because a division expression uses "/".
+    if rep_id == "fraction_number_line":
+        semantic_text = " ".join(
+            [
+                str(problem_text or ""),
+                str(student_message or ""),
+                str(tutor_reply or ""),
+                str(inferred_concept or ""),
+                str(instructional_goal or ""),
+                selector_goal,
+                selector_reason,
+                " ".join(
+                    str(value or "")
+                    for value in mathematical_structure.values()
+                ),
+            ]
+        ).casefold()
+
+        fraction_semantics = any(
+            token in semantic_text
+            for token in (
+                "fraction",
+                "fractional",
+                "numerator",
+                "denominator",
+                "mixed number",
+                "proper fraction",
+                "improper fraction",
+                "equivalent fraction",
+            )
+        )
+        whole_number_division_semantics = any(
+            token in semantic_text
+            for token in (
+                "equal group",
+                "equal jump",
+                "repeated jump",
+                "quotient",
+                "whole-number division",
+                "whole number division",
+                "groups of",
+            )
+        )
+
+        if (
+            not fraction_semantics
+            or (
+                whole_number_division_semantics
+                and not any(
+                    token in semantic_text
+                    for token in (
+                        "divide fractions",
+                        "division of fractions",
+                        "fraction division",
+                    )
+                )
+            )
+        ):
+            return _fallback(
+                "Rejected fraction_number_line because the current structure "
+                "does not support a fraction-magnitude number line."
+            )
+
     chosen = {}
     for item in reps:
         if isinstance(item, Mapping) and str(item.get("representation_id") or "") == rep_id:
@@ -174,12 +256,8 @@ Return ONLY valid JSON:
 
     return {
         "selector_status": "ok",
-        "mathematical_structure": (
-            dict(data.get("mathematical_structure"))
-            if isinstance(data.get("mathematical_structure"), Mapping)
-            else {}
-        ),
-        "instructional_goal": str(data.get("instructional_goal") or ""),
+        "mathematical_structure": mathematical_structure,
+        "instructional_goal": selector_goal,
         "recommended_representation": rep_id,
         "representation_parameters": representation_parameters,
         "renderer_name": renderer_name,
@@ -187,7 +265,7 @@ Return ONLY valid JSON:
         "representation_status": str(chosen.get("status") or ""),
         "required_semantics": list(chosen.get("required_semantics") or []),
         "confidence": confidence,
-        "reason": str(data.get("reason") or ""),
+        "reason": selector_reason,
     }
 
 
