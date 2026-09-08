@@ -3799,7 +3799,10 @@ def _reply(user_text: str, student_record: dict | None = None):
     # Preprocess / centralized turn router
     # -----------------------------
     t0 = time.perf_counter()
+    preprocess_started = t0
+    preprocess_breakdown = {}
 
+    _pre_step = time.perf_counter()
     student_id = st.session_state.active_student_id
     language_preference = _get_active_language_preference(
         student_id,
@@ -3815,6 +3818,11 @@ def _reply(user_text: str, student_record: dict | None = None):
     previous_problem_text = str(
         st.session_state.get("current_problem_text", "")
     ).strip()
+
+    preprocess_breakdown["setup_local"] = (
+        time.perf_counter() - _pre_step
+    )
+    _pre_step = time.perf_counter()
 
     # ---------------------------------------------------------
     # Problem Relationship V1 — active context routing
@@ -3870,6 +3878,11 @@ def _reply(user_text: str, student_record: dict | None = None):
             ),
             flush=True,
         )
+
+    preprocess_breakdown["problem_relationship"] = (
+        time.perf_counter() - _pre_step
+    )
+    _pre_step = time.perf_counter()
 
     relationship_type = str(
         relationship_result.get("relationship_type") or ""
@@ -3936,6 +3949,11 @@ def _reply(user_text: str, student_record: dict | None = None):
         "source_task_turn",
     }
 
+    preprocess_breakdown["turn_routing_local"] = (
+        time.perf_counter() - _pre_step
+    )
+    _pre_step = time.perf_counter()
+
     if is_new_problem_turn:
         st.session_state.current_problem_text = user_text.strip()
         st.session_state.problem_solved = False
@@ -3955,6 +3973,11 @@ def _reply(user_text: str, student_record: dict | None = None):
             )
         else:
             st.session_state.random_curriculum_bridge = {}
+
+    preprocess_breakdown["curriculum_bridge"] = (
+        time.perf_counter() - _pre_step
+    )
+    _pre_step = time.perf_counter()
 
     current_problem_text = str(
         st.session_state.get("current_problem_text", "")
@@ -4049,6 +4072,11 @@ def _reply(user_text: str, student_record: dict | None = None):
             "generated_by": "Problem Relationship V1",
         })
 
+    preprocess_breakdown["prompt_and_history_local"] = (
+        time.perf_counter() - _pre_step
+    )
+    _pre_step = time.perf_counter()
+
     # ---------------------------------
     # Authoritative approved-task validation
     # ---------------------------------
@@ -4094,7 +4122,32 @@ def _reply(user_text: str, student_record: dict | None = None):
               "Do not contradict its correctness judgment. "
               "Phrase the response naturally in the student's selected language."
         )
-    timings["preprocess"] = time.perf_counter() - t0
+    preprocess_breakdown["approved_validation"] = (
+        time.perf_counter() - _pre_step
+    )
+
+    preprocess_total = time.perf_counter() - preprocess_started
+    measured_preprocess = sum(preprocess_breakdown.values())
+    preprocess_breakdown["other"] = max(
+        0.0,
+        preprocess_total - measured_preprocess,
+    )
+    preprocess_breakdown["total"] = preprocess_total
+
+    st.session_state.last_preprocess_breakdown = dict(
+        preprocess_breakdown
+    )
+    print(
+        "[PREPROCESS_BREAKDOWN]",
+        json.dumps(
+            preprocess_breakdown,
+            ensure_ascii=False,
+            default=str,
+        ),
+        flush=True,
+    )
+
+    timings["preprocess"] = preprocess_total
 
 
 
