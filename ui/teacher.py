@@ -702,7 +702,8 @@ def _render_instructional_level_and_staar_plan(
     )
 
     if staar_items:
-        _render_staar_recommendations(staar_items)
+        for index, item in enumerate(staar_items, start=1):
+            _render_staar_recommendation(item, index)
     else:
         st.info(
             "No approved STAAR items are currently mapped to this student's "
