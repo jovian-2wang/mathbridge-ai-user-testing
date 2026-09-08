@@ -440,8 +440,7 @@ st.markdown(
 )
 login.require_login()
 login.render_user_panel()
-if os.getenv("MATHBRIDGE_SHOW_BACKEND_DEBUG", "0") == "1":
-    _render_backend_status_for_debug()
+_render_backend_status_for_debug()
 
 if not os.getenv("OPENAI_API_KEY"):
     st.error(
@@ -467,16 +466,13 @@ role = st.session_state.role
 
 ROLE_VIEWS = {
     "Student": [
-        "landing",
         "student",
     ],
     "Teacher": [
-        "landing",
         "teacher",
         "class_overview",
     ],
     "Parent": [
-        "landing",
         "parent",
     ],
 }
