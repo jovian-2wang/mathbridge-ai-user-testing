@@ -4520,6 +4520,11 @@ def _reply(user_text: str, student_record: dict | None = None):
     tutor_visual_representation = str(
         response_payload.get("visual_representation_hint") or "none"
     ).strip().casefold()
+    tutor_visual_semantics = (
+        dict(response_payload.get("visual_semantics") or {})
+        if isinstance(response_payload.get("visual_semantics"), dict)
+        else {}
+    )
 
     if explicit_visual_request:
         student_intent = "visual_support"
@@ -4828,6 +4833,7 @@ def _reply(user_text: str, student_record: dict | None = None):
                 problem_text=visual_user_text,
                 representation_hint=tutor_visual_representation,
                 tutor_reply=answer,
+                visual_semantics=tutor_visual_semantics,
                 concept=(
                     response_payload.get("concept")
                     or retrieval.get("concept")
@@ -4936,6 +4942,7 @@ def _reply(user_text: str, student_record: dict | None = None):
                 problem_text=visual_user_text,
                 representation_hint=tutor_visual_representation,
                 tutor_reply=answer,
+                visual_semantics=tutor_visual_semantics,
                 concept=(
                     response_payload.get("concept")
                     or retrieval.get("concept")
