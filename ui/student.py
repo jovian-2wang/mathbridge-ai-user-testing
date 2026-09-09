@@ -1831,10 +1831,20 @@ def render_student_overview_settings() -> None:
     student_name = student.get("name", student_id.capitalize())
 
     st.caption(f"Student Profile: {student_name}")
+
+    if st.button(
+        "← Back to Student Chat",
+        key="student_preferences_back_to_chat",
+        use_container_width=False,
+    ):
+        st.session_state.student_preferences_page_open = False
+        st.session_state.view = "student"
+        st.rerun()
+
     st.title("My Learning Profile")
     st.write(
         "Choose how you want MathBridge to support your practice. "
-        "You can return to Overview later if you want to change these settings."
+        "You can return to Student Chat whenever you want to change these settings."
     )
 
     _render_contextualization_setup(
@@ -1882,6 +1892,14 @@ def render():
             selected_student_id.capitalize(),
         )
         st.caption(f"Student Profile: {student_name}")
+
+        if st.button(
+            "⚙️ Preferences",
+            key="student_open_preferences_page",
+            use_container_width=False,
+        ):
+            st.session_state.student_preferences_page_open = True
+            st.rerun()
     else:
         default_index = (
             student_ids.index(st.session_state.active_student_id)
@@ -1906,6 +1924,14 @@ def render():
 
 
     student_id = st.session_state.active_student_id
+
+    if (
+        st.session_state.get("role") == "Student"
+        and st.session_state.get("student_preferences_page_open")
+    ):
+        render_student_overview_settings()
+        return
+
     _record_student_page_session_start(student_id)
     # Reuse the record already loaded into student_records for this Streamlit rerun.
     # Do not issue a second student_memory SELECT for the same student.
@@ -2239,6 +2265,9 @@ def _init_state():
 
     if "practice_preferences_open" not in st.session_state:
         st.session_state.practice_preferences_open = False
+
+    if "student_preferences_page_open" not in st.session_state:
+        st.session_state.student_preferences_page_open = False
 
     if "review_topic_panel_open" not in st.session_state:
         st.session_state.review_topic_panel_open = False
