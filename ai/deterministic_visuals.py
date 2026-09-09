@@ -313,6 +313,48 @@ def _extract_ratio_labels(text: str) -> tuple[str, str]:
     return "First quantity", "Second quantity"
 
 
+
+def _ratio_labels_are_generic(label_a: str, label_b: str) -> bool:
+    generic = {
+        "first quantity",
+        "second quantity",
+        "part a",
+        "part b",
+        "selected part",
+        "total",
+    }
+    return (
+        str(label_a or "").strip().casefold() in generic
+        or str(label_b or "").strip().casefold() in generic
+    )
+
+
+def _extract_ratio_labels_prefer_problem(
+    problem: str,
+    semantic_context: str = "",
+) -> tuple[str, str]:
+    """Prefer labels from the learner's original math request.
+
+    The Tutor reply can repeat one colored quantity before mentioning the
+    second quantity. If we concatenate both texts before parsing, the first
+    two regex matches can become the same color (for example Blue + Blue).
+    The learner's original problem is therefore the source of truth whenever
+    it already contains usable labels.
+    """
+    problem_labels = _extract_ratio_labels(problem)
+    if not _ratio_labels_are_generic(*problem_labels):
+        return problem_labels
+
+    semantic = str(semantic_context or "").strip()
+    if semantic:
+        semantic_labels = _extract_ratio_labels(semantic)
+        if not _ratio_labels_are_generic(*semantic_labels):
+            return semantic_labels
+
+    return problem_labels
+
+
+
 def _extract_problem_item_label(text: str, fallback: str = "items") -> str:
     lowered = str(text or "").lower()
     candidates = [
@@ -664,8 +706,10 @@ def _extract_equivalent_ratio_data(
             base_pair[1] * scale_factor,
         )
 
-    label_source = " ".join(part for part in (semantic, problem) if part)
-    label_a, label_b = _extract_ratio_labels(label_source)
+    label_a, label_b = _extract_ratio_labels_prefer_problem(
+        problem,
+        semantic_context=semantic,
+    )
 
     return {
         "label_a": _clean_label(label_a, "First quantity"),
@@ -888,12 +932,10 @@ def _ratio_visual(
         return None
     a, b = ratio
 
-    label_source = " ".join(
-        part
-        for part in (problem, str(semantic_context or "").strip())
-        if part
+    label_a, label_b = _extract_ratio_labels_prefer_problem(
+        problem,
+        semantic_context=semantic_context,
     )
-    label_a, label_b = _extract_ratio_labels(label_source)
 
     max_dots = 10
     a_dots = min(a, max_dots)
