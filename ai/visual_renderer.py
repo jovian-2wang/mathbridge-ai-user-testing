@@ -736,12 +736,21 @@ def _create_ratio_bar(
         font=title_font,
     )
 
+    color_a = resolve_visual_color(
+        label_a,
+        fallback_index=0,
+    )
+    color_b = resolve_visual_color(
+        label_b,
+        fallback_index=1,
+    )
+
     current_x = margin_x
     for _ in range(value_a):
         draw.rectangle(
             [current_x, bar_y, current_x + cell_width, bar_y + bar_height],
-            fill="#B8D8F0",
-            outline="black",
+            fill=color_a["fill"],
+            outline=color_a["stroke"],
             width=2,
         )
         current_x += cell_width
@@ -749,8 +758,8 @@ def _create_ratio_bar(
     for _ in range(value_b):
         draw.rectangle(
             [current_x, bar_y, current_x + cell_width, bar_y + bar_height],
-            fill="#F7C59F",
-            outline="black",
+            fill=color_b["fill"],
+            outline=color_b["stroke"],
             width=2,
         )
         current_x += cell_width

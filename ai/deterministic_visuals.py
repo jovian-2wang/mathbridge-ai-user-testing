@@ -3,7 +3,10 @@ import os
 import re
 from typing import Any
 
-from ai.visual_color_palette import resolve_visual_color
+from ai.visual_color_palette import (
+    infer_semantic_color_name,
+    resolve_visual_color,
+)
 
 SVG_WIDTH = 720
 SVG_HEIGHT = 360
@@ -58,6 +61,11 @@ def plan_deterministic_visual(
                 problem,
                 semantic_context=tutor_text,
             )
+        elif representation_hint == "ratio_structure":
+            visual = _ratio_visual(
+                problem,
+                semantic_context=tutor_text,
+            )
         else:
             visual = hinted(problem)
         if visual:
@@ -90,7 +98,10 @@ def plan_deterministic_visual(
             return visual
 
     if _looks_like_ratio(combined):
-        visual = _ratio_visual(problem)
+        visual = _ratio_visual(
+            problem,
+            semantic_context=tutor_text,
+        )
         if visual:
             return visual
 
@@ -190,8 +201,86 @@ def _clean_label(label: str, fallback: str = "Quantity") -> str:
     return text[:1].upper() + text[1:]
 
 
+
+def _pluralize_simple_noun(noun: str, count: int) -> str:
+    noun = str(noun or "").strip()
+    if not noun:
+        return noun
+    if count == 1:
+        return noun
+    if noun.lower().endswith("s"):
+        return noun
+    return noun + "s"
+
+
+def _ordered_colored_quantity_labels(
+    text: str,
+) -> tuple[str, str] | None:
+    """Extract two color-named quantities in the order the learner states them.
+
+    Handles compact child input such as:
+      "5 blue, 3 red ball"
+      "5 blue balls and 3 red balls"
+      "2 yellow cups to 7 green cups"
+
+    This is semantic parsing, not a fixed blue/red special case.
+    """
+    raw = str(text or "")
+
+    # Keep labels short and stop each one at punctuation / conjunction / next count.
+    pattern = re.compile(
+        r"(?P<count>\d+)\s+"
+        r"(?P<label>[A-Za-z][A-Za-z-]*(?:\s+[A-Za-z][A-Za-z-]*){0,3}?)"
+        r"(?=\s*(?:,|;|/|\band\b|\bto\b|\bversus\b|\bvs\.?\b|\d+|$|\?))",
+        flags=re.IGNORECASE,
+    )
+
+    found: list[tuple[int, str, str]] = []
+    for match in pattern.finditer(raw):
+        count = int(match.group("count"))
+        label = " ".join(match.group("label").split()).strip(" ,.;:?")
+        color_name = infer_semantic_color_name(label)
+        if not color_name:
+            continue
+        found.append((count, label, color_name))
+        if len(found) == 2:
+            break
+
+    if len(found) < 2:
+        return None
+
+    (count_a, label_a, color_a), (count_b, label_b, color_b) = found[:2]
+
+    words_a = label_a.split()
+    words_b = label_b.split()
+
+    # If one child phrase names only the color ("5 blue") and the other gives
+    # the object ("3 red ball"), carry the object noun across both rows.
+    noun = ""
+    if len(words_a) >= 2:
+        noun = words_a[-1]
+    elif len(words_b) >= 2:
+        noun = words_b[-1]
+
+    if len(words_a) == 1 and noun:
+        label_a = f"{color_a} {_pluralize_simple_noun(noun, count_a)}"
+    if len(words_b) == 1 and noun:
+        label_b = f"{color_b} {_pluralize_simple_noun(noun, count_b)}"
+
+    # Normalize capitalization while preserving the learner's semantic colors.
+    return (
+        _clean_label(label_a, f"{color_a} quantity"),
+        _clean_label(label_b, f"{color_b} quantity"),
+    )
+
+
+
 def _extract_ratio_labels(text: str) -> tuple[str, str]:
     raw = str(text or "")
+
+    colored = _ordered_colored_quantity_labels(raw)
+    if colored is not None:
+        return colored
 
     patterns = [
         r"ratio\s+of\s+(?P<a>.+?)\s+to\s+(?P<b>.+?)\s+(?:is|=|equals?|compares?|compare)\b",
@@ -214,8 +303,6 @@ def _extract_ratio_labels(text: str) -> tuple[str, str]:
         return "Selected part", "Total"
     if "students" in lowered and "walk" in lowered:
         return "Students who walk", "Students who take the bus"
-    if "red ball" in lowered and "blue ball" in lowered:
-        return "Red balls", "Blue balls"
     if "boys" in lowered and "girls" in lowered:
         return "Boys", "Girls"
     if "cats" in lowered and "dogs" in lowered:
@@ -792,12 +879,21 @@ def _extract_ratio(text: str) -> tuple[int, int] | None:
     return None
 
 
-def _ratio_visual(problem: str) -> dict[str, Any] | None:
+def _ratio_visual(
+    problem: str,
+    semantic_context: str = "",
+) -> dict[str, Any] | None:
     ratio = _extract_ratio(problem)
     if not ratio:
         return None
     a, b = ratio
-    label_a, label_b = _extract_ratio_labels(problem)
+
+    label_source = " ".join(
+        part
+        for part in (problem, str(semantic_context or "").strip())
+        if part
+    )
+    label_a, label_b = _extract_ratio_labels(label_source)
 
     max_dots = 10
     a_dots = min(a, max_dots)
