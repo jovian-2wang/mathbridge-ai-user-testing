@@ -19,6 +19,7 @@ from ui import (
 VIEW_LABELS = {
     "landing": "Overview",
     "student": "Student Chat",
+    "student_preferences": "Preferences",
     "teacher": "Teacher Dashboard",
     "class_overview": "Class Overview",
     "parent": "Parent Summary",
@@ -467,6 +468,7 @@ role = st.session_state.role
 ROLE_VIEWS = {
     "Student": [
         "student",
+        "student_preferences",
     ],
     "Teacher": [
         "teacher",
@@ -516,6 +518,8 @@ if view == "landing":
     landing.render()
 elif view == "student":
     student.render()
+elif view == "student_preferences":
+    student.render_student_overview_settings()
 elif view == "teacher":
     teacher.render()
 elif view == "class_overview":
