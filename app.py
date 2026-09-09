@@ -466,17 +466,19 @@ if st.session_state.view not in VIEW_LABELS:
 role = st.session_state.role
 
 ROLE_VIEWS = {
+    # Student keeps the original Overview because that page IS the original
+    # My Learning Profile / Preferences experience.
     "Student": [
         "landing",
         "student",
     ],
+    # Teacher should not have the generic Overview button.
     "Teacher": [
-        "landing",
         "teacher",
         "class_overview",
     ],
+    # Parent should go directly to Parent Summary.
     "Parent": [
-        "landing",
         "parent",
     ],
 }
