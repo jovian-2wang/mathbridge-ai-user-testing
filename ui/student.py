@@ -1831,20 +1831,10 @@ def render_student_overview_settings() -> None:
     student_name = student.get("name", student_id.capitalize())
 
     st.caption(f"Student Profile: {student_name}")
-
-    if st.button(
-        "← Back to Student Chat",
-        key="student_preferences_back_to_chat",
-        use_container_width=False,
-    ):
-        st.session_state.student_preferences_page_open = False
-        st.session_state.view = "student"
-        st.rerun()
-
     st.title("My Learning Profile")
     st.write(
         "Choose how you want MathBridge to support your practice. "
-        "You can return to Student Chat whenever you want to change these settings."
+        "You can return to Overview later if you want to change these settings."
     )
 
     _render_contextualization_setup(
@@ -1892,14 +1882,6 @@ def render():
             selected_student_id.capitalize(),
         )
         st.caption(f"Student Profile: {student_name}")
-
-        if st.button(
-            "⚙️ Preferences",
-            key="student_open_preferences_page",
-            use_container_width=False,
-        ):
-            st.session_state.student_preferences_page_open = True
-            st.rerun()
     else:
         default_index = (
             student_ids.index(st.session_state.active_student_id)
@@ -1924,14 +1906,6 @@ def render():
 
 
     student_id = st.session_state.active_student_id
-
-    if (
-        st.session_state.get("role") == "Student"
-        and st.session_state.get("student_preferences_page_open")
-    ):
-        render_student_overview_settings()
-        return
-
     _record_student_page_session_start(student_id)
     # Reuse the record already loaded into student_records for this Streamlit rerun.
     # Do not issue a second student_memory SELECT for the same student.
@@ -2265,9 +2239,6 @@ def _init_state():
 
     if "practice_preferences_open" not in st.session_state:
         st.session_state.practice_preferences_open = False
-
-    if "student_preferences_page_open" not in st.session_state:
-        st.session_state.student_preferences_page_open = False
 
     if "review_topic_panel_open" not in st.session_state:
         st.session_state.review_topic_panel_open = False
@@ -3258,78 +3229,6 @@ def _solved_problem_followup(language: str, *, course_mode: bool) -> str:
     return follow
 
 
-
-def _runtime_diagnostic_state(state: dict) -> str:
-    """Return the runtime's observed learning state without assigning mastery.
-
-    This is NOT a mastery classifier. It translates evidence already accumulated
-    by the curriculum runtime into the same readiness vocabulary the runtime
-    already uses:
-      - collecting_evidence
-      - support_in_progress
-      - needs_more_evidence
-      - supported_evidence
-      - independent_evidence
-
-    The reconstruction is mainly for older persisted states that contain the
-    counters/events but predate a saved ``readiness`` field.
-    """
-    state = state if isinstance(state, dict) else {}
-
-    readiness = str(state.get("readiness") or "").strip()
-    if readiness:
-        return readiness
-
-    independent_correct = int(
-        state.get("independent_correct_count") or 0
-    )
-    supported_correct = int(
-        state.get("supported_correct_count") or 0
-    )
-    incorrect = int(
-        state.get("incorrect_count") or 0
-    )
-    support_used = int(
-        state.get("support_used_count") or 0
-    )
-
-    # These states mirror the existing runtime state transitions; they do not
-    # claim "mastered" or "not mastered".
-    if independent_correct > 0:
-        return "independent_evidence"
-
-    if supported_correct > 0:
-        return "supported_evidence"
-
-    if incorrect > 0:
-        return "needs_more_evidence"
-
-    if support_used > 0:
-        return "support_in_progress"
-
-    events = [
-        item
-        for item in (state.get("evidence_events") or [])
-        if isinstance(item, dict)
-    ]
-    if events:
-        latest = events[-1]
-        event_type = str(latest.get("type") or "").strip().casefold()
-        result = str(latest.get("result") or "").strip().casefold()
-
-        if event_type == "support_request":
-            return "support_in_progress"
-        if result == "incorrect":
-            return "needs_more_evidence"
-        if result == "correct" and bool(latest.get("supported")):
-            return "supported_evidence"
-        if result == "correct":
-            return "independent_evidence"
-
-    return "collecting_evidence"
-
-
-
 def _structured_runtime_diagnosis(
     source_task: dict,
     response_payload: dict,
@@ -3366,12 +3265,9 @@ def _structured_runtime_diagnosis(
         or "collecting_evidence"
     ).replace("_", " ").strip()
 
-    diagnostic_state = _runtime_diagnostic_state(state)
-
     return {
         "diagnosis_source": "approved_runtime",
         "target_skill": str(source_task.get("micro_skill_id") or "").strip(),
-        "diagnosis_status": diagnostic_state,
         "evidence_state": evidence_state,
         "answer_status": str(response_payload.get("answer_status") or "").strip(),
         "learning_outcome": str(response_payload.get("learning_outcome") or "").strip(),
@@ -3410,9 +3306,7 @@ def _structured_runtime_diagnosis(
             ]
             if item
         ],
-        # Persist a non-empty runtime readiness state even for older states
-        # whose counters existed before readiness was stored explicitly.
-        "readiness": diagnostic_state,
+        "readiness": str(state.get("readiness") or "").strip(),
         "support_used_count": int(state.get("support_used_count") or 0),
         "independent_correct_count": int(
             state.get("independent_correct_count") or 0
@@ -5376,117 +5270,106 @@ def _reply(user_text: str, student_record: dict | None = None):
     # -----------------------------
     t0 = time.perf_counter()
 
-    is_off_topic_non_math = (
-        str(response_payload.get("student_intent") or "").strip()
-        == "off_topic_non_math"
-    )
+    use_fast_signals = os.getenv(
+        "MATHBRIDGE_FAST_SIGNALS",
+        "1"
+    ) == "1"
 
-    if is_off_topic_non_math:
-        # Keep the chat visible, but do not convert an unrelated question into
-        # curriculum evidence, a diagnosis event, mastery evidence, or a parent
-        # learning-history topic.
-        signals = dict(st.session_state.get("signals", {}) or {})
-        timings["signal_extraction"] = time.perf_counter() - t0
-    else:
-        use_fast_signals = os.getenv(
-            "MATHBRIDGE_FAST_SIGNALS",
-            "1"
-        ) == "1"
-
-        if use_fast_signals:
-            signals = _fast_signals_from_turn(
-                user_text=user_text,
-                response_payload=response_payload,
-                retrieval=retrieval,
-                current_hint_level=current_hint_level,
-            )
-        else:
-            student_record = load_student(student_id)
-
-            signals = extract_signals(
-                st.session_state.chat_history,
-                curriculum_context=retrieval.get("context", ""),
-                prior_signals_history=student_record.get("signals_history", []),
-                current_problem=st.session_state.get("current_problem_text", "") or user_text,
-                context_profile=get_context_profile(student_record),
-            )
-
-        # Persist a compact student-turn record together with the existing learning
-        # signals. This gives Parent/Teacher reports a durable history of what the
-        # learner actually asked without storing the full tutor conversation in
-        # student_sessions.
-        signals["student_message"] = str(user_text or "").strip()
-        signals["problem_text"] = str(
-            st.session_state.get("current_problem_text") or user_text or ""
-        ).strip()
-        signals["student_intent"] = str(
-            response_payload.get("student_intent") or ""
-        ).strip()
-        signals["turn_type"] = str(
-            response_payload.get("turn_type") or ""
-        ).strip()
-
-        st.session_state.signals = signals
-
-        if signals.get("concept"):
-            st.session_state.current_topic = signals["concept"]
-
-        update_signals(student_id, signals)
-        if (
-            active_source_task
-            and approved_validation.get("handled")
-            and approved_validation.get("is_answer_attempt")
-        ):
-            if is_practice_template_task(active_source_task):
-                record_practice_template_attempt(
-                    student_id=student_id,
-                    task=active_source_task,
-                    response=user_text,
-                    validation=approved_validation.get(
-                        "raw_result",
-                        {},
-                    ),
-                    hint_level=current_hint_level,
-                )
-
-            elif approved_validation.get("is_correct") is not None:
-                record_source_task_answer_evidence(
-                    student_id=student_id,
-                    source_task=active_source_task,
-                    is_correct=bool(
-                        approved_validation.get("is_correct")
-                    ),
-                    hint_level=current_hint_level,
-                    strategy=student_intent or turn_type,
-                )
-
-        # A Random Mode exact-task bridge may persist the same auditable evidence
-        # because the tutor actually ran that approved task's validator. A
-        # micro-skill-only match is deliberately NOT written as source-task
-        # evidence because it is not the same approved problem.
-        random_bridge_for_evidence = dict(
-            st.session_state.get("random_curriculum_bridge", {}) or {}
+    if use_fast_signals:
+        signals = _fast_signals_from_turn(
+            user_text=user_text,
+            response_payload=response_payload,
+            retrieval=retrieval,
+            current_hint_level=current_hint_level,
         )
-        if (
-            not active_source_task
-            and random_bridge_for_evidence.get("matched")
-            and random_bridge_for_evidence.get("match_type") == "exact_task"
-            and response_payload.get("curriculum_exact_validation_handled")
-            and response_payload.get("is_answer_attempt")
-            and isinstance(random_bridge_for_evidence.get("task"), dict)
-            and random_bridge_for_evidence.get("task")
-        ):
+    else:
+        student_record = load_student(student_id)
+
+        signals = extract_signals(
+            st.session_state.chat_history,
+            curriculum_context=retrieval.get("context", ""),
+            prior_signals_history=student_record.get("signals_history", []),
+            current_problem=st.session_state.get("current_problem_text", "") or user_text,
+            context_profile=get_context_profile(student_record),
+        )
+
+    # Persist a compact student-turn record together with the existing learning
+    # signals. This gives Parent/Teacher reports a durable history of what the
+    # learner actually asked without storing the full tutor conversation in
+    # student_sessions.
+    signals["student_message"] = str(user_text or "").strip()
+    signals["problem_text"] = str(
+        st.session_state.get("current_problem_text") or user_text or ""
+    ).strip()
+    signals["student_intent"] = str(
+        response_payload.get("student_intent") or ""
+    ).strip()
+    signals["turn_type"] = str(
+        response_payload.get("turn_type") or ""
+    ).strip()
+
+    st.session_state.signals = signals
+
+    if signals.get("concept"):
+        st.session_state.current_topic = signals["concept"]
+
+    update_signals(student_id, signals)
+    if (
+        active_source_task
+        and approved_validation.get("handled")
+        and approved_validation.get("is_answer_attempt")
+    ):
+        if is_practice_template_task(active_source_task):
+            record_practice_template_attempt(
+                student_id=student_id,
+                task=active_source_task,
+                response=user_text,
+                validation=approved_validation.get(
+                    "raw_result",
+                    {},
+                ),
+                hint_level=current_hint_level,
+            )
+
+        elif approved_validation.get("is_correct") is not None:
             record_source_task_answer_evidence(
                 student_id=student_id,
-                source_task=dict(random_bridge_for_evidence.get("task") or {}),
-                is_correct=bool(response_payload.get("is_correct_answer")),
+                source_task=active_source_task,
+                is_correct=bool(
+                    approved_validation.get("is_correct")
+                ),
                 hint_level=current_hint_level,
-                strategy=f"random_mode::{student_intent or turn_type}",
+                strategy=student_intent or turn_type,
             )
 
-        _auto_update_learning_record(student_id, signals)
+    # A Random Mode exact-task bridge may persist the same auditable evidence
+    # because the tutor actually ran that approved task's validator. A
+    # micro-skill-only match is deliberately NOT written as source-task
+    # evidence because it is not the same approved problem.
+    random_bridge_for_evidence = dict(
+        st.session_state.get("random_curriculum_bridge", {}) or {}
+    )
+    if (
+        not active_source_task
+        and random_bridge_for_evidence.get("matched")
+        and random_bridge_for_evidence.get("match_type") == "exact_task"
+        and response_payload.get("curriculum_exact_validation_handled")
+        and response_payload.get("is_answer_attempt")
+        and isinstance(random_bridge_for_evidence.get("task"), dict)
+        and random_bridge_for_evidence.get("task")
+    ):
+        record_source_task_answer_evidence(
+            student_id=student_id,
+            source_task=dict(random_bridge_for_evidence.get("task") or {}),
+            is_correct=bool(response_payload.get("is_correct_answer")),
+            hint_level=current_hint_level,
+            strategy=f"random_mode::{student_intent or turn_type}",
+        )
 
-        timings["signal_extraction"] = time.perf_counter() - t0
+    _auto_update_learning_record(student_id, signals)
+
+    timings["signal_extraction"] = time.perf_counter() - t0
+
     # -----------------------------
     # Save state
     # -----------------------------
