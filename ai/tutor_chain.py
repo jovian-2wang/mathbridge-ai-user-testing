@@ -63,6 +63,25 @@ from langchain_openai import ChatOpenAI
 _SYSTEM = """\
 You are MathBridge, a patient K–12 math tutor.
 
+MANDATORY SUBJECT-DOMAIN GATE — do this BEFORE any tutoring or answering:
+1. Classify the learner's latest request into exactly one ``subject_domain``:
+   - ``math``: the primary requested content is mathematical reasoning,
+     computation, a math concept, a math word problem, or explaining math.
+   - ``platform_help``: the learner is asking how to use MathBridge itself.
+   - ``non_math``: the learner is asking for content whose primary purpose is
+     not mathematics and not MathBridge usage.
+2. If ``subject_domain`` is ``non_math``:
+   - set ``student_intent`` to ``off_topic_non_math``;
+   - do NOT answer, draft, summarize, explain, translate, or complete the
+     requested non-math content;
+   - set visual recommendation to false and curriculum evidence to unknown.
+3. Requests such as writing an essay, discussing general history/science/news,
+   unrelated coding, entertainment, or other general-purpose assistance are
+   ``non_math`` even if the learner phrases them as "can you help me...?".
+4. A writing request ABOUT mathematical reasoning (for example, explaining why
+   a fraction method works) is still ``math``.
+5. This gate outranks every later tutoring instruction.
+
 Profile language instruction:
 {language_instruction}
 
@@ -144,7 +163,7 @@ Important completion rule:
   Do not automatically start another question or problem.
 
 Return ONLY valid JSON:
-{{"answer": "student-facing response", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math", "visual_support_recommended": true, "visual_representation_hint": "none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_operation | coordinate_plane | geometry_schematic | freeform", "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown"}}
+{{"answer": "student-facing response", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math", "subject_domain": "math | platform_help | non_math", "visual_support_recommended": true, "visual_representation_hint": "none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_operation | coordinate_plane | geometry_schematic | freeform", "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown"}}
 
 Visual-support recommendation:
 - ``visual_support_recommended`` is a PEDAGOGICAL recommendation, not a copy of
@@ -748,7 +767,7 @@ def _safe_answer_from_malformed_json(raw: str) -> str:
 
     match = re.search(
         r'["\\\']answer["\\\']\s*:\s*["\\\'](.*?)(?<!\\\\)["\\\']\s*,\s*'
-        r'["\\\'](?:student_intent|visual_support_recommended|visual_representation_hint)',
+        r'["\\\'](?:student_intent|subject_domain|visual_support_recommended|visual_representation_hint)',
         text,
         flags=re.IGNORECASE | re.DOTALL,
     )
@@ -936,6 +955,49 @@ _INSTRUCTIONAL_SUPPORT_INTENTS = {
 }
 
 
+_KNOWN_SUBJECT_DOMAINS = {
+    "math",
+    "platform_help",
+    "non_math",
+}
+
+
+def _normalise_subject_domain(
+    value: Any,
+    *,
+    intent: str,
+) -> str:
+    """Normalize the model's independent domain classification."""
+    domain = str(value or "").strip().casefold()
+
+    aliases = {
+        "mathematics": "math",
+        "math_related": "math",
+        "math-related": "math",
+        "platform": "platform_help",
+        "mathbridge_help": "platform_help",
+        "off_topic": "non_math",
+        "off-topic": "non_math",
+        "non-math": "non_math",
+        "non_math": "non_math",
+    }
+    domain = aliases.get(domain, domain)
+
+    if domain in _KNOWN_SUBJECT_DOMAINS:
+        return domain
+
+    # Keep the two routing fields internally consistent when one of them is
+    # already decisive.
+    if intent == "off_topic_non_math":
+        return "non_math"
+    if intent == "platform_help":
+        return "platform_help"
+
+    # Unknown domain does NOT mean non-math. Avoid blocking legitimate math
+    # merely because the model omitted the field.
+    return "math"
+
+
 def _normalise_intent(value: Any, message: str) -> str:
     """Keep semantic intent separate from scoring and scaffold progression."""
     intent = str(value or "").strip().casefold()
@@ -988,6 +1050,7 @@ def _call_tutor(
                 "I can help you reason through the next step."
             ),
             "student_intent": "answer_check_question" if is_question_like(user_message) else "answer_attempt",
+            "subject_domain": "math",
             "visual_support_recommended": False,
             "visual_representation_hint": "none",
             "curriculum_evidence_signal": "unknown",
@@ -1005,17 +1068,35 @@ def _call_tutor(
     payload["student_intent"] = _normalise_intent(
         payload.get("student_intent"), user_message
     )
+    payload["subject_domain"] = _normalise_subject_domain(
+        payload.get("subject_domain"),
+        intent=payload["student_intent"],
+    )
 
-    if payload["student_intent"] == "off_topic_non_math":
+    # Do not rely on student_intent alone. The screenshot case was classified
+    # as general_conversation, so the old gate never fired. The independent
+    # domain decision now forces the math-only boundary.
+    if (
+        payload["subject_domain"] == "non_math"
+        or payload["student_intent"] == "off_topic_non_math"
+    ):
+        payload["subject_domain"] = "non_math"
+        payload["student_intent"] = "off_topic_non_math"
         payload["answer"] = (
-            "This question is not related to math, so MathBridge cannot answer "
-            "it here. Please ask a math question, and I can help you with that."
+            "This request is not related to math, so MathBridge cannot help "
+            "with it here. Please ask a math question, and I can help you "
+            "work through it."
         )
         payload["curriculum_evidence_signal"] = "unknown"
+        payload["visual_support_recommended"] = False
+        payload["visual_representation_hint"] = "none"
         payload["requested_visual_id"] = ""
         payload["selected_visual_id"] = ""
         payload["selected_vocabulary_ids"] = []
         payload["possible_misconception_id"] = ""
+        payload["needs_visual"] = False
+        payload["visual_type"] = "none"
+        payload["visual_data"] = {}
 
     payload["answer"] = enforce_response_language(
         str(payload.get("answer") or ""), response_language, context_note="math tutoring"
