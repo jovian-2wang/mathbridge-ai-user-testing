@@ -463,23 +463,41 @@ def _render_instructional_level_and_staar_plan(
         None,
     )
 
-    # Do not pretend a historical skill is the current target. However, do NOT
-    # hide the student's grounded STAAR recommendations just because the latest
-    # chat turn itself is unstructured.
-    if current is None:
-        st.info(
-            "The latest saved tutoring record does not contain a structured "
-            "micro-skill diagnosis. Current-skill cards are therefore not "
-            "shown for that turn. Skill Progress and STAAR matching can still "
-            "use the student's persisted structured micro-skill evidence."
-        )
+    latest_turn_has_structured_skill = current is not None
 
-        _render_grounded_historical_staar(
+    # If the latest chat turn is unstructured, keep the Teacher Plan visible by
+    # grounding it in persisted structured evidence rather than hiding the whole
+    # section. This is NOT a guessed skill.
+    if current is None:
+        current = _grounded_staar_progress_item(
             student_id=student_id,
-            student=student,
             progress=progress,
         )
-        return
+
+        if current is None:
+            st.info(
+                "No persisted structured micro-skill is available yet for this "
+                "student. A curriculum-grounded response is needed before the "
+                "Teacher Plan can be displayed."
+            )
+            return
+
+        st.info(
+            "The latest chat turn is not tied to a structured micro-skill, so "
+            "the Teacher Plan below uses the student's most recent/selected "
+            "persisted structured micro-skill evidence."
+        )
+
+    # Use the persisted signals that belong to THIS displayed micro-skill.
+    # This prevents the latest unstructured chat turn from overwriting Teacher
+    # actions or STAAR matching for the selected/recent structured skill.
+    signals_for_current = current.get("source_signals")
+    signals_for_current = (
+        signals_for_current
+        if isinstance(signals_for_current, dict)
+        and signals_for_current
+        else signals
+    )
 
     target_label = current["label"]
     status = current["status"]
@@ -705,7 +723,7 @@ def _render_instructional_level_and_staar_plan(
                 _first_text(
                     current_diagnosis.get("specific_teacher_action"),
                     current_diagnosis.get("teacher_note"),
-                    signals.get("next_support"),
+                    signals_for_current.get("next_support"),
                     "Collect one more diagnostic response before selecting instruction.",
                 )
             )
@@ -716,7 +734,7 @@ def _render_instructional_level_and_staar_plan(
             st.write(
                 _first_text(
                     current_diagnosis.get("next_diagnostic_question"),
-                    signals.get("next_support"),
+                    signals_for_current.get("next_support"),
                     "Ask one focused prerequisite question.",
                 )
             )
@@ -731,8 +749,16 @@ def _render_instructional_level_and_staar_plan(
                 )
             )
 
-    small_grouping = _first_text(teacher_insights.get("small_grouping"))
-    watch_for = _first_text(teacher_insights.get("watch_for"))
+    small_grouping = (
+        _first_text(teacher_insights.get("small_grouping"))
+        if latest_turn_has_structured_skill
+        else ""
+    )
+    watch_for = (
+        _first_text(teacher_insights.get("watch_for"))
+        if latest_turn_has_structured_skill
+        else ""
+    )
     if small_grouping or watch_for:
         x1, x2 = st.columns(2)
         with x1:
@@ -755,7 +781,7 @@ def _render_instructional_level_and_staar_plan(
     st.markdown("### Recommended STAAR Practice")
     staar_items = _collect_staar_recommendations(
         student,
-        signals,
+        signals_for_current,
         current_diagnosis,
     )
 
