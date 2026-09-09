@@ -105,24 +105,76 @@ def _format_history_timestamp(value) -> str:
     )
 
 
+
+_PARENT_TOPIC_NAMES = {
+    "G6.M2.R1": "Compare the intended quantities and express a ratio",
+    "G6.M2.R2": "Generate and justify equivalent ratios multiplicatively",
+    "G6.M2.R3": "Determine and interpret a unit rate",
+    "G6.M2.R4": "Compare rates using an approved representation",
+}
+
+
+def _expand_parent_topic_name(value: Any) -> str:
+    text = _clean_text(value)
+    if not text:
+        return ""
+
+    pattern = re.compile(r"\bG6\.M2\.R[1-4]\b", re.IGNORECASE)
+
+    def repl(match: re.Match) -> str:
+        code = match.group(0).upper()
+        name = _PARENT_TOPIC_NAMES.get(code, "")
+        return f"{code} — {name}" if name else code
+
+    return pattern.sub(repl, text)
+
+
+def _parent_safe_signal(value: Any) -> Any:
+    """Remove exact learner wording from anything sent to Parent agents."""
+    if isinstance(value, dict):
+        blocked = {
+            "student_message",
+            "latest_student_message",
+            "user_message",
+            "student_question",
+            "exact_student_question",
+            "problem_text",
+            "current_problem_text",
+            "chat_history",
+            "messages",
+            "content",
+            "prompt",
+            "question",
+        }
+        return {
+            key: _parent_safe_signal(item)
+            for key, item in value.items()
+            if str(key).strip().casefold() not in blocked
+        }
+
+    if isinstance(value, list):
+        return [_parent_safe_signal(item) for item in value]
+
+    return value
+
+
+
 def _history_topic(record: dict) -> str:
     diagnosis = record.get("skill_diagnosis")
     diagnosis = diagnosis if isinstance(diagnosis, dict) else {}
 
-    return _clean_text(
+    raw_topic = (
         diagnosis.get("target_skill")
+        or diagnosis.get("micro_skill_id")
+        or record.get("micro_skill_id")
         or record.get("concept")
-        or "Recent math question"
+        or "Recent math practice"
     )
+    return _expand_parent_topic_name(raw_topic)
 
 
 def _build_learning_history_summary(student: dict) -> dict:
-    """Summarize the full persisted learning period for the Parent page.
-
-    New records contain ``student_message``. Older records created before this
-    patch may only have topic-level learning signals; those are kept as legacy
-    evidence rather than inventing exact questions that were never stored.
-    """
+    """Build a Parent summary from topic-level evidence only."""
     raw_history = student.get("signals_history") or []
     history = [
         dict(item)
@@ -137,6 +189,7 @@ def _build_learning_history_summary(student: dict) -> dict:
 
     first_timestamp = ""
     last_timestamp = ""
+    topic_counts: dict[str, int] = {}
 
     for record in history:
         timestamp = str(record.get("timestamp") or "").strip()
@@ -145,75 +198,19 @@ def _build_learning_history_summary(student: dict) -> dict:
                 first_timestamp = timestamp
             last_timestamp = timestamp
 
-    question_records = []
-    legacy_records = []
-    topic_counts: dict[str, int] = {}
-    topic_examples: dict[str, list[str]] = {}
-
-    seen_question_fingerprints = set()
-
-    for record in history:
         topic = _history_topic(record)
         if topic:
             topic_counts[topic] = topic_counts.get(topic, 0) + 1
 
-        message = _clean_text(record.get("student_message"))
-        timestamp = str(record.get("timestamp") or "").strip()
-
-        if message:
-            fingerprint = (
-                timestamp,
-                message.casefold(),
-            )
-            if fingerprint in seen_question_fingerprints:
-                continue
-            seen_question_fingerprints.add(fingerprint)
-
-            question_records.append(
-                {
-                    "timestamp": timestamp,
-                    "time_label": _format_history_timestamp(timestamp),
-                    "question": message,
-                    "topic": topic,
-                    "student_intent": _clean_text(
-                        record.get("student_intent")
-                    ),
-                    "turn_type": _clean_text(
-                        record.get("turn_type")
-                    ),
-                }
-            )
-
-            topic_examples.setdefault(topic, [])
-            if (
-                message
-                and message not in topic_examples[topic]
-                and len(topic_examples[topic]) < 3
-            ):
-                topic_examples[topic].append(message)
-
-        else:
-            legacy_records.append(
-                {
-                    "timestamp": timestamp,
-                    "time_label": _format_history_timestamp(timestamp),
-                    "topic": topic,
-                }
-            )
-
     ranked_topics = sorted(
         topic_counts,
-        key=lambda item: (
-            -topic_counts[item],
-            item.casefold(),
-        ),
+        key=lambda item: (-topic_counts[item], item.casefold()),
     )
 
     coverage = [
         {
             "topic": topic,
             "turn_count": topic_counts[topic],
-            "question_examples": topic_examples.get(topic, []),
         }
         for topic in ranked_topics
     ]
@@ -233,15 +230,7 @@ def _build_learning_history_summary(student: dict) -> dict:
         "time_range": time_range,
         "start_timestamp": first_timestamp,
         "end_timestamp": last_timestamp,
-        "captured_question_count": len(question_records),
-        "legacy_signal_count": len(legacy_records),
-        "question_records": question_records,
         "coverage": coverage,
-        "note": (
-            "Exact student questions are available for records created after "
-            "question-history capture was enabled. Older records may contain "
-            "topic-level tutoring signals only."
-        ),
     }
 
 
@@ -250,14 +239,14 @@ def _student_json_for_agent(student: dict) -> str:
     compact = {
         "student_id": student.get("student_id"),
         "name": student.get("name"),
-        "current_topic": student.get("current_topic"),
-        "current_signals": student.get("current_signals") or {},
-        "signals_history": (student.get("signals_history") or [])[-5:],
+        "current_topic": _expand_parent_topic_name(student.get("current_topic")),
+        "current_signals": _parent_safe_signal(
+            student.get("current_signals") or {}
+        ),
         "learning_history_summary": _build_learning_history_summary(student),
         "mastery": student.get("mastery") or {},
         "mastery_history": (student.get("mastery_history") or [])[-5:],
-        "sessions": (student.get("sessions") or [])[-3:],
-        "weekly_summary": student.get("weekly_summary") or {},
+        "weekly_summary": _parent_safe_signal(student.get("weekly_summary") or {}),
         "context_profile": student.get("context_profile") or student.get("learner_profile") or {},
     }
 
@@ -278,10 +267,12 @@ learning period supplied in ``learning_history_summary``.
 Audience and purpose:
 - The audience is a parent/caregiver, not a math teacher.
 - The parent wants a 10-question practice set that reflects the range of math
-  questions the child asked during the summarized time period.
+  topics the child practiced during the summarized time period.
 - Do NOT build the set only from current_signals or the final question.
-- Treat learning_history_summary.coverage and question_records as the primary
-  source for deciding what the 10 questions should cover.
+- Treat learning_history_summary.coverage as the primary source for deciding
+  what the 10 questions should cover.
+- Exact learner question wording is intentionally not supplied. Do not quote,
+  reconstruct, or claim to reproduce what the child specifically asked.
 - Do NOT show TEKS codes, module numbers, micro-skill IDs, formal curriculum
   language, diagnostic labels, mastery scores, or prerequisite grade labels.
 - If the latest learning evidence points to an underlying prerequisite, quietly
@@ -300,7 +291,7 @@ Practice-set rules:
 - If multiple related questions belong to the same micro-skill, vary the
   representation/context rather than copying the student's original numbers.
 - The ``focus`` field must summarize the WHOLE learning period, not only the
-  latest problem.
+  latest topic.
 - Keep each question short enough that the full set is still roughly a
   10-15 minute family practice activity.
 - Use simple, child-friendly numbers and everyday contexts.
@@ -633,9 +624,11 @@ def _parent_status(student: dict, report: dict) -> dict:
         "still_practicing": _clean_text(report.get("needs_support")) or (
             "More practice will help the current math idea feel more comfortable."
         ),
-        "recent_focus": _clean_text(
+        "recent_focus": _expand_parent_topic_name(
             report.get("focus_plain_language")
             or diagnosis.get("target_skill")
+            or diagnosis.get("micro_skill_id")
+            or signals.get("micro_skill_id")
             or signals.get("concept")
             or student.get("current_topic")
         ) or "Recent math practice",
@@ -659,49 +652,32 @@ def _recent_summary_numbered_points(
     *,
     limit: int = 4,
 ) -> list[str]:
-    """Turn the period summary into 1–4 readable numbered parent points."""
-    text = _clean_text(period_summary)
-
+    """Build Parent-visible summary points from topic coverage only."""
     points: list[str] = []
 
-    if text:
-        # The Parent Summary Agent is instructed to return 2–4 concise
-        # sentences. Split them into display points without another LLM call.
-        raw_parts = re.split(r"(?<=[.!?])\s+", text)
-        for part in raw_parts:
-            cleaned = _clean_text(part)
-            if cleaned and cleaned not in points:
-                points.append(cleaned)
-            if len(points) >= limit:
-                break
+    for item in history.get("coverage") or []:
+        if not isinstance(item, dict):
+            continue
 
-    # If the agent returned one long sentence, enrich the visible list from the
-    # already-grounded learning-history coverage rather than inventing content.
-    if len(points) < limit:
-        for item in history.get("coverage") or []:
-            if not isinstance(item, dict):
-                continue
+        topic = _expand_parent_topic_name(item.get("topic"))
+        turn_count = int(item.get("turn_count") or 0)
+        if not topic:
+            continue
 
-            topic = _clean_text(item.get("topic"))
-            turn_count = int(item.get("turn_count") or 0)
-
-            if not topic:
-                continue
-
-            candidate = (
-                f"Worked on {topic}"
-                + (
-                    f" across {turn_count} recorded learning turns."
-                    if turn_count
-                    else "."
-                )
+        candidate = (
+            f"Worked on {topic}"
+            + (
+                f" across {turn_count} recorded learning turns."
+                if turn_count
+                else "."
             )
+        )
 
-            if candidate not in points:
-                points.append(candidate)
+        if candidate not in points:
+            points.append(candidate)
 
-            if len(points) >= limit:
-                break
+        if len(points) >= limit:
+            break
 
     return points[:limit]
 
@@ -792,46 +768,6 @@ def _render_learning_period_summary(
             "No saved learning-period questions are available yet."
         )
 
-    captured = int(history.get("captured_question_count") or 0)
-    legacy = int(history.get("legacy_signal_count") or 0)
-
-    if captured:
-        with st.expander(
-            f"View captured student questions ({captured})",
-            expanded=False,
-        ):
-            for item in history.get("question_records") or []:
-                time_label = _clean_text(item.get("time_label"))
-                question = _clean_text(item.get("question"))
-                topic = _clean_text(item.get("topic"))
-
-                with st.container(border=True):
-                    if time_label:
-                        st.caption(time_label)
-                    st.write(question)
-                    if topic:
-                        st.caption(f"Math focus: {topic}")
-
-    if legacy:
-        legacy_text = (
-            f"{legacy} older tutoring signal"
-            f"{'' if legacy == 1 else 's'} in this range were saved before "
-            "exact student-question capture was enabled, so they contribute "
-            "topic-level evidence only."
-        )
-        st.markdown(
-            f"""
-            <div style="
-                font-size:1.05rem;
-                font-weight:700;
-                color:#64748b;
-                margin-top:8px;
-            ">
-                {html.escape(legacy_text)}
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
 
 
 
@@ -894,7 +830,7 @@ def _render_home_practice(student: dict) -> None:
     st.subheader("10-Question Home Practice")
     st.caption(
         "10 short questions covering the math areas in the learning summary "
-        "above—not only the child’s final question. Let your child attempt all "
+        "above—not only the latest topic. Let your child attempt all "
         "questions before opening the parent answer key."
     )
 
