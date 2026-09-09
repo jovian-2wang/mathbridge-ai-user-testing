@@ -19,6 +19,7 @@ def plan_deterministic_visual(
     contextualization_context: str = "",
     representation_hint: str = "",
     tutor_reply: str = "",
+    visual_semantics: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Reliable visual templates for high-confidence Grade 6 problem types.
@@ -60,11 +61,13 @@ def plan_deterministic_visual(
             visual = _equivalent_ratio_visual(
                 problem,
                 semantic_context=tutor_text,
+                visual_semantics=visual_semantics,
             )
         elif representation_hint == "ratio_structure":
             visual = _ratio_visual(
                 problem,
                 semantic_context=tutor_text,
+                visual_semantics=visual_semantics,
             )
         else:
             visual = hinted(problem)
@@ -101,6 +104,7 @@ def plan_deterministic_visual(
         visual = _ratio_visual(
             problem,
             semantic_context=tutor_text,
+            visual_semantics=visual_semantics,
         )
         if visual:
             return visual
@@ -121,6 +125,24 @@ def plan_deterministic_visual(
             return visual
 
     return _none("No high-confidence deterministic template matched.")
+
+
+
+def _ordered_semantic_colors(
+    visual_semantics: dict[str, Any] | None,
+) -> tuple[str, str] | None:
+    """Read the Tutor's single semantic handoff without re-interpreting text."""
+    if not isinstance(visual_semantics, dict):
+        return None
+    values = visual_semantics.get("ordered_colors")
+    if not isinstance(values, list) or len(values) < 2:
+        return None
+    first = str(values[0] or "").strip()
+    second = str(values[1] or "").strip()
+    if not first or not second:
+        return None
+    return first, second
+
 
 
 def _none(reason: str) -> dict[str, Any]:
@@ -311,48 +333,6 @@ def _extract_ratio_labels(text: str) -> tuple[str, str]:
         return "Wins", "Losses"
 
     return "First quantity", "Second quantity"
-
-
-
-def _ratio_labels_are_generic(label_a: str, label_b: str) -> bool:
-    generic = {
-        "first quantity",
-        "second quantity",
-        "part a",
-        "part b",
-        "selected part",
-        "total",
-    }
-    return (
-        str(label_a or "").strip().casefold() in generic
-        or str(label_b or "").strip().casefold() in generic
-    )
-
-
-def _extract_ratio_labels_prefer_problem(
-    problem: str,
-    semantic_context: str = "",
-) -> tuple[str, str]:
-    """Prefer labels from the learner's original math request.
-
-    The Tutor reply can repeat one colored quantity before mentioning the
-    second quantity. If we concatenate both texts before parsing, the first
-    two regex matches can become the same color (for example Blue + Blue).
-    The learner's original problem is therefore the source of truth whenever
-    it already contains usable labels.
-    """
-    problem_labels = _extract_ratio_labels(problem)
-    if not _ratio_labels_are_generic(*problem_labels):
-        return problem_labels
-
-    semantic = str(semantic_context or "").strip()
-    if semantic:
-        semantic_labels = _extract_ratio_labels(semantic)
-        if not _ratio_labels_are_generic(*semantic_labels):
-            return semantic_labels
-
-    return problem_labels
-
 
 
 def _extract_problem_item_label(text: str, fallback: str = "items") -> str:
@@ -706,10 +686,8 @@ def _extract_equivalent_ratio_data(
             base_pair[1] * scale_factor,
         )
 
-    label_a, label_b = _extract_ratio_labels_prefer_problem(
-        problem,
-        semantic_context=semantic,
-    )
+    label_source = " ".join(part for part in (semantic, problem) if part)
+    label_a, label_b = _extract_ratio_labels(label_source)
 
     return {
         "label_a": _clean_label(label_a, "First quantity"),
@@ -727,6 +705,7 @@ def _equivalent_ratio_visual(
     problem: str,
     *,
     semantic_context: str = "",
+    visual_semantics: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     data = _extract_equivalent_ratio_data(
         problem,
@@ -744,8 +723,15 @@ def _equivalent_ratio_visual(
     target_b = data["target_b"]
     target_is_explicit = data["target_is_explicit"]
 
-    color_a = resolve_visual_color(label_a, fallback_index=0)
-    color_b = resolve_visual_color(label_b, fallback_index=1)
+    semantic_colors = _ordered_semantic_colors(visual_semantics)
+    if semantic_colors is not None:
+        color_a = resolve_visual_color(semantic_colors[0], fallback_index=0)
+        color_b = resolve_visual_color(semantic_colors[1], fallback_index=1)
+    else:
+        # No second semantic pass here. If the Tutor did not provide explicit
+        # color semantics, use the stable palette fallback only.
+        color_a = resolve_visual_color("", fallback_index=0)
+        color_b = resolve_visual_color("", fallback_index=1)
 
     def dots(
         start_x: int,
@@ -926,23 +912,34 @@ def _extract_ratio(text: str) -> tuple[int, int] | None:
 def _ratio_visual(
     problem: str,
     semantic_context: str = "",
+    *,
+    visual_semantics: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     ratio = _extract_ratio(problem)
     if not ratio:
         return None
     a, b = ratio
 
-    label_a, label_b = _extract_ratio_labels_prefer_problem(
-        problem,
-        semantic_context=semantic_context,
+    label_source = " ".join(
+        part
+        for part in (problem, str(semantic_context or "").strip())
+        if part
     )
+    label_a, label_b = _extract_ratio_labels(label_source)
 
     max_dots = 10
     a_dots = min(a, max_dots)
     b_dots = min(b, max_dots)
 
-    color_a = resolve_visual_color(label_a, fallback_index=0)
-    color_b = resolve_visual_color(label_b, fallback_index=1)
+    semantic_colors = _ordered_semantic_colors(visual_semantics)
+    if semantic_colors is not None:
+        color_a = resolve_visual_color(semantic_colors[0], fallback_index=0)
+        color_b = resolve_visual_color(semantic_colors[1], fallback_index=1)
+    else:
+        # No second semantic pass here. If the Tutor did not provide explicit
+        # color semantics, use the stable palette fallback only.
+        color_a = resolve_visual_color("", fallback_index=0)
+        color_b = resolve_visual_color("", fallback_index=1)
 
     def dots(row_y: int, count: int, color: dict[str, str]) -> str:
         parts = []

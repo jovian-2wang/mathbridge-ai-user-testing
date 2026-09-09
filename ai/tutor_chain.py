@@ -163,7 +163,7 @@ Important completion rule:
   Do not automatically start another question or problem.
 
 Return ONLY valid JSON:
-{{"answer": "student-facing response", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math", "subject_domain": "math | platform_help | non_math", "visual_support_recommended": true, "visual_representation_hint": "none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_operation | coordinate_plane | geometry_schematic | freeform", "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown"}}
+{{"answer": "student-facing response", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math", "subject_domain": "math | platform_help | non_math", "visual_support_recommended": true, "visual_representation_hint": "none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_operation | coordinate_plane | geometry_schematic | freeform", "visual_semantics": {{"ordered_colors": ["semantic color of the first compared quantity", "semantic color of the second compared quantity"]}}, "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown"}}
 
 Visual-support recommendation:
 - ``visual_support_recommended`` is a PEDAGOGICAL recommendation, not a copy of
@@ -195,6 +195,14 @@ Visual-support recommendation:
   with a labeled base and perpendicular height, and ``freeform`` only when no
   existing structured family fits but a visual is still pedagogically valuable.
   Use ``none`` when visual support is not recommended.
+- ``visual_semantics`` is the ONE lightweight semantic handoff to the renderer.
+  Do not perform another analysis step later. For a current ratio/equivalent-ratio
+  statement that explicitly names colors, put those color meanings in
+  ``ordered_colors`` in the same mathematical order as the two compared
+  quantities. Example wording is illustrative only; infer the actual colors from
+  the learner's CURRENT math statement. If the current statement does not
+  explicitly bind colors to the compared quantities, return an empty list.
+  Do not invent colors and do not copy colors from an unrelated earlier turn.
 - This recommendation does not choose an unapproved curriculum visual and does
   not bypass the visual quality/safety pipeline. It only helps existing local /
   structured renderers get first chance before any free-form SVG model.
@@ -842,11 +850,23 @@ def _parse_json_response(raw_content: Any) -> dict[str, Any]:
     if not visual_support_recommended:
         visual_representation_hint = "none"
 
+    raw_visual_semantics = parsed.get("visual_semantics")
+    visual_semantics = {"ordered_colors": []}
+    if isinstance(raw_visual_semantics, dict):
+        raw_colors = raw_visual_semantics.get("ordered_colors")
+        if isinstance(raw_colors, list):
+            visual_semantics["ordered_colors"] = [
+                " ".join(str(value or "").strip().casefold().split())[:48]
+                for value in raw_colors[:2]
+                if str(value or "").strip()
+            ]
+
     return {
         "answer": answer,
         "student_intent": str(parsed.get("student_intent") or "learning_support"),
         "visual_support_recommended": visual_support_recommended,
         "visual_representation_hint": visual_representation_hint,
+        "visual_semantics": visual_semantics,
         "selected_visual_id": str(parsed.get("selected_visual_id") or "").strip(),
         "selected_vocabulary_ids": (
             [str(value).strip() for value in parsed.get("selected_vocabulary_ids") or [] if str(value).strip()]
@@ -1053,6 +1073,7 @@ def _call_tutor(
             "subject_domain": "math",
             "visual_support_recommended": False,
             "visual_representation_hint": "none",
+            "visual_semantics": {"ordered_colors": []},
             "curriculum_evidence_signal": "unknown",
             "needs_visual": False,
             "visual_type": "none",
@@ -1090,6 +1111,7 @@ def _call_tutor(
         payload["curriculum_evidence_signal"] = "unknown"
         payload["visual_support_recommended"] = False
         payload["visual_representation_hint"] = "none"
+        payload["visual_semantics"] = {"ordered_colors": []}
         payload["requested_visual_id"] = ""
         payload["selected_visual_id"] = ""
         payload["selected_vocabulary_ids"] = []
