@@ -292,6 +292,145 @@ def _render_staar_recommendation(item, index: int) -> None:
             st.link_button("Open official source", source_url)
 
 
+
+def _progress_item_timestamp(item: dict) -> str:
+    candidates = []
+
+    evidence = item.get("evidence_summary")
+    if isinstance(evidence, dict):
+        value = str(evidence.get("latest_at") or "").strip()
+        if value:
+            candidates.append(value)
+
+    source_signals = item.get("source_signals")
+    if isinstance(source_signals, dict):
+        value = str(source_signals.get("timestamp") or "").strip()
+        if value:
+            candidates.append(value)
+
+    for record in item.get("structured_records") or []:
+        if not isinstance(record, dict):
+            continue
+        value = str(record.get("timestamp") or "").strip()
+        if value:
+            candidates.append(value)
+
+    for row in item.get("evidence_rows") or []:
+        if not isinstance(row, dict):
+            continue
+        value = str(row.get("created_at") or "").strip()
+        if value:
+            candidates.append(value)
+
+    return max(candidates) if candidates else ""
+
+
+def _grounded_staar_progress_item(
+    *,
+    student_id: str,
+    progress: list[dict],
+) -> dict | None:
+    """Choose a persisted micro-skill for STAAR without inventing one.
+
+    Priority:
+    1. the teacher's current Skill Progress dropdown selection;
+    2. the most recently persisted structured micro-skill;
+    3. the only available structured micro-skill, when there is exactly one.
+    """
+    if not progress:
+        return None
+
+    selector_key = f"teacher_database_micro_skill_selector_{student_id}"
+    selected_id = str(st.session_state.get(selector_key) or "").strip()
+
+    if selected_id:
+        selected = next(
+            (
+                item
+                for item in progress
+                if item.get("micro_skill_id") == selected_id
+            ),
+            None,
+        )
+        if selected is not None:
+            return selected
+
+    timestamped = [
+        item
+        for item in progress
+        if _progress_item_timestamp(item)
+    ]
+    if timestamped:
+        return max(
+            timestamped,
+            key=_progress_item_timestamp,
+        )
+
+    if len(progress) == 1:
+        return progress[0]
+
+    return None
+
+
+def _render_grounded_historical_staar(
+    *,
+    student_id: str,
+    student: dict,
+    progress: list[dict],
+) -> None:
+    """Keep STAAR visible even when the latest chat turn is unstructured."""
+    staar_item = _grounded_staar_progress_item(
+        student_id=student_id,
+        progress=progress,
+    )
+
+    st.markdown("### Recommended STAAR Practice")
+
+    if staar_item is None:
+        st.info(
+            "STAAR recommendations are still available in the Ratio STAAR Bank, "
+            "but this student does not yet have one grounded structured "
+            "micro-skill selected for matching."
+        )
+        return
+
+    label = str(staar_item.get("label") or "").strip()
+    micro_skill_id = str(
+        staar_item.get("micro_skill_id") or ""
+    ).strip()
+    source_signals = staar_item.get("source_signals")
+    source_signals = (
+        source_signals
+        if isinstance(source_signals, dict)
+        else {}
+    )
+    diagnosis = staar_item.get("diagnosis")
+    diagnosis = diagnosis if isinstance(diagnosis, dict) else {}
+
+    st.caption(
+        "Matched from the student's persisted structured micro-skill"
+        + (f": {label}" if label else "")
+        + (f" ({micro_skill_id})" if micro_skill_id else "")
+        + "."
+    )
+
+    staar_items = _collect_staar_recommendations(
+        student,
+        source_signals,
+        diagnosis,
+    )
+
+    if staar_items:
+        for index, item in enumerate(staar_items, start=1):
+            _render_staar_recommendation(item, index)
+    else:
+        st.info(
+            "No approved STAAR items are currently mapped to this persisted "
+            "micro-skill. The Ratio STAAR Bank itself has not been removed."
+        )
+
+
+
 def _render_instructional_level_and_staar_plan(
     *,
     student_id: str,
@@ -324,17 +463,22 @@ def _render_instructional_level_and_staar_plan(
         None,
     )
 
-    # Do not substitute a historical skill for the current target. If the latest
-    # persisted signals do not carry a structured micro-skill ID, say so.
+    # Do not pretend a historical skill is the current target. However, do NOT
+    # hide the student's grounded STAAR recommendations just because the latest
+    # chat turn itself is unstructured.
     if current is None:
         st.info(
             "The latest saved tutoring record does not contain a structured "
-            "micro-skill diagnosis. Historical micro-skill evidence is still "
-            "available in Skill Progress Overview below."
+            "micro-skill diagnosis. Current-skill cards are therefore not "
+            "shown for that turn. Skill Progress and STAAR matching can still "
+            "use the student's persisted structured micro-skill evidence."
         )
 
-        # STAAR matching requires an explicit structured Grade 6 micro-skill.
-        # Do not guess one from historical evidence.
+        _render_grounded_historical_staar(
+            student_id=student_id,
+            student=student,
+            progress=progress,
+        )
         return
 
     target_label = current["label"]
@@ -1070,6 +1214,11 @@ def _collect_database_micro_skill_progress(
                 "status": diagnosis_state["status"],
                 "status_reason": diagnosis_state["reason"],
                 "diagnosis": diagnosis,
+                "source_signals": (
+                    diagnosis_record.get("signals")
+                    if isinstance(diagnosis_record.get("signals"), dict)
+                    else {}
+                ),
                 "evidence_rows": rows,
                 "structured_records": structured_records,
                 "evidence_summary": evidence_summary,
