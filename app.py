@@ -19,7 +19,6 @@ from ui import (
 VIEW_LABELS = {
     "landing": "Overview",
     "student": "Student Chat",
-    "student_preferences": "Preferences",
     "teacher": "Teacher Dashboard",
     "class_overview": "Class Overview",
     "parent": "Parent Summary",
@@ -441,7 +440,8 @@ st.markdown(
 )
 login.require_login()
 login.render_user_panel()
-_render_backend_status_for_debug()
+if os.getenv("MATHBRIDGE_SHOW_BACKEND_DEBUG", "0") == "1":
+    _render_backend_status_for_debug()
 
 if not os.getenv("OPENAI_API_KEY"):
     st.error(
@@ -467,14 +467,16 @@ role = st.session_state.role
 
 ROLE_VIEWS = {
     "Student": [
+        "landing",
         "student",
-        "student_preferences",
     ],
     "Teacher": [
+        "landing",
         "teacher",
         "class_overview",
     ],
     "Parent": [
+        "landing",
         "parent",
     ],
 }
@@ -518,8 +520,6 @@ if view == "landing":
     landing.render()
 elif view == "student":
     student.render()
-elif view == "student_preferences":
-    student.render_student_overview_settings()
 elif view == "teacher":
     teacher.render()
 elif view == "class_overview":
