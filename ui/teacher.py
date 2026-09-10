@@ -711,43 +711,54 @@ def _render_instructional_level_and_staar_plan(
                 st.markdown(f"- {item}")
 
     # -----------------------------------------------------------------
-    # Existing teacher-action generation is preserved.
+    # Teacher Recommendation layer:
+    # diagnosis/evidence are inputs; these three cards are the resulting
+    # instructional plan, not direct copies of diagnosis fields.
     # -----------------------------------------------------------------
     st.markdown("### Recommended Teacher Action")
+
+    recommendation_items = (
+        teacher_insights.get("action_plan")
+        if isinstance(teacher_insights.get("action_plan"), list)
+        else []
+    )
+    recommendation_by_title = {
+        str(item.get("title") or "").strip().casefold(): str(
+            item.get("body") or ""
+        ).strip()
+        for item in recommendation_items
+        if isinstance(item, dict)
+    }
+
+    teach_next = _first_text(
+        recommendation_by_title.get("teach next"),
+        "No next instructional content has been generated yet.",
+    )
+    ask_next = _first_text(
+        recommendation_by_title.get("ask next"),
+        "No aligned comprehension-check question has been generated yet.",
+    )
+    mini_practice = _first_text(
+        recommendation_by_title.get("mini practice"),
+        "No aligned mini-practice sequence has been generated yet.",
+    )
+
     a1, a2, a3 = st.columns(3)
 
     with a1:
         with st.container(border=True):
             st.markdown("#### Teach Next")
-            st.write(
-                _first_text(
-                    current_diagnosis.get("specific_teacher_action"),
-                    current_diagnosis.get("teacher_note"),
-                    signals_for_current.get("next_support"),
-                    "Collect one more diagnostic response before selecting instruction.",
-                )
-            )
+            st.write(teach_next)
 
     with a2:
         with st.container(border=True):
             st.markdown("#### Ask Next")
-            st.write(
-                _first_text(
-                    current_diagnosis.get("next_diagnostic_question"),
-                    signals_for_current.get("next_support"),
-                    "Ask one focused prerequisite question.",
-                )
-            )
+            st.write(ask_next)
 
     with a3:
         with st.container(border=True):
             st.markdown("#### Mini Practice")
-            st.write(
-                _first_text(
-                    current_diagnosis.get("practice_task"),
-                    "Use one parallel problem after the diagnostic check.",
-                )
-            )
+            st.write(mini_practice)
 
     small_grouping = (
         _first_text(teacher_insights.get("small_grouping"))
