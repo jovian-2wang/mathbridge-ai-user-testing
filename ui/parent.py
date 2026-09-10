@@ -652,26 +652,20 @@ def _recent_summary_numbered_points(
     *,
     limit: int = 4,
 ) -> list[str]:
-    """Build Parent-visible summary points from topic coverage only."""
+    """Show only what the child practiced during the selected period."""
     points: list[str] = []
 
     for item in history.get("coverage") or []:
         if not isinstance(item, dict):
             continue
 
-        topic = _expand_parent_topic_name(item.get("topic"))
-        turn_count = int(item.get("turn_count") or 0)
+        # _history_topic() already expands micro-skill codes once.
+        # Do not expand it again here, or the topic name is duplicated.
+        topic = _clean_text(item.get("topic"))
         if not topic:
             continue
 
-        candidate = (
-            f"Worked on {topic}"
-            + (
-                f" across {turn_count} recorded learning turns."
-                if turn_count
-                else "."
-            )
-        )
+        candidate = f"Practiced {topic}."
 
         if candidate not in points:
             points.append(candidate)
