@@ -25,11 +25,32 @@ Skill diagnosis rules:
 - Be specific to the student's latest concept and mastery evidence.
 - Do not overstate certainty. These are tutoring signals, not formal assessment.
 - Do not copy old static insights if they no longer match the current topic.
-- Prefer actionable instructional guidance.
-- Avoid generic advice such as "review the topic", "provide more practice", or "use visuals" unless you specify exactly what the teacher should ask, draw, compare, or practice.
-- Each action_plan item must include a concrete classroom/tutoring move grounded in evidence from the latest signal or skill diagnosis.
-- When possible, include the wording of the next teacher question, a short mini-activity, or a pair of contrast problems.
 - Keep language professional and concise.
+
+Teacher recommendation semantics:
+- The three action_plan cards are an INSTRUCTIONAL PLAN, not copies of diagnosis
+  fields and not generic support reminders.
+- ``Teach Next`` must state the specific mathematical course content the teacher
+  should teach next. Use the current curriculum/target skill, prerequisite
+  evidence, misconception evidence, and learning progression to decide the
+  content. Name the actual idea to teach and the key relationship/representation
+  to emphasize. Do NOT say "use the tutor's latest question", "provide more
+  practice", "review the topic", or merely "ask another question".
+- ``Ask Next`` must be one concrete teacher question used AFTER or DURING that
+  instruction to check whether the student understands the content named in
+  ``Teach Next``. The question must make the student's mathematical reasoning
+  visible and must be understandable without seeing the Tutor chat.
+- ``Mini Practice`` must describe exactly what the student should practice next:
+  give a small practice sequence (normally 2-3 short items/problem types), state
+  the mathematical focus of each, and include a progression such as
+  guided/represented -> parallel -> independent when appropriate. Do not merely
+  say "one parallel problem".
+- Keep all three recommendations mutually consistent: Teach Next establishes the
+  content, Ask Next checks that content, and Mini Practice rehearses/transfers
+  that same content.
+- Prefer readable curriculum/topic names over internal IDs alone.
+- Recommendations must be grounded in the supplied student/curriculum evidence;
+  do not invent an unsupported prerequisite or move to unrelated content.
 - Return ONLY valid JSON.
 
 Language mode rules:
@@ -44,9 +65,9 @@ Return this exact shape:
   "summary": "one sentence summary of the current learning pattern",
   "priority": "one short priority area",
   "action_plan": [
-    {"title": "Evidence-based teacher move", "body": "specific action the teacher should take next, including what to ask or what representation to use"},
-    {"title": "Diagnostic question", "body": "exact question the teacher can ask to reveal the missing skill or misconception"},
-    {"title": "Mini practice task", "body": "one short practice activity or paired problem that targets the prerequisite gap"}
+    {"title": "Teach Next", "body": "specific mathematical course content to teach next, including the key idea/relationship/representation to emphasize"},
+    {"title": "Ask Next", "body": "one concrete comprehension-check question aligned to Teach Next and understandable without the Tutor chat"},
+    {"title": "Mini Practice", "body": "a specific 2-3 item/problem-type practice sequence aligned to Teach Next, with what the student should practice"}
   ],
   "contextualized_teaching_insight": {
     "summary": "one sentence explaining how the learner context should shape instruction",
@@ -619,16 +640,33 @@ def _fallback_teacher_insights(student: dict) -> dict[str, Any]:
         ),
         "action_plan": [
             {
-                "title": "Evidence-based teacher move",
-                "body": teacher_action,
+                "title": "Teach Next",
+                "body": (
+                    f"Teach {target_skill}. "
+                    + (
+                        f"Address the supported prerequisite content first: {prereq_text}. "
+                        "Then reconnect that foundation to the current target skill."
+                        if isinstance(missing_prereqs, list) and missing_prereqs
+                        else
+                        "Emphasize the mathematical meaning and representation before moving to a procedure."
+                    )
+                ),
             },
             {
-                "title": "Diagnostic question",
-                "body": diagnostic_question,
+                "title": "Ask Next",
+                "body": (
+                    f"After teaching {target_skill}, ask the student to explain or "
+                    "demonstrate the key relationship independently and justify why it works."
+                ),
             },
             {
-                "title": "Mini practice task",
-                "body": practice_task,
+                "title": "Mini Practice",
+                "body": (
+                    f"Practice {target_skill} with 3 short tasks: "
+                    "1) one guided/represented example, "
+                    "2) one parallel problem with different numbers or context, and "
+                    "3) one independent transfer problem."
+                ),
             },
         ],
         "contextualized_teaching_insight": _fallback_contextualized_teacher_insight(student),
