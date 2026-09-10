@@ -755,47 +755,6 @@ def render():
                 )
 
     # ---------------------------------------------------------
-    # Average mastery by skill
-    # ---------------------------------------------------------
-    st.divider()
-    st.subheader("Average Mastery by Skill")
-
-    average_rows = []
-
-    for skill, scores in mastery_values_by_skill.items():
-        if not scores:
-            continue
-
-        average_rows.append(
-            {
-                "Skill": skill,
-                "Average mastery": round(
-                    sum(scores) / len(scores)
-                ),
-            }
-        )
-
-    if average_rows:
-        average_df = pd.DataFrame(
-            average_rows
-        ).sort_values(
-            "Average mastery",
-            ascending=True,
-        )
-
-        average_df["Skill label"] = average_df["Skill"].apply(
-            lambda text: str(text)[:18] + "..."
-            if len(str(text)) > 18
-            else str(text)
-        )
-
-        st.bar_chart(
-            average_df.set_index("Skill label")[["Average mastery"]]
-        )
-    else:
-        st.info("No mastery data is available yet.")
-
-    # ---------------------------------------------------------
     # Suggested small groups
     # ---------------------------------------------------------
     st.divider()
