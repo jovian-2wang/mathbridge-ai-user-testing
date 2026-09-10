@@ -124,7 +124,9 @@ def _expand_parent_topic_name(value: Any) -> str:
     def repl(match: re.Match) -> str:
         code = match.group(0).upper()
         name = _PARENT_TOPIC_NAMES.get(code, "")
-        return f"{code} — {name}" if name else code
+        # Parent-facing UI shows only the readable curriculum topic.
+        # Internal IDs such as G6.M2.R1 stay hidden from parents.
+        return name if name else code
 
     return pattern.sub(repl, text)
 
