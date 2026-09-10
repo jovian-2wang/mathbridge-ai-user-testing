@@ -68,7 +68,11 @@ from ai.source_task_repository import (
     get_runtime_source_task_graph,
     record_source_task_answer_evidence,
 )
-from ui.voice_support import render_listen_control
+from ui.voice_support import (
+    VOICE_AUTOREAD_KINDS,
+    VOICE_MANUAL_KINDS,
+    render_listen_control,
+)
 
 
 # Keep the student-facing language selector explicit in this file.  The tutor
@@ -81,6 +85,11 @@ STUDENT_LANGUAGE_MODE_OPTIONS = [
     "English/Spanish",
     "English/Chinese",
 ]
+
+# If the learner enables reading support, keep it active for every
+# MathBridge-generated spoken response kind for the whole session/profile.
+# Student-authored chat messages are never rendered through the voice control.
+VOICE_AUTOREAD_KINDS.update(VOICE_MANUAL_KINDS)
 
 
 
@@ -1720,11 +1729,14 @@ def _render_contextualization_setup(
 
             st.markdown("**🔊 Reading Support**")
             auto_read_new_questions = st.checkbox(
-                "Automatically read new questions aloud",
+                "Automatically read MathBridge responses aloud",
                 value=bool(learner.get("auto_read_new_questions", False)),
                 help=(
-                    "Optional. Questions can always be read manually with the "
-                    "🔊 Listen button. Voice is reading support and does not count as a math hint."
+                    "When enabled, MathBridge keeps reading its own questions, "
+                    "hints, explanations, diagnostic prompts, remediation, and "
+                    "other tutor responses aloud. The student's own typed replies "
+                    "are never read automatically. Voice is reading support and "
+                    "does not count as a math hint."
                 ),
             )
 
@@ -2093,8 +2105,15 @@ def render():
             with st.chat_message(message["role"]):
                 st.markdown(_student_chat_markdown(message["content"]))
 
-                voice_kind = str(message.get("voice_kind") or "").strip()
-                if voice_kind:
+                # Voice belongs to MathBridge-generated content, not the
+                # learner's own typed chat messages. Preserve specialized kinds
+                # when present; otherwise every assistant response is a normal
+                # spoken instruction.
+                if message.get("role") == "assistant":
+                    voice_kind = str(
+                        message.get("voice_kind") or "instruction"
+                    ).strip() or "instruction"
+
                     render_listen_control(
                         message.get("content", ""),
                         key=f"{student_id}_{message_index}",
