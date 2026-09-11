@@ -190,6 +190,79 @@ def _student_auto_read_new_questions(student: dict) -> bool:
     return bool(learner.get("auto_read_new_questions", False))
 
 
+
+def _show_center_processing_overlay():
+    """UI-only center-screen processing indicator for one tutor turn."""
+    placeholder = st.empty()
+    placeholder.markdown(
+        """
+        <style>
+        @keyframes mathbridge_processing_spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .mathbridge-processing-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(255, 255, 255, 0.40);
+            z-index: 9998;
+            pointer-events: none;
+        }
+
+        .mathbridge-processing-card {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 9999;
+            min-width: 300px;
+            max-width: 420px;
+            padding: 26px 34px;
+            border-radius: 18px;
+            background: rgba(255, 255, 255, 0.98);
+            border: 1px solid rgba(15, 23, 42, 0.10);
+            box-shadow: 0 18px 50px rgba(15, 23, 42, 0.18);
+            text-align: center;
+            pointer-events: none;
+        }
+
+        .mathbridge-processing-spinner {
+            width: 42px;
+            height: 42px;
+            margin: 0 auto 14px auto;
+            border: 4px solid #e5e7eb;
+            border-top-color: #ff4b4b;
+            border-radius: 50%;
+            animation: mathbridge_processing_spin 0.8s linear infinite;
+        }
+
+        .mathbridge-processing-title {
+            font-size: 1.08rem;
+            font-weight: 700;
+            color: #111827;
+            margin-bottom: 5px;
+        }
+
+        .mathbridge-processing-subtitle {
+            font-size: 0.92rem;
+            color: #6b7280;
+        }
+        </style>
+
+        <div class="mathbridge-processing-backdrop"></div>
+        <div class="mathbridge-processing-card" role="status" aria-live="polite">
+            <div class="mathbridge-processing-spinner"></div>
+            <div class="mathbridge-processing-title">MathBridge is thinking…</div>
+            <div class="mathbridge-processing-subtitle">Preparing your next step</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    return placeholder
+
+
+
 def _student_chat_markdown(text: str) -> str:
     """Render chat text without treating currency dollar signs as LaTeX."""
     value = str(text or "")
@@ -238,11 +311,11 @@ def _source_task_label(row: dict) -> str:
 
 
 def _source_task_student_prompt(task: dict) -> str:
-    """Render all student-facing facts stored in an approved source task.
+    """Render complete student-safe facts from an approved source task.
 
-    The renderer does not invent missing numbers or reconstruct a textbook
-    problem. It only exposes factual, student-safe fields already present in
-    ``task_spec`` while withholding answer/validator/teacher-only fields.
+    This does not invent task data. It only exposes student-facing structured
+    fields already stored in ``task_spec`` and withholds answer/validator/
+    teacher-only fields.
     """
     spec = task.get("task_spec") or {}
     spec = spec if isinstance(spec, dict) else {}
@@ -272,17 +345,15 @@ def _source_task_student_prompt(task: dict) -> str:
             return "; ".join(parts)
 
         if isinstance(value, (list, tuple)):
-            rendered_items = [
+            items = [
                 _render_value(item, depth=depth + 1)
                 for item in value
                 if _nonempty(item)
             ]
-            rendered_items = [item for item in rendered_items if item]
-            return " | ".join(rendered_items)
+            return " | ".join(item for item in items if item)
 
         return str(value).strip()
 
-    # Never expose answer keys, validators, diagnosis rules, teacher notes, etc.
     blocked_key_tokens = (
         "answer",
         "solution",
@@ -298,13 +369,16 @@ def _source_task_student_prompt(task: dict) -> str:
         "mastery",
         "score",
         "internal",
+        "storage_policy",
+        "source_task_type",
+        "representation",
     )
 
     def _student_safe_key(key: str) -> bool:
         normalized = str(key or "").strip().casefold()
-        if not normalized:
-            return False
-        return not any(token in normalized for token in blocked_key_tokens)
+        return bool(normalized) and not any(
+            token in normalized for token in blocked_key_tokens
+        )
 
     lines = [str(task.get("canonical_title") or "Reviewed class task")]
 
@@ -312,31 +386,25 @@ def _source_task_student_prompt(task: dict) -> str:
     if context:
         lines.append(context)
 
-    # Aggregate all of the established structured fact fields instead of
-    # stopping at the first one that exists.
     established_fact_keys = (
         "givens",
         "base_pair",
         "given_statements",
         "subtasks",
         "graph_sets",
+        "models",
+        "rates",
         "options",
     )
-    rendered_sections = set()
 
     for key in established_fact_keys:
         value = spec.get(key)
         if not _nonempty(value):
             continue
         rendered = _render_value(value)
-        if not rendered:
-            continue
-        lines.append(f"{_label(key)}: {rendered}")
-        rendered_sections.add(key)
+        if rendered:
+            lines.append(f"{_label(key)}: {rendered}")
 
-    # Approved source tasks can carry their givens under task-specific field
-    # names (for example a list of models/rates). Show those values generically
-    # instead of hard-coding a particular textbook problem or object type.
     reserved = {
         "context",
         "required_actions",
@@ -350,7 +418,6 @@ def _source_task_student_prompt(task: dict) -> str:
             continue
         if not _student_safe_key(key):
             continue
-
         rendered = _render_value(value)
         if rendered:
             lines.append(f"{_label(key)}: {rendered}")
@@ -3797,6 +3864,10 @@ def _evaluate_pending_scaffold_answer(user_text: str) -> dict:
 
 
 def _reply(user_text: str, student_record: dict | None = None):
+    # Show a prominent processing state for the full MathBridge turn.
+    # This is UI only and adds no model/database/diagnosis/visual call.
+    _show_center_processing_overlay()
+
     timings = {}
     total_start = time.perf_counter()
 
