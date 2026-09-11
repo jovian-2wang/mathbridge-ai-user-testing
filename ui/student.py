@@ -190,6 +190,79 @@ def _student_auto_read_new_questions(student: dict) -> bool:
     return bool(learner.get("auto_read_new_questions", False))
 
 
+
+def _show_center_processing_overlay():
+    """Show a prominent center-screen processing indicator for one tutor turn."""
+    placeholder = st.empty()
+    placeholder.markdown(
+        """
+        <style>
+        @keyframes mathbridge_processing_spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .mathbridge-processing-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(255, 255, 255, 0.38);
+            z-index: 9998;
+            pointer-events: none;
+        }
+
+        .mathbridge-processing-card {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 9999;
+            min-width: 300px;
+            max-width: 420px;
+            padding: 26px 34px;
+            border-radius: 18px;
+            background: rgba(255, 255, 255, 0.98);
+            border: 1px solid rgba(15, 23, 42, 0.10);
+            box-shadow: 0 18px 50px rgba(15, 23, 42, 0.18);
+            text-align: center;
+            pointer-events: none;
+        }
+
+        .mathbridge-processing-spinner {
+            width: 42px;
+            height: 42px;
+            margin: 0 auto 14px auto;
+            border: 4px solid #e5e7eb;
+            border-top-color: #ff4b4b;
+            border-radius: 50%;
+            animation: mathbridge_processing_spin 0.8s linear infinite;
+        }
+
+        .mathbridge-processing-title {
+            font-size: 1.08rem;
+            font-weight: 700;
+            color: #111827;
+            margin-bottom: 5px;
+        }
+
+        .mathbridge-processing-subtitle {
+            font-size: 0.92rem;
+            color: #6b7280;
+        }
+        </style>
+
+        <div class="mathbridge-processing-backdrop"></div>
+        <div class="mathbridge-processing-card" role="status" aria-live="polite">
+            <div class="mathbridge-processing-spinner"></div>
+            <div class="mathbridge-processing-title">MathBridge is thinking…</div>
+            <div class="mathbridge-processing-subtitle">Preparing your next step</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    return placeholder
+
+
+
 def _student_chat_markdown(text: str) -> str:
     """Render chat text without treating currency dollar signs as LaTeX."""
     value = str(text or "")
@@ -3703,6 +3776,10 @@ def _evaluate_pending_scaffold_answer(user_text: str) -> dict:
 
 
 def _reply(user_text: str, student_record: dict | None = None):
+    # UI-only feedback: show immediately and keep it visible until this turn
+    # completes and Streamlit reruns. No extra model/database call is added.
+    _show_center_processing_overlay()
+
     timings = {}
     total_start = time.perf_counter()
 
