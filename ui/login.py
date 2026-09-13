@@ -5,6 +5,7 @@ import html
 import json
 import os
 import time
+import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -122,6 +123,12 @@ for _idx in range(1, 21):
             ],
         },
     )
+
+
+MANAGED_FAMILY_TEST_USERS = {
+    *(f"student{idx:02d}" for idx in range(1, 21)),
+    *(f"parent{idx:02d}" for idx in range(1, 21)),
+}
 
 
 _LOGIN_STYLE = """
@@ -407,16 +414,30 @@ def load_demo_users():
     DEMO_USERS_PATH.parent.mkdir(parents=True, exist_ok=True)
 
     if not DEMO_USERS_PATH.exists():
-        save_demo_users(DEFAULT_DEMO_USERS)
-        return dict(DEFAULT_DEMO_USERS)
+        users = dict(DEFAULT_DEMO_USERS)
+        save_demo_users(users)
+        return users
 
     with open(DEMO_USERS_PATH, "r", encoding="utf-8") as f:
         users = json.load(f)
 
     changed = False
+
+    # Keep legacy/demo accounts exactly as they are if they already exist,
+    # but add any that are missing.
     for username, default_record in DEFAULT_DEMO_USERS.items():
         if username not in users:
             users[username] = default_record
+            changed = True
+
+    # The 20 Student + 20 Parent test accounts are managed by this release.
+    # Force their credentials/mapping to match the code so a stale
+    # demo_users.json from a previous deployment cannot leave an old password
+    # behind while still showing the account on the page.
+    for username in MANAGED_FAMILY_TEST_USERS:
+        expected = DEFAULT_DEMO_USERS[username]
+        if users.get(username) != expected:
+            users[username] = expected
             changed = True
 
     if changed:
@@ -765,14 +786,24 @@ def _render_public_testing_info(users: dict):
     )
 
 
+def _normalize_login_text(value: str, *, strip: bool = True) -> str:
+    text = unicodedata.normalize("NFKC", str(value or ""))
+    return text.strip() if strip else text
+
+
 def _validate_login(users: dict, username: str, password: str) -> tuple[bool, dict]:
-    user_record = users.get(str(username or "").strip())
+    normalized_username = _normalize_login_text(username).lower()
+    user_record = users.get(normalized_username)
 
     if not isinstance(user_record, dict):
         return False, {}
 
-    expected_password = str(user_record.get("password", ""))
-    return hmac.compare_digest(str(password or ""), expected_password), user_record
+    # These are visible testing credentials, not production Auth passwords.
+    # Normalize full-width characters and accidental copy/paste whitespace so
+    # the displayed credential and the submitted credential compare reliably.
+    supplied_password = _normalize_login_text(password)
+    expected_password = _normalize_login_text(user_record.get("password", ""))
+    return hmac.compare_digest(supplied_password, expected_password), user_record
 
 
 def render_login():
@@ -797,7 +828,7 @@ def render_login():
         submitted = st.form_submit_button("Log in")
 
     if submitted:
-        normalized_username = str(username or "").strip()
+        normalized_username = _normalize_login_text(username).lower()
         is_valid, user_record = _validate_login(users, normalized_username, password)
 
         if is_valid:
