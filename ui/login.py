@@ -747,7 +747,8 @@ def render_login():
     users = load_demo_users()
 
     _render_hero()
-    _render_public_testing_info(users)
+    if _public_testing_mode():
+        _render_public_testing_info(users)
 
     st.subheader("Sign in")
     st.caption(
