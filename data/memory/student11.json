@@ -1,0 +1,59 @@
+{
+  "student_id": "student11",
+  "name": "Student 11",
+  "current_topic": "",
+  "context_profile": {
+    "learner": {
+      "grade_level": "6",
+      "language_preference": "English",
+      "reading_level": "Grade 6",
+      "math_confidence": "medium",
+      "learning_style": [
+        "visual",
+        "step-by-step",
+        "real-life examples"
+      ]
+    },
+    "interests": [],
+    "real_world_contexts": [],
+    "learning_needs": [],
+    "curriculum_scope": {
+      "grade": "6",
+      "unit": "Ratios, rates, and fraction reasoning",
+      "current_objective": ""
+    },
+    "contextualization_strategy": {
+      "tone": "friendly Socratic tutor",
+      "example_style": "Use familiar contexts only when they naturally support the problem.",
+      "visual_style": "Use diagrams when they support mathematical understanding.",
+      "avoid": [
+        "revealing final answers too early",
+        "forced personalization",
+        "overly abstract explanations"
+      ]
+    }
+  },
+  "sessions": [],
+  "mastery_history": [],
+  "current_signals": {},
+  "signals_history": [],
+  "mastery": {
+    "Fraction comparison": 50,
+    "Equivalent fractions": 50,
+    "Fraction addition": 50,
+    "Dividing fractions": 50,
+    "Ratios": 50,
+    "Unit rates": 50,
+    "Fraction-decimal relationships": 50,
+    "Data and statistics": 50,
+    "Word problems": 50
+  },
+  "weekly_summary": {
+    "topics": "",
+    "what_went_well": "",
+    "needs_support": "",
+    "try_at_home": "",
+    "encouragement": ""
+  },
+  "insights": []
+}
