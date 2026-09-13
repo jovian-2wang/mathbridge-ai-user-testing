@@ -89,6 +89,40 @@ DEFAULT_DEMO_USERS = {
     },
 }
 
+# Ensure the 20 production-test student/parent pairs are part of the
+# built-in account registry as well as demo_users.json.  This makes login
+# self-healing if a deployment starts with an older/missing demo_users.json.
+for _idx in range(1, 21):
+    _n = f"{_idx:02d}"
+    _student_username = f"student{_n}"
+    _parent_username = f"parent{_n}"
+    _student_display = f"Student {_n}"
+    _memory_file = f"student{_n}.json"
+
+    DEFAULT_DEMO_USERS.setdefault(
+        _student_username,
+        {
+            "password": f"MBStudent{_n}@26",
+            "role": "Student",
+            "display_name": _student_display,
+            "memory_file": _memory_file,
+        },
+    )
+    DEFAULT_DEMO_USERS.setdefault(
+        _parent_username,
+        {
+            "password": f"MBParent{_n}@26",
+            "role": "Parent",
+            "display_name": f"{_student_display}'s Parent",
+            "children": [
+                {
+                    "name": _student_display,
+                    "memory_file": _memory_file,
+                }
+            ],
+        },
+    )
+
 
 _LOGIN_STYLE = """
 <style>
@@ -702,7 +736,7 @@ def _render_public_testing_info(users: dict):
             st.caption("Use any student account to try the tutoring chat and learner profile.")
             for username in student_users:
                 _render_user_credentials(username, users[username])
-            st.info("All three student accounts can be used freely for testing.")
+            st.info(f"All {len(student_users)} student accounts can be used freely for testing.")
 
     with c2:
         with st.container(border=True):
