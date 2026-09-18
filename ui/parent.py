@@ -83,6 +83,7 @@ def _render_parent_voice(
         language_preference=language_mode,
         auto_read_enabled=False,
         student_id=student_id,
+        compact=True,
     )
 
 

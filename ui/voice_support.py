@@ -605,6 +605,7 @@ def render_listen_control(
     auto_read_enabled: bool = False,
     student_id: str | None = None,
     label: str = "🔊 Listen",
+    compact: bool = False,
 ) -> bool:
     """Render per-message read-aloud controls.
 
@@ -683,13 +684,22 @@ def render_listen_control(
         first_label, first_locale, first_visible = first
         second_label, second_locale, second_visible = second
 
-        col_first, col_second, col_stop = st.columns([1, 1, 0.8])
+        if compact:
+            # Parent view: keep voice controls visually secondary and close to
+            # the text instead of stretching them across the whole page.
+            first_label = first_label.replace("🔊 ", "")
+            second_label = second_label.replace("🔊 ", "")
+            col_first, col_second, col_stop, _voice_spacer = st.columns(
+                [0.75, 0.75, 0.45, 5.0]
+            )
+        else:
+            col_first, col_second, col_stop = st.columns([1, 1, 0.8])
 
         with col_first:
             first_clicked = st.button(
                 first_label,
                 key=f"listen_en_{key}_{content_id}",
-                use_container_width=True,
+                use_container_width=not compact,
                 help=(
                     "Read only the English part aloud. Starting it interrupts "
                     "any voice that is currently playing."
@@ -700,7 +710,7 @@ def render_listen_control(
             second_clicked = st.button(
                 second_label,
                 key=f"listen_second_{key}_{content_id}",
-                use_container_width=True,
+                use_container_width=not compact,
                 help=(
                     "Read only this language aloud. Starting it interrupts "
                     "any voice that is currently playing."
@@ -709,9 +719,9 @@ def render_listen_control(
 
         with col_stop:
             stop_clicked = st.button(
-                "⏹ Stop",
+                "⏹" if compact else "⏹ Stop",
                 key=f"stop_{key}_{content_id}",
-                use_container_width=True,
+                use_container_width=not compact,
                 help="Stop the current reading immediately.",
             )
 
@@ -766,13 +776,17 @@ def render_listen_control(
     # bilingual modes. Therefore the single-language control is always English.
     play_label = "🔊 English"
 
-    col_play, col_stop = st.columns([1, 0.8])
+    if compact:
+        play_label = play_label.replace("🔊 ", "")
+        col_play, col_stop, _voice_spacer = st.columns([0.75, 0.45, 5.75])
+    else:
+        col_play, col_stop = st.columns([1, 0.8])
 
     with col_play:
         clicked = st.button(
             play_label,
             key=f"listen_{key}_{content_id}",
-            use_container_width=True,
+            use_container_width=not compact,
             help=(
                 "Read this learning content aloud. Starting it interrupts "
                 "any voice that is currently playing."
@@ -781,9 +795,9 @@ def render_listen_control(
 
     with col_stop:
         stop_clicked = st.button(
-            "⏹ Stop",
+            "⏹" if compact else "⏹ Stop",
             key=f"stop_{key}_{content_id}",
-            use_container_width=True,
+            use_container_width=not compact,
             help="Stop the current reading immediately.",
         )
 
