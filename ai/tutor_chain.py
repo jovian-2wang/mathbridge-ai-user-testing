@@ -481,6 +481,9 @@ def _source_task_tutor_context(
             if isinstance(item, dict) and item.get("visual_id")
         ],
         "active_hint": active_hint or {},
+        # Supply authored support content to the existing wording call. The
+        # workflow still decides which of these records is permitted now.
+        "hints": source_task.get("hints") or [],
         "evidence_rules": source_task.get("evidence_rules") or [],
         "learning_workflow": workflow or {},
         "current_learning_step": current_step(workflow, learning_state),
@@ -874,6 +877,29 @@ def _build_messages(
         active_grade_level=str(active_grade_level or "6").strip() or "6",
         curriculum_context=context,
     )
+    if runtime_mode == "course_task":
+        system += (
+            "\n\nCOURSE TASK RESPONSE COMPOSITION (overrides the generic parallel-example advice):\n"
+            "For an example, explanation, clarification, or request to understand the "
+            "current relationship, use the CURRENT task's quantities and objects first. "
+            "Do not invent unrelated numbers or objects automatically. Use a separate "
+            "parallel example only if the current task cannot clearly illustrate the "
+            "concept, or the reviewed workflow explicitly requires one. Preserve the "
+            "unsolved-task and correct-answer stopping rules.\n"
+            "Write ONE coherent student-facing answer in the existing answer field. "
+            "For instructional support, use the learning_workflow's support_requested "
+            "step and its authored scaffold, hint and vocabulary records as binding "
+            "content constraints. Respect the allowed hint level, vocabulary check, "
+            "misconception/prerequisite question and requested representation; do not "
+            "choose a different step or solve beyond the permitted support. Incorporate "
+            "the required vocabulary meaning and guiding question naturally into the "
+            "same explanation, rather than adding a second teaching block. Do not "
+            "append a separate 'Here is one math word that can help' paragraph. "
+            "Runtime code remains authoritative for transitions and validation. "
+            "Use exactly one English section and one translated section in bilingual "
+            "mode, following the existing language contract. Do not repeat the "
+            "language sections for scaffold or vocabulary content."
+        )
     messages: list[Any] = [SystemMessage(content=system)]
     for message in history:
         content = str(message.get("content") or "")
@@ -1056,12 +1082,11 @@ def _validate_llm_curriculum_choices(
 def _retain_llm_tutoring(
     payload: dict[str, Any], tutor_answer: str
 ) -> dict[str, Any]:
-    """Keep the model's Socratic wording alongside an approved workflow step.
+    """Select one answer without altering the authoritative workflow payload.
 
-    A workflow decides *which* authored check or support comes next.  It does
-    not turn the student experience into canned text: the model's response is
-    retained, while the required database prompt remains visible and
-    authoritative.
+    The existing Tutor call receives the reviewed content constraints. Its
+    single answer is used for support turns; validation/check turns retain
+    their approved response because their verdict follows that model call.
     """
     approved_answer = str(payload.get("answer") or "").strip()
     model_answer = str(tutor_answer or "").strip()
@@ -1076,7 +1101,12 @@ def _retain_llm_tutoring(
 
     if not model_answer or model_answer == approved_answer:
         return payload
-    return {**payload, "answer": f"{model_answer}\n\n{approved_answer}"}
+    if (
+        payload.get("student_intent") in _INSTRUCTIONAL_SUPPORT_INTENTS
+        and not payload.get("is_answer_attempt")
+    ):
+        return {**payload, "answer": model_answer}
+    return payload
 
 
 _KNOWN_INTENTS = {
