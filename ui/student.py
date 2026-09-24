@@ -402,11 +402,26 @@ def _source_task_student_prompt(task: dict) -> str:
     spec = task.get("task_spec") or {}
     spec = spec if isinstance(spec, dict) else {}
 
+    # Reviewed student wording is authoritative; never reconstruct it from
+    # internal IDs, answer contracts, or validator records.
+    for owner in (task, spec):
+        for key in ("canonical_student_prompt", "student_prompt"):
+            wording = owner.get(key)
+            if isinstance(wording, str) and wording.strip():
+                return wording.strip()
+
+    def _part_label(index: int) -> str:
+        label = ""
+        while index:
+            index, remainder = divmod(index - 1, 26)
+            label = chr(97 + remainder) + label
+        return label + "."
+
     def _nonempty(value) -> bool:
         return value not in (None, "", [], {}, ())
 
     def _words(value) -> str:
-        text = str(value or "").strip().replace("_", " ").replace("-", " ")
+        text = str(value or "").strip().replace("_", " ")
         text = re.sub(r"\s+", " ", text)
         return text
 
@@ -416,15 +431,29 @@ def _source_task_student_prompt(task: dict) -> str:
         return str(value).strip()
 
     def _quantity_phrase(value) -> str:
-        return _words(value).lower()
+        return _words(value)
 
     def _render_simple(value) -> str:
+        if not _nonempty(value):
+            return ""
         if isinstance(value, dict):
+            if set(value) == {"quantity", "price"}:
+                return f"{_render_simple(value['quantity'])} costs {_render_simple(value['price'])}."
+            named = _named_quantity(value)
+            if named and set(value) <= {"name", "label", "quantity", "unit", "value", "amount"}:
+                return " ".join(named)
             parts = []
             for key, item in value.items():
-                if _nonempty(item):
-                    parts.append(f"{_words(key)} {_render_simple(item)}".strip())
-            return ", ".join(parts)
+                if not _nonempty(item):
+                    continue
+                if key in {"source_task_id", "micro_skill_id", "validator", "answer_spec", "evidence"}:
+                    continue
+                rendered = _render_simple(item)
+                if key in {"task_spec", "givens", "given", "base_pair", "graph_sets", "subtasks", "required_actions", "exact_options", "estimation_options", "estimate_options", "forward_query", "reverse_query", "text", "question", "prompt", "description"}:
+                    parts.append(rendered)
+                else:
+                    parts.append(f"{_words(key)}: {rendered}")
+            return "; ".join(parts)
         if isinstance(value, (list, tuple)):
             return ", ".join(
                 _render_simple(item)
@@ -448,7 +477,11 @@ def _source_task_student_prompt(task: dict) -> str:
             else item.get("amount")
         )
         if name not in (None, "") and value not in (None, ""):
-            return (_display_number(value), _quantity_phrase(name))
+            unit = str(item.get("unit") or "").strip()
+            label = _quantity_phrase(name)
+            if unit and unit != str(name):
+                label = f"{unit} {label}"
+            return (_display_number(value), label)
         return None
 
     def _render_base_pair(value) -> list[str]:
@@ -479,10 +512,7 @@ def _source_task_student_prompt(task: dict) -> str:
         pairs = unique
 
         if len(pairs) >= 2:
-            (value_a, name_a), (value_b, name_b) = pairs[:2]
-            return [
-                f"{value_a} {name_a} goes with {value_b} {name_b}."
-            ]
+            return [" goes with ".join(f"{number} {name}" for number, name in pairs) + "."]
 
         rendered = _render_simple(value)
         return [rendered] if rendered else []
@@ -610,12 +640,14 @@ def _source_task_student_prompt(task: dict) -> str:
         return lines
 
     def _given_text(value) -> str:
+        if not _nonempty(value):
+            return ""
         if isinstance(value, dict):
             parts = []
             for key, item in value.items():
                 if _nonempty(item):
                     parts.append(
-                        f"{_display_number(item)} {_quantity_phrase(key)}"
+                        f"{_render_simple(item)} {_quantity_phrase(key)}"
                     )
             return " and ".join(parts)
 
@@ -632,35 +664,33 @@ def _source_task_student_prompt(task: dict) -> str:
         lines = []
         for index, subtask in enumerate(subtasks, start=1):
             if isinstance(subtask, str):
-                lines.append(f"{index}. {subtask.strip()}")
+                lines.append(f"{_part_label(index)} {subtask.strip()}")
                 continue
 
             if not isinstance(subtask, dict):
                 continue
 
             given = _given_text(subtask.get("given"))
-            find = _quantity_phrase(
-                subtask.get("find")
-                or subtask.get("target")
-                or subtask.get("question")
-                or ""
-            )
+            question = str(subtask.get("question") or subtask.get("student_prompt") or "").strip()
+            find = _quantity_phrase(subtask.get("find") or subtask.get("target") or "")
             representation = _quantity_phrase(
                 subtask.get("representation") or ""
             )
 
-            if given and find:
-                sentence = f"{index}. If you know {given}, find {find}."
+            if question:
+                sentence = f"{_part_label(index)} {question}"
+                if given:
+                    sentence = f"{_part_label(index)} With {given}, {question[0].lower() + question[1:]}"
+            elif given and find:
+                sentence = f"{_part_label(index)} If you know {given}, find {find}."
             elif find:
-                sentence = f"{index}. Find {find}."
+                sentence = f"{_part_label(index)} Find {find}."
             else:
-                sentence = f"{index}. {_render_simple(subtask)}"
+                sentence = f"{_part_label(index)} {_render_simple(subtask)}"
 
             if representation:
-                if "draw" in representation:
-                    sentence += " Draw a picture or model to show your thinking."
-                else:
-                    sentence += f" Use a {representation} to show your thinking."
+                instruction = representation if representation.startswith(("draw ", "use ", "make ")) else f"Use a {representation}"
+                sentence += " " + instruction[0].upper() + instruction[1:].rstrip(".") + "."
 
             lines.append(sentence)
         return lines
@@ -668,7 +698,7 @@ def _source_task_student_prompt(task: dict) -> str:
     def _render_givens(givens) -> list[str]:
         if isinstance(givens, dict):
             return [
-                f"• {_display_number(value)} {_quantity_phrase(key)}"
+                f"• {_render_simple(value)} {_quantity_phrase(key)}"
                 for key, value in givens.items()
                 if _nonempty(value)
             ]
@@ -695,96 +725,60 @@ def _source_task_student_prompt(task: dict) -> str:
 
         lines = []
         for index, action in enumerate(actions, start=1):
-            text = _words(action)
+            text = _render_simple(action)
             if not text:
                 continue
             if text[-1] not in ".?!":
                 text += "."
-            lines.append(f"{index}. {text[0].upper() + text[1:]}")
+            lines.append(f"{_part_label(index)} {text[0].upper() + text[1:]}")
         return lines
 
-    title = str(
-        task.get("canonical_title")
-        or "Course problem"
-    ).strip()
-
-    lines = [title, ""]
-
+    lines = []
     context = str(spec.get("context") or "").strip()
     if context:
-        lines.append(context)
-        lines.append("")
+        lines.extend([context, ""])
 
-    graph_lines = _render_graph_sets(spec.get("graph_sets"))
-    if graph_lines:
-        lines.append("Look at these relationships:")
-        lines.extend(graph_lines)
-
-    base_pair_lines = _render_base_pair(spec.get("base_pair"))
-    if base_pair_lines:
-        lines.append("Start with this relationship:")
-        lines.extend(f"• {line}" for line in base_pair_lines)
-        lines.append("")
-
-    givens_lines = _render_givens(spec.get("givens"))
-    if givens_lines:
-        lines.append("What you know:")
-        lines.extend(givens_lines)
-        lines.append("")
-
-    statement_lines = _render_givens(spec.get("given_statements"))
-    if statement_lines:
-        lines.append("Read these statements:")
-        lines.extend(statement_lines)
-        lines.append("")
-
-    subtask_lines = _render_subtasks(spec.get("subtasks"))
-    if subtask_lines:
-        lines.append("Try these:")
-        lines.extend(subtask_lines)
-        lines.append("")
-
-    # Keep rates/options/models if they exist, but do not dump raw Python-like
-    # metadata. They are shown as short student-facing bullets.
-    for key, heading in (
-        ("rates", "Rates to compare:"),
-        ("options", "Choices:"),
-        ("models", "Models to use:"),
+    for values in (
+        _render_base_pair(spec.get("base_pair")),
+        _render_givens(spec.get("givens")),
+        _render_givens(spec.get("given_statements")),
     ):
+        if values:
+            lines.extend(values)
+            lines.append("")
+
+    # Quantities and alternatives come before the questions that use them.
+    for key in ("sizes", "prices", "quantities", "rates", "exact_options", "options",
+                "estimation_options", "estimate_options", "estimates", "models"):
         value = spec.get(key)
         if not _nonempty(value):
             continue
-
-        lines.append(heading)
-        if isinstance(value, (list, tuple)):
-            for item in value:
-                rendered = _render_simple(item)
-                if rendered:
-                    lines.append(f"• {rendered}")
-        else:
-            rendered = _render_simple(value)
+        if key in {"estimation_options", "estimate_options", "estimates"}:
+            lines.append("For an estimate, use:")
+        elif key == "models":
+            lines.append("Use the following models:")
+        for item in value if isinstance(value, (list, tuple)) else [value]:
+            rendered = _render_simple(item)
             if rendered:
                 lines.append(f"• {rendered}")
         lines.append("")
 
+    lines.extend(_render_graph_sets(spec.get("graph_sets")))
+    question = str(spec.get("question") or "").strip()
+    if question:
+        lines.extend([question, ""])
+    lines.extend(_render_subtasks(spec.get("subtasks")))
     actions = _render_actions(spec.get("required_actions"))
     if actions:
-        lines.append("Your job:")
-        lines.extend(actions)
-    elif not (
-        graph_lines
-        or subtask_lines
-        or givens_lines
-        or statement_lines
-        or base_pair_lines
-    ):
-        # Conservative fallback for an unusual approved task shape.
-        safe_context = str(
-            task.get("task_summary")
-            or "Read the problem carefully and explain your thinking."
-        ).strip()
-        lines.append("Your job:")
-        lines.append(safe_context)
+        lines.append("")
+        # These are approved instructions, not another numbered task list.
+        lines.extend(re.sub(r"^[a-z]+\.\s*", "", action) for action in actions)
+    elif not question and not spec.get("subtasks") and not spec.get("graph_sets"):
+        summary = str(task.get("task_summary") or "").strip()
+        if summary and summary != context:
+            lines.extend(["", summary])
+    if not any(str(line).strip() for line in lines):
+        lines.append(str(task.get("task_summary") or "Read the problem carefully and explain your thinking.").strip())
 
     # Remove repeated blank lines while keeping section spacing readable.
     cleaned = []
@@ -1537,7 +1531,7 @@ def _localized_source_task_prompt(task: dict) -> str:
         language_preference,
         context_note=(
             "student-facing wording for an approved Grade 6 Course Mode math task. "
-            "Keep the short headings, bullets, and child-friendly sentences. "
+            "Keep the situation-to-question flow, ordered questions, and concise sentences. "
             "Preserve every number, quantity label, choice, and mathematical relationship. "
             "Do NOT turn the text back into database field names such as X Axis, "
             "Forward Query, Base Pair, Given Statements, or Subtasks."
