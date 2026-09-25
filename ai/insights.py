@@ -28,6 +28,19 @@ Skill diagnosis rules:
 - Keep language professional and concise.
 
 Teacher recommendation semantics:
+- When teacher_plan_context is supplied, it is the authoritative snapshot for
+  THIS displayed Teacher Plan. Use its learning_focus, selected_micro_skill_id,
+  status/reason, evidence_summary, diagnosis, source_signals, and recent_skill_records.
+- In course mode, base all three cards on that selected skill. If historical_selection
+  is true, do not replace it with an unrelated latest topic from current_signals.
+- Use the recorded amounts of independent/supported work and the student's actual
+  responses to decide what support to suggest. Do not invent student performance.
+- In general mode, discuss only the saved tutoring topic and responses. Do not
+  assign a course/micro-skill, mastery, prerequisite deficit, or STAAR alignment.
+  Broad stored mastery values are not evidence of a confirmed gap in this mode.
+- Keep action_plan titles EXACTLY Teach Next, Ask Next, and Mini Practice in every
+  language. Titles are structural lookup keys, not translatable report prose.
+  Only their body fields follow bilingual language instructions.
 - The three action_plan cards are an INSTRUCTIONAL PLAN, not copies of diagnosis
   fields and not generic support reminders.
 - ``Teach Next`` must state the specific mathematical course content the teacher
@@ -216,7 +229,7 @@ def _compact_student_context(student: dict) -> dict:
             }
         )
 
-    return {
+    context = {
         "student_id": student.get("student_id"),
         "name": student.get("name"),
         "current_topic": student.get("current_topic"),
@@ -230,6 +243,11 @@ def _compact_student_context(student: dict) -> dict:
         "weekly_summary": student.get("weekly_summary") or {},
         "context_profile": get_context_profile(student),
     }
+
+    # Teacher-only optional context; Parent callers keep their previous payload.
+    if isinstance(student.get("teacher_plan_context"), dict):
+        context["teacher_plan_context"] = student["teacher_plan_context"]
+    return context
 
 
 def _student_language_mode(student: dict) -> str:
@@ -329,38 +347,38 @@ def _enforce_strings_in_payload(value: Any, language_mode: str, context_note: st
     return value
 
 def generate_teacher_insights(student: dict) -> dict[str, Any]:
-    """
-    Generate teacher-facing instructional insights.
-
-    The agent uses LLM reasoning over recent signals and mastery history. If the
-    LLM is unavailable, the function falls back to a deterministic summary so the
-    app still runs.
-    """
-
+    """Generate one insight report for the supplied selected-skill snapshot."""
+    stage = "generate"
     try:
         payload = _llm_json(_TEACHER_PROMPT, student)
+        stage = "normalize"
         normalized = _normalize_teacher_payload(payload)
-
         if normalized:
             if not normalized.get("contextualized_teaching_insight"):
                 normalized["contextualized_teaching_insight"] = _fallback_contextualized_teacher_insight(student)
-            normalized["generated_by"] = "Teacher Insight Agent"
-            return _enforce_strings_in_payload(
-                normalized,
-                _student_language_mode(student),
-                "teacher insight",
+            stage = "localize"
+            result = _enforce_strings_in_payload(
+                normalized, _student_language_mode(student), "teacher insight",
             )
-
-    except Exception:
-        pass
+            # Source metadata is not prose and must not trigger translation calls.
+            result["generated_by"] = "Teacher Insight Agent"
+            return result
+        print("TEACHER INSIGHT FALLBACK: empty_or_invalid_action_plan", flush=True)
+    except Exception as exc:
+        # Do not log secrets, prompts, or student responses.
+        print(f"TEACHER INSIGHT ERROR: stage={stage} type={type(exc).__name__}", flush=True)
 
     fallback = _fallback_teacher_insights(student)
-    fallback["generated_by"] = "Fallback teacher summary"
-    return _enforce_strings_in_payload(
-        fallback,
-        _student_language_mode(student),
-        "teacher fallback",
-    )
+    try:
+        result = _enforce_strings_in_payload(
+            fallback, _student_language_mode(student), "teacher fallback",
+        )
+    except Exception as exc:
+        print(f"TEACHER INSIGHT ERROR: stage=fallback_localize type={type(exc).__name__}", flush=True)
+        # Preserve a usable, explicitly English report if translation is unavailable.
+        result = fallback
+    result["generated_by"] = "Fallback teacher summary"
+    return result
 
 
 def generate_parent_summary(student: dict, student_id: str | None = None) -> dict[str, str]:
@@ -402,32 +420,31 @@ def generate_parent_summary(student: dict, student_id: str | None = None) -> dic
 def _normalize_teacher_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(payload, dict):
         return {}
-
     action_plan = payload.get("action_plan", [])
     if not isinstance(action_plan, list):
-        action_plan = []
-
-    clean_actions = []
-    for item in action_plan[:4]:
+        return {}
+    titles = {title.casefold(): title for title in ("Teach Next", "Ask Next", "Mini Practice")}
+    actions = {}
+    for item in action_plan:
         if not isinstance(item, dict):
             continue
-        title = str(item.get("title") or "Suggested action").strip()
+        title_text = str(item.get("title") or "").strip()
+        # Recover the exact English heading from a bilingual header, never guess
+        # action semantics from list position or an unrelated translated title.
+        match = re.search(
+            r"(?im)^\s*(?:English:\s*)?(Teach Next|Ask Next|Mini Practice)\s*[:：]?\s*$",
+            title_text,
+        )
+        key = match.group(1).casefold() if match else ""
         body = str(item.get("body") or "").strip()
-        if body:
-            clean_actions.append(
-                {
-                    "title": title,
-                    "body": body,
-                }
-            )
-
-    if not clean_actions:
+        if key in titles and body:
+            actions.setdefault(key, {"title": titles[key], "body": body})
+    if len(actions) != len(titles):
         return {}
-
     return {
         "summary": str(payload.get("summary") or "").strip(),
         "priority": str(payload.get("priority") or "").strip(),
-        "action_plan": clean_actions,
+        "action_plan": [actions[key] for key in titles],
         "contextualized_teaching_insight": _normalize_contextualized_teacher_insight(
             payload.get("contextualized_teaching_insight")
         ),
@@ -611,6 +628,97 @@ def _normalize_parent_payload(payload: dict[str, Any]) -> dict[str, str]:
 
 
 def _fallback_teacher_insights(student: dict) -> dict[str, Any]:
+    """Use the displayed skill/evidence; do not invent a mathematical diagnosis."""
+    context = student.get("teacher_plan_context")
+    if not isinstance(context, dict):
+        return _legacy_fallback_teacher_insights(student)
+
+    course = context.get("mode") == "course"
+    name = str(student.get("name") or "The student")
+    target = str(context.get("learning_focus") or "the recorded tutoring topic").strip()
+    target = target.rstrip(". ")
+    evidence = context.get("evidence_summary") or {}
+    diagnosis = context.get("diagnosis") or {} if course else {}
+    source = context.get("source_signals") or {}
+    status = str(context.get("status") or "").strip()
+    reason = str(context.get("status_reason") or "").strip()
+
+    if course:
+        snapshot = (
+            f"Recorded for this skill: {evidence.get('attempts', 0)} explicit attempts, "
+            f"{evidence.get('correct', 0)} correct, {evidence.get('incorrect', 0)} incorrect; "
+            f"{evidence.get('independent_correct', 0)} independent correct and "
+            f"{evidence.get('supported', 0)} supported interactions."
+        )
+        if not evidence.get("attempts"):
+            snapshot += " No explicit scored attempt is available; support use alone is not a diagnosis."
+    else:
+        snapshot = (
+            f"{context.get('history_count', 0)} saved tutoring records are available. "
+            "They are not linked here to a reviewed course skill."
+        )
+
+    next_move = str(diagnosis.get("specific_teacher_action") or "").strip()
+    question = str(diagnosis.get("next_diagnostic_question") or "").strip()
+    practice = str(diagnosis.get("practice_task") or "").strip()
+    if not next_move:
+        next_move = (
+            "Begin with the student's saved explanation and model one step before "
+            "asking the student to continue independently."
+        )
+    if not question:
+        question = (
+            f"For {target}, what do the quantities mean, and why does your first step work?"
+        )
+    if not practice:
+        if evidence.get("independent_correct", 0):
+            practice = (
+                "Use one independent problem on the same learning focus, then one "
+                "application in a different context. Review a represented example only if needed."
+            )
+        else:
+            practice = (
+                "Use one guided example, a similar item for the student to finish, and "
+                "one independent item on the same learning focus."
+            )
+    uncertainty = reason or (status if course else "No course-level diagnosis is assigned.")
+    watch = (
+        f"For {target}, check whether the next response explains the method without "
+        "additional support. Compare it with this record: " + snapshot
+    )
+    last_message = str(source.get("student_message") or "").strip()
+    if last_message:
+        watch += f" The latest relevant saved response was: {last_message[:400]}"
+
+    profile = get_context_profile(student)
+    contexts = profile.get("interests") or profile.get("real_world_contexts") or []
+    if isinstance(contexts, str):
+        contexts = [contexts]
+    contexts = [str(value).strip() for value in contexts if str(value).strip()][:3]
+    contextualized = {
+        "summary": f"Keep any context adaptation focused on {target}.",
+        "recommended_contexts": contexts,
+        "support_style": "Use the support preferences in the supplied learner profile.",
+        "next_teacher_move": f"Teach {target}. {next_move}",
+    }
+    return {
+        "summary": f"{name}: {target}. {uncertainty} {snapshot}",
+        "priority": f"{target}. {uncertainty}",
+        "action_plan": [
+            {"title": "Teach Next", "body": f"Teach {target}. {next_move} {snapshot}"},
+            {"title": "Ask Next", "body": question},
+            {"title": "Mini Practice", "body": f"Practice {target}. {practice}"},
+        ],
+        "contextualized_teaching_insight": contextualized,
+        "small_grouping": (
+            f"Consider a short group focused on {target} for {name}; "
+            "verify other students' records before choosing peers."
+        ),
+        "watch_for": watch,
+    }
+
+
+def _legacy_fallback_teacher_insights(student: dict) -> dict[str, Any]:
     name = student.get("name", "The student")
     signals = student.get("current_signals") or {}
     topic = (
