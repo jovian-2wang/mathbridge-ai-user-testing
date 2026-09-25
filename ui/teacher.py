@@ -148,7 +148,7 @@ def _cached_teacher_insights(student_json: str) -> dict:
     )
 
 
-def _student_json_for_agent(student: dict) -> str:
+def _student_json_for_agent(student: dict, plan_context: dict | None = None) -> str:
     """
     Cache key for the Teacher Insight Agent.
 
@@ -167,6 +167,11 @@ def _student_json_for_agent(student: dict) -> str:
         "weekly_summary": student.get("weekly_summary") or {},
         "context_profile": get_context_profile(student),
     }
+
+    # Include selection and evidence in the existing cache key. No extra read.
+    if isinstance(plan_context, dict):
+        compact["teacher_plan_context"] = plan_context
+    compact["teacher_memory_revision"] = student.get("_storage_version")
 
     return json.dumps(
         compact,
@@ -520,61 +525,204 @@ def _render_grounded_historical_staar(
 
 
 
+def _select_teacher_plan_progress(
+    *, student_id: str, signals: dict, progress: list[dict],
+) -> dict | None:
+    """Resolve one persisted skill for the plan, insights, and progress selector."""
+    if not progress:
+        return None
+    key = f"teacher_database_micro_skill_selector_{student_id}"
+    requested = str(st.session_state.get(key) or "").strip()
+    by_id = {str(item.get("micro_skill_id") or ""): item for item in progress}
+    if requested in by_id:
+        return by_id[requested]
+    current_id = _structured_micro_skill_id(signals)
+    if current_id in by_id:
+        return by_id[current_id]
+    historical = _grounded_staar_progress_item(student_id=student_id, progress=progress)
+    # All candidates are persisted records, never an inferred concept-to-skill map.
+    return historical if historical is not None else progress[0]
+
+
+def _teacher_plan_context(
+    *, student_id: str, student: dict, signals: dict, selected: dict | None,
+) -> dict:
+    """Build read-only insight context from the already-collected progress row."""
+    history = [item for item in student.get("signals_history") or [] if isinstance(item, dict)]
+    latest = signals if signals else (history[-1] if history else {})
+    latest_topic = _first_text(latest.get("concept"), student.get("current_topic"))
+    context = {
+        "student_id": student_id,
+        "mode": "course" if selected is not None else "general",
+        "latest_topic": latest_topic,
+        "history_count": len(history),
+        "has_learning_activity": bool(signals or history or student.get("sessions")),
+        "selected_micro_skill_id": "",
+        "learning_focus": latest_topic,
+        "status": "Not linked to a reviewed course skill",
+        "status_reason": "",
+        "evidence_summary": {},
+        "diagnosis": {},
+        "prerequisite_grade": "",
+        "source_signals": dict(latest),
+        "recent_skill_records": history[-5:],
+        "evidence_records": [],
+        "historical_selection": False,
+    }
+    if selected is None:
+        return context
+    skill_id = str(selected.get("micro_skill_id") or "")
+    focus = _first_text(selected.get("label"), "The selected course skill")
+    if focus == skill_id:
+        focus = "The selected course skill"
+    context.update({
+        "has_learning_activity": True,
+        "selected_micro_skill_id": skill_id,
+        "learning_focus": focus,
+        "status": selected.get("status") or "",
+        "status_reason": selected.get("status_reason") or "",
+        "evidence_summary": dict(selected.get("evidence_summary") or {}),
+        "diagnosis": dict(selected.get("diagnosis") or {}),
+        "prerequisite_grade": selected.get("prerequisite_grade") or "",
+        "source_signals": dict(selected.get("source_signals") or {}),
+        "recent_skill_records": [
+            dict(record) for record in (selected.get("structured_records") or [])[-5:]
+            if isinstance(record, dict)
+        ],
+        "evidence_records": [
+            {key: record.get(key) for key in (
+                "id", "student_id", "micro_skill_id", "source_task_id",
+                "created_at", "correctness", "hint_level", "vocabulary_support_needed",
+            ) if key in record}
+            for record in (selected.get("evidence_rows") or [])[-5:]
+            if isinstance(record, dict)
+        ],
+        "historical_selection": skill_id != _structured_micro_skill_id(signals),
+    })
+    return context
+
+
+def _render_general_teacher_plan(
+    *, student_id: str, student: dict, signals: dict, teacher_insights: dict,
+) -> None:
+    """Show actual unaligned tutoring activity without assigning a curriculum ID."""
+    context = _teacher_plan_context(
+        student_id=student_id, student=student, signals=signals, selected=None,
+    )
+    st.subheader("General Teacher Plan")
+    if not context["has_learning_activity"]:
+        st.info("No saved tutoring activity is available for this student yet.")
+        return
+    st.caption(
+        "Based on saved tutoring activity, not a reviewed course-skill assessment. "
+        "No mastery, prerequisite-gap, or STAAR-alignment claim is made here."
+    )
+    st.write(f"**Current topic:** {context['learning_focus'] or 'Not recorded'}")
+    st.write(f"**Saved tutoring records:** {context['history_count']}")
+    latest = context["source_signals"]
+    message = _first_text(latest.get("student_message"))
+    if message:
+        st.write(f"**Latest saved student question or response:** {message}")
+    support = _first_text(latest.get("next_support"))
+    if support:
+        st.write(f"**Latest recorded support:** {support}")
+    _render_teacher_action_cards(teacher_insights)
+    watch = _first_text(teacher_insights.get("watch_for"))
+    if watch:
+        st.markdown("#### Watch Next")
+        st.write(watch)
+
+
+def _render_teacher_action_cards(teacher_insights: dict) -> None:
+    st.markdown("### Recommended Teacher Action")
+
+    recommendation_items = (
+        teacher_insights.get("action_plan")
+        if isinstance(teacher_insights.get("action_plan"), list)
+        else []
+    )
+    recommendation_by_title = {
+        str(item.get("title") or "").strip().casefold(): str(
+            item.get("body") or ""
+        ).strip()
+        for item in recommendation_items
+        if isinstance(item, dict)
+    }
+
+    teach_next = _first_text(
+        recommendation_by_title.get("teach next"),
+        "No next instructional content has been generated yet.",
+    )
+    ask_next = _first_text(
+        recommendation_by_title.get("ask next"),
+        "No aligned comprehension-check question has been generated yet.",
+    )
+    mini_practice = _first_text(
+        recommendation_by_title.get("mini practice"),
+        "No aligned mini-practice sequence has been generated yet.",
+    )
+
+    a1, a2, a3 = st.columns(3)
+
+    with a1:
+        with st.container(border=True):
+            st.markdown("#### Teach Next")
+            st.write(teach_next)
+
+    with a2:
+        with st.container(border=True):
+            st.markdown("#### Ask Next")
+            st.write(ask_next)
+
+    with a3:
+        with st.container(border=True):
+            st.markdown("#### Mini Practice")
+            st.write(mini_practice)
+
+    if teacher_insights.get("generated_by") == "Fallback teacher summary":
+        st.caption(
+            "AI recommendations are currently unavailable. These are provisional "
+            "suggestions based on the displayed learning record."
+        )
+
+
 def _render_instructional_level_and_staar_plan(
     *,
     student_id: str,
     student: dict,
     signals: dict,
     teacher_insights: dict,
+    progress: list[dict] | None = None,
+    selected_progress: dict | None = None,
 ) -> None:
-    diagnosis = _current_diagnosis(signals)
+    if progress is None:
+        progress = _collect_database_micro_skill_progress(
+            student_id=student_id, student=student, signals=signals,
+        )
+    current = selected_progress
+    if current is None:
+        current = _select_teacher_plan_progress(
+            student_id=student_id, signals=signals, progress=progress,
+        )
+    if current is None:
+        _render_general_teacher_plan(
+            student_id=student_id, student=student, signals=signals,
+            teacher_insights=teacher_insights,
+        )
+        return
 
+    latest_turn_has_structured_skill = (
+        str(current.get("micro_skill_id") or "") == _structured_micro_skill_id(signals)
+    )
     st.subheader("Current Learning Level & Teacher Plan")
     st.caption(
-        "Uses the student's saved course skill, recorded learning evidence, "
-        "and prerequisite needs."
+        "Uses the same selected course skill and recorded evidence as the "
+        "Skill Progress Overview and teacher recommendations."
     )
-
-    # Read the same DB-backed progress data used by Skill Progress Overview.
-    progress = _collect_database_micro_skill_progress(
-        student_id=student_id,
-        student=student,
-        signals=signals,
-    )
-
-    current_micro_skill_id = _structured_micro_skill_id(signals)
-    current = next(
-        (
-            item
-            for item in progress
-            if item["micro_skill_id"] == current_micro_skill_id
-        ),
-        None,
-    )
-
-    latest_turn_has_structured_skill = current is not None
-
-    # If the latest chat turn is unstructured, keep the Teacher Plan visible by
-    # grounding it in persisted structured evidence rather than hiding the whole
-    # section. This is NOT a guessed skill.
-    if current is None:
-        current = _grounded_staar_progress_item(
-            student_id=student_id,
-            progress=progress,
-        )
-
-        if current is None:
-            st.info(
-                "No saved course-skill evidence is available yet for this student. "
-                "A course-aligned learning interaction is needed before the Teacher "
-                "Plan can be displayed."
-            )
-            return
-
+    if not latest_turn_has_structured_skill:
         st.info(
-            "The latest chat turn is not linked to a saved course skill, so "
-            "the Teacher Plan below uses the student's most recent or selected "
-            "course-skill evidence."
+            "This plan uses the selected saved course skill. The student's latest "
+            "conversation may cover a different topic; it does not replace this skill's evidence."
         )
 
     # Use the persisted signals that belong to THIS displayed micro-skill.
@@ -582,11 +730,9 @@ def _render_instructional_level_and_staar_plan(
     # actions or STAAR matching for the selected/recent structured skill.
     signals_for_current = current.get("source_signals")
     signals_for_current = (
-        signals_for_current
-        if isinstance(signals_for_current, dict)
-        and signals_for_current
-        else signals
+        dict(signals_for_current) if isinstance(signals_for_current, dict) else {}
     )
+    signals_for_current.setdefault("micro_skill_id", current["micro_skill_id"])
 
     target_label = current["label"]
     status = current["status"]
@@ -797,59 +943,16 @@ def _render_instructional_level_and_staar_plan(
     # diagnosis/evidence are inputs; these three cards are the resulting
     # instructional plan, not direct copies of diagnosis fields.
     # -----------------------------------------------------------------
-    st.markdown("### Recommended Teacher Action")
-
-    recommendation_items = (
-        teacher_insights.get("action_plan")
-        if isinstance(teacher_insights.get("action_plan"), list)
-        else []
-    )
-    recommendation_by_title = {
-        str(item.get("title") or "").strip().casefold(): str(
-            item.get("body") or ""
-        ).strip()
-        for item in recommendation_items
-        if isinstance(item, dict)
-    }
-
-    teach_next = _first_text(
-        recommendation_by_title.get("teach next"),
-        "No next instructional content has been generated yet.",
-    )
-    ask_next = _first_text(
-        recommendation_by_title.get("ask next"),
-        "No aligned comprehension-check question has been generated yet.",
-    )
-    mini_practice = _first_text(
-        recommendation_by_title.get("mini practice"),
-        "No aligned mini-practice sequence has been generated yet.",
-    )
-
-    a1, a2, a3 = st.columns(3)
-
-    with a1:
-        with st.container(border=True):
-            st.markdown("#### Teach Next")
-            st.write(teach_next)
-
-    with a2:
-        with st.container(border=True):
-            st.markdown("#### Ask Next")
-            st.write(ask_next)
-
-    with a3:
-        with st.container(border=True):
-            st.markdown("#### Mini Practice")
-            st.write(mini_practice)
+    _render_teacher_action_cards(teacher_insights)
 
     small_grouping = (
         _first_text(teacher_insights.get("small_grouping"))
-        if latest_turn_has_structured_skill
+        if current is not None
         else ""
     )
     watch_for = (
         _first_text(teacher_insights.get("watch_for"))
-        if latest_turn_has_structured_skill
+        if current is not None
         else ""
     )
     if small_grouping or watch_for:
@@ -1370,6 +1473,8 @@ def _render_micro_skill_progress(
     student_id: str,
     student: dict,
     signals: dict,
+    progress: list[dict] | None = None,
+    selected_progress: dict | None = None,
 ) -> None:
     st.subheader("Skill Progress Overview")
     st.caption(
@@ -1377,11 +1482,10 @@ def _render_micro_skill_progress(
         "current learning status."
     )
 
-    progress = _collect_database_micro_skill_progress(
-        student_id=student_id,
-        student=student,
-        signals=signals,
-    )
+    if progress is None:
+        progress = _collect_database_micro_skill_progress(
+            student_id=student_id, student=student, signals=signals,
+        )
 
     if not progress:
         st.info(
@@ -1417,9 +1521,14 @@ def _render_micro_skill_progress(
     ):
         st.session_state.pop(selector_key, None)
 
+    preferred = selected_progress or _select_teacher_plan_progress(
+        student_id=student_id, signals=signals, progress=progress,
+    )
+    preferred_id = str((preferred or {}).get("micro_skill_id") or "")
     selected_id = st.selectbox(
         "Skill",
         options=option_ids,
+        index=option_ids.index(preferred_id) if preferred_id in option_ids else 0,
         format_func=lambda mid: display_lookup.get(mid, mid),
         key=selector_key,
     )
@@ -1645,8 +1754,20 @@ def render():
     mastery_history = student.get("mastery_history", [])
     student_name = student.get("name", student_id.capitalize())
 
-    teacher_insights = _cached_teacher_insights(
-        _student_json_for_agent(student)
+    # Collect once, resolve once, then generate the recommendations for that snapshot.
+    progress = _collect_database_micro_skill_progress(
+        student_id=student_id, student=student, signals=signals,
+    )
+    selected_progress = _select_teacher_plan_progress(
+        student_id=student_id, signals=signals, progress=progress,
+    )
+    plan_context = _teacher_plan_context(
+        student_id=student_id, student=student, signals=signals,
+        selected=selected_progress,
+    )
+    teacher_insights = (
+        _cached_teacher_insights(_student_json_for_agent(student, plan_context))
+        if plan_context["has_learning_activity"] else {}
     )
 
     st.subheader(f"Teacher View: {student_name}")
@@ -1659,12 +1780,17 @@ def render():
         student=student,
         signals=signals,
         teacher_insights=teacher_insights,
+        progress=progress,
+        selected_progress=selected_progress,
     )
 
-    st.divider()
-    _render_micro_skill_progress(
-        student_id=student_id,
-        student=student,
-        signals=signals,
-    )
+    if progress:
+        st.divider()
+        _render_micro_skill_progress(
+            student_id=student_id,
+            student=student,
+            signals=signals,
+            progress=progress,
+            selected_progress=selected_progress,
+        )
 
