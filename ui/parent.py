@@ -39,15 +39,15 @@ _PARENT_UI_COPY = {
             "and a short practice set with answers for the parent."
         ),
         "audio_hint": "Use the small 🔊 button beside a section to hear that section.",
-        "parent_summary": "Parent Summary",
-        "recent_learning_summary": "Recent Learning Summary",
+        "parent_summary": "Recent Learning at a Glance",
+        "recent_learning_summary": "Recent Learning at a Glance",
         "time_range": "Time range",
         "not_recorded": "Not recorded",
         "no_learning_summary": "No saved learning-period questions are available yet.",
         "how_doing": "How {name} Is Doing",
-        "going_well": "✅ Going well",
-        "still_practicing": "🎯 Still practicing",
-        "recent_focus": "🧭 Recent focus",
+        "going_well": "✅ What’s going well",
+        "still_practicing": "🎯 What we’re still practicing",
+        "recent_focus": "🧭 What to focus on next",
         "how_help": "How You Can Help {name} Today",
         "what_to_ask": "What to ask",
         "what_to_listen_for": "What to listen for",
@@ -65,7 +65,7 @@ _PARENT_UI_COPY = {
         "answer_key": "🔒 Show Parent Answer Key",
         "answer_key_tip": "Keep this section closed while your child is working.",
         "answer_unavailable": "Answer not available",
-        "encouragement": "💛 Encouragement Note",
+        "encouragement": "💛 A note for you",
         "basis": "What this family summary is based on",
         "speaker_help": "Read this section aloud.",
     },
@@ -74,15 +74,15 @@ _PARENT_UI_COPY = {
         "parent_view": "家长视图：{name}",
         "family_desc": "查看孩子最近的学习情况、家庭辅导建议，以及带答案的简短练习。",
         "audio_hint": "点击每一块旁边的小 🔊 按钮即可朗读这一块。",
-        "parent_summary": "家长摘要",
-        "recent_learning_summary": "近期学习总结",
+        "parent_summary": "最近学习概况",
+        "recent_learning_summary": "最近学习概况",
         "time_range": "时间范围",
         "not_recorded": "未记录",
         "no_learning_summary": "目前还没有可用的学习阶段总结。",
         "how_doing": "{name} 最近的学习情况",
-        "going_well": "✅ 做得不错",
-        "still_practicing": "🎯 仍需练习",
-        "recent_focus": "🧭 最近学习重点",
+        "going_well": "✅ 最近做得不错的地方",
+        "still_practicing": "🎯 还在练习的内容",
+        "recent_focus": "🧭 接下来可以关注什么",
         "how_help": "今天你可以怎样帮助 {name}",
         "what_to_ask": "可以问什么",
         "what_to_listen_for": "需要留意什么",
@@ -97,7 +97,7 @@ _PARENT_UI_COPY = {
         "answer_key": "🔒 查看家长答案",
         "answer_key_tip": "孩子做题时请先保持这一栏关闭。",
         "answer_unavailable": "暂无答案",
-        "encouragement": "💛 鼓励的话",
+        "encouragement": "💛 给家长的一句话",
         "basis": "这份家庭学习总结的依据",
         "speaker_help": "朗读这一块。",
     },
@@ -109,15 +109,15 @@ _PARENT_UI_COPY = {
             "y una práctica corta con respuestas para la familia."
         ),
         "audio_hint": "Usa el pequeño botón 🔊 junto a cada sección para escucharla.",
-        "parent_summary": "Resumen para la familia",
+        "parent_summary": "Resumen del aprendizaje reciente",
         "recent_learning_summary": "Resumen del aprendizaje reciente",
         "time_range": "Período",
         "not_recorded": "No registrado",
         "no_learning_summary": "Todavía no hay un resumen guardado de este período de aprendizaje.",
         "how_doing": "Cómo va {name}",
-        "going_well": "✅ Va bien",
-        "still_practicing": "🎯 Sigue practicando",
-        "recent_focus": "🧭 Enfoque reciente",
+        "going_well": "✅ Lo que va bien",
+        "still_practicing": "🎯 Lo que todavía está practicando",
+        "recent_focus": "🧭 En qué enfocarse después",
         "how_help": "Cómo puedes ayudar a {name} hoy",
         "what_to_ask": "Qué preguntar",
         "what_to_listen_for": "Qué escuchar",
@@ -135,7 +135,7 @@ _PARENT_UI_COPY = {
         "answer_key": "🔒 Ver respuestas para la familia",
         "answer_key_tip": "Mantén esta sección cerrada mientras tu hijo trabaja.",
         "answer_unavailable": "Respuesta no disponible",
-        "encouragement": "💛 Nota de ánimo",
+        "encouragement": "💛 Una nota para la familia",
         "basis": "En qué se basa este resumen familiar",
         "speaker_help": "Leer esta sección en voz alta.",
     },
@@ -324,21 +324,53 @@ def _render_clickable_parent_text(
             )
 
 
-def _english_learning_period_text(history: dict) -> str:
-    """Build the recent-learning text in English before Parent localization."""
+def _natural_parent_list(items: list[str]) -> str:
+    """Join a short list in a family-friendly sentence."""
+    cleaned = [str(item).strip() for item in items if str(item).strip()]
+    if not cleaned:
+        return ""
+    if len(cleaned) == 1:
+        return cleaned[0]
+    if len(cleaned) == 2:
+        return f"{cleaned[0]} and {cleaned[1]}"
+    return ", ".join(cleaned[:-1]) + f", and {cleaned[-1]}"
+
+
+def _english_learning_period_text(history: dict, student_name: str = "Your child") -> str:
+    """Build a natural recent-learning fallback in English."""
     topics = [
         str(item.get("topic") or "").strip()
         for item in (history.get("coverage") or [])[:4]
         if isinstance(item, dict) and str(item.get("topic") or "").strip()
     ]
 
-    if not topics:
+    topic_text = _natural_parent_list(topics)
+    if not topic_text:
         return ""
 
-    return "\n".join(
-        f"{index}. Practiced {topic}."
-        for index, topic in enumerate(topics, start=1)
-    )
+    return f"Over this period, {student_name} worked on {topic_text}."
+
+
+def _combined_parent_learning_overview(
+    student: dict,
+    report: dict,
+    history: dict,
+) -> str:
+    """Merge the Parent headline and learning-period summary into one natural block."""
+    name = _clean_text(student.get("name")) or "Your child"
+    headline = _clean_text(report.get("headline"))
+    period_summary = _clean_text(report.get("learning_period_summary"))
+
+    if not period_summary:
+        period_summary = _english_learning_period_text(history, name)
+
+    parts: list[str] = []
+    for value in (headline, period_summary):
+        cleaned = _clean_text(value)
+        if cleaned and cleaned.casefold() not in {item.casefold() for item in parts}:
+            parts.append(cleaned)
+
+    return "\n\n".join(parts)
 
 
 def _has_required_language_sections(text: str, language_mode: str) -> bool:
@@ -1149,14 +1181,14 @@ def _recent_summary_numbered_points(
 
 
 
-def _render_learning_period_summary(
+def _render_learning_overview(
     student: dict,
-    report: dict,
     *,
     student_id: str,
     language_mode: str,
-    summary_text: str = "",
+    overview_text: str,
 ) -> None:
+    """Show Parent Summary + Recent Learning History as one natural block."""
     history = _build_learning_history_summary(student)
 
     st.subheader(_ui_text("recent_learning_summary", language_mode))
@@ -1169,15 +1201,12 @@ def _render_learning_period_summary(
         f"{_ui_text('time_range', language_mode)}: {time_range}"
     )
 
-    if not summary_text:
-        summary_text = _english_learning_period_text(history)
-
-    if summary_text:
+    if overview_text:
         with st.container(border=True):
             _render_clickable_parent_text(
-                summary_text,
+                overview_text,
                 student_id=student_id,
-                target_id="recent_learning_summary",
+                target_id="learning_overview",
                 label=_ui_text("recent_learning_summary", language_mode),
                 language_mode=language_mode,
             )
@@ -1192,6 +1221,7 @@ def _render_parent_overview(
     student_id: str,
     language_mode: str,
     status: dict | None = None,
+    encouragement_text: str = "",
 ) -> None:
     name = _clean_text(student.get("name")) or "Your child"
     status = dict(status or _parent_status(student, report))
@@ -1230,6 +1260,17 @@ def _render_parent_overview(
                     label=title,
                     language_mode=language_mode,
                 )
+
+    if encouragement_text:
+        with st.container(border=True):
+            st.markdown(f"#### {_ui_text('encouragement', language_mode)}")
+            _render_clickable_parent_text(
+                encouragement_text,
+                student_id=student_id,
+                target_id="encouragement_note",
+                label=_ui_text("encouragement", language_mode),
+                language_mode=language_mode,
+            )
 
 
 def _render_parent_help(
@@ -1504,8 +1545,11 @@ def render():
     history = _build_learning_history_summary(student)
 
     raw_parent_bundle = {
-        "headline": _clean_text(report.get("headline")),
-        "recent_learning_summary": _english_learning_period_text(history),
+        "learning_overview": _combined_parent_learning_overview(
+            student,
+            report,
+            history,
+        ),
         "doing_well": _clean_text(raw_status.get("doing_well")),
         "still_practicing": _clean_text(raw_status.get("still_practicing")),
         "recent_focus": _clean_text(raw_status.get("recent_focus")),
@@ -1543,25 +1587,11 @@ def render():
         )
     }
 
-    headline = parent_bundle.get("headline", "")
-
-    if headline:
-        st.markdown(f"### {_ui_text('parent_summary', language_mode)}")
-        with st.container(border=True):
-            _render_clickable_parent_text(
-                headline,
-                student_id=student_id,
-                target_id="headline",
-                label=_ui_text("parent_summary", language_mode),
-                language_mode=language_mode,
-            )
-
-    _render_learning_period_summary(
+    _render_learning_overview(
         student,
-        report,
         student_id=student_id,
         language_mode=language_mode,
-        summary_text=parent_bundle.get("recent_learning_summary", ""),
+        overview_text=parent_bundle.get("learning_overview", ""),
     )
 
     st.divider()
@@ -1572,6 +1602,7 @@ def render():
         student_id=student_id,
         language_mode=language_mode,
         status=localized_status,
+        encouragement_text=parent_bundle.get("encouragement", ""),
     )
 
     st.divider()
@@ -1592,21 +1623,6 @@ def render():
         language_mode=language_mode,
     )
 
-    st.divider()
-
-    encouragement_text = _clean_text(
-        parent_bundle.get("encouragement")
-        or report.get("encouragement")
-    )
-    st.markdown(f"### {_ui_text('encouragement', language_mode)}")
-    with st.container(border=True):
-        _render_clickable_parent_text(
-            encouragement_text,
-            student_id=student_id,
-            target_id="encouragement_note",
-            label=_ui_text("encouragement", language_mode),
-            language_mode=language_mode,
-        )
 
 
 
