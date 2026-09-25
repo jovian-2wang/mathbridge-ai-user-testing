@@ -306,6 +306,96 @@ def _selected_parent_text(text: Any, language_mode: str) -> str:
     return _english_only_parent_text(english_text or text)
 
 
+def _split_parent_paragraphs(value: Any) -> list[str]:
+    """Split long parent-facing prose into short readable paragraphs."""
+    text = _clean_text(value)
+    if not text:
+        return []
+
+    # Preserve explicit paragraph boundaries when present.
+    explicit = [
+        part.strip()
+        for part in re.split(r"\n\s*\n+", str(value or ""))
+        if part.strip()
+    ]
+    if len(explicit) > 1:
+        return [_clean_text(part) for part in explicit if _clean_text(part)]
+
+    # Otherwise split long prose by sentences and group at most two sentences
+    # per paragraph. This keeps cards readable without changing the content.
+    sentences = [
+        part.strip()
+        for part in re.split(r"(?<=[.!?])\s+", text)
+        if part.strip()
+    ]
+    if len(sentences) <= 1:
+        return [text]
+
+    paragraphs = []
+    for i in range(0, len(sentences), 2):
+        paragraphs.append(" ".join(sentences[i:i + 2]))
+    return paragraphs
+
+
+def _render_plain_parent_paragraphs(value: Any) -> None:
+    """Render proportional-font prose as real paragraphs without Markdown math parsing."""
+    for paragraph in _split_parent_paragraphs(value):
+        st.markdown(
+            (
+                '<p style="margin:0 0 0.85rem 0;line-height:1.6;">'
+                + html.escape(paragraph)
+                + '</p>'
+            ),
+            unsafe_allow_html=True,
+        )
+
+
+def _render_parent_text_as_paragraphs(
+    text: Any,
+    *,
+    student_id: str,
+    target_id: str,
+    label: str,
+    language_mode: str,
+) -> None:
+    """Render selected Parent language as paragraphs plus the existing tiny speaker."""
+    voice_text = _voice_ready_parent_text(text, language_mode)
+    if not voice_text:
+        return
+
+    display_text = _selected_parent_text(voice_text, language_mode)
+    if not display_text:
+        return
+
+    _english, _second_label, second_text = _split_parent_display_text(
+        voice_text,
+        language_mode,
+    )
+    voice_slot = (
+        "secondary"
+        if language_mode in {"English/Chinese", "English/Spanish"} and second_text
+        else "english"
+    )
+
+    safe_target = re.sub(r"[^0-9A-Za-z_]+", "_", str(target_id))
+    text_col, speaker_col = st.columns([24, 1], vertical_alignment="center")
+
+    with text_col:
+        _render_plain_parent_paragraphs(display_text)
+
+    with speaker_col:
+        if st.button(
+            "🔊",
+            key=f"parent_speaker_{student_id}_{safe_target}",
+            help=_ui_text("speaker_help", language_mode),
+        ):
+            speak_text_language(
+                voice_text,
+                language_mode,
+                voice_slot,
+            )
+
+
 def _render_clickable_parent_text(
     text: Any,
     *,
@@ -378,20 +468,23 @@ def _build_parent_learning_summary(
     report: dict,
     history: dict,
 ) -> str:
-    """One parent-friendly summary plus a knowledge-point list.
-
-    The summary deliberately stays at topic/knowledge-point level. It does not
-    quote, reconstruct, or enumerate the exact problems the student worked on.
-    """
+    """One family-friendly summary followed by readable knowledge-point paragraphs."""
     name = _clean_text(student.get("name")) or "Your child"
     headline = _clean_text(report.get("headline"))
-    knowledge_points = _english_learning_period_text(history, name)
+
+    topics = [
+        str(item.get("topic") or "").strip()
+        for item in (history.get("coverage") or [])[:6]
+        if isinstance(item, dict) and str(item.get("topic") or "").strip()
+    ]
 
     parts = []
     if headline:
         parts.append(headline)
-    if knowledge_points:
-        parts.append(knowledge_points)
+
+    if topics:
+        parts.append(f"{name}'s recent learning has focused on these math ideas:")
+        parts.extend(topics)
 
     return "\n\n".join(parts)
 
@@ -1284,7 +1377,7 @@ def _render_parent_learning_summary(
 
     if summary_text:
         with st.container(border=True):
-            _render_clickable_parent_text(
+            _render_parent_text_as_paragraphs(
                 summary_text,
                 student_id=student_id,
                 target_id="recent_learning_summary",
@@ -1334,7 +1427,7 @@ def _render_parent_overview(
         with column:
             with st.container(border=True):
                 st.markdown(f"#### {title}")
-                _render_clickable_parent_text(
+                _render_parent_text_as_paragraphs(
                     body,
                     student_id=student_id,
                     target_id=target_id,
