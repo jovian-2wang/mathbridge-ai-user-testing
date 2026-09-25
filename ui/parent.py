@@ -267,15 +267,43 @@ def _split_parent_display_text(
     return ready, "", ""
 
 
+def _english_only_parent_text(text: Any) -> str:
+    """Return only the English section, including for stale bilingual cached text."""
+    value = _clean_text(text)
+    if not value:
+        return ""
+
+    # Parent default must never inherit the student's bilingual preference.
+    # Handle already-bilingual cached values such as:
+    # English: ... 中文: ...
+    # English: ... Español: ...
+    value = re.sub(r"^\s*English:\s*", "", value, flags=re.IGNORECASE)
+    marker = re.search(
+        r"\s+(?:中文|Chinese|Español|Espanol|Spanish):\s*",
+        value,
+        flags=re.IGNORECASE,
+    )
+    if marker:
+        value = value[:marker.start()].strip()
+
+    return value
+
+
 def _selected_parent_text(text: Any, language_mode: str) -> str:
     """Return only the language currently selected for the whole Parent page."""
+    if language_mode == "English":
+        return _english_only_parent_text(text)
+
     english_text, _second_label, second_text = _split_parent_display_text(
         text,
         language_mode,
     )
     if language_mode in {"English/Chinese", "English/Spanish"} and second_text:
         return second_text
-    return english_text or _clean_text(text)
+
+    # If localization is unavailable, fall back to English only rather than
+    # exposing a mixed-language or partially localized string.
+    return _english_only_parent_text(english_text or text)
 
 
 def _render_clickable_parent_text(
@@ -559,9 +587,32 @@ def _get_linked_child_ids() -> list[str]:
 
 
 @st.cache_data(show_spinner=False, ttl=600)
-def _cached_parent_summary(student_json: str, student_id: str) -> dict:
+def _cached_parent_summary(
+    student_json: str,
+    student_id: str,
+    parent_report_language: str = "English",
+) -> dict:
+    """Generate the Parent source report in English, independent of child preference."""
+    student = json.loads(student_json)
+
+    # generate_parent_summary() currently follows the learner language stored in
+    # the context profile. Parent language is a separate UI preference, so force
+    # the report source to English without mutating the saved student record.
+    for profile_key in ("context_profile", "learner_profile"):
+        profile = student.get(profile_key)
+        if not isinstance(profile, dict):
+            continue
+
+        learner = profile.get("learner")
+        if isinstance(learner, dict):
+            learner = dict(learner)
+            learner["language_preference"] = parent_report_language
+            profile = dict(profile)
+            profile["learner"] = learner
+            student[profile_key] = profile
+
     return generate_parent_summary(
-        json.loads(student_json),
+        student,
         student_id=student_id,
     )
 
@@ -1564,6 +1615,7 @@ def render():
     report = _cached_parent_summary(
         _student_json_for_agent(student),
         student_id,
+        "English",
     )
 
     name = student.get("name", student_id.capitalize())
