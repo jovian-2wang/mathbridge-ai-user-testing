@@ -41,6 +41,7 @@ _PARENT_UI_COPY = {
         "audio_hint": "Use the small 🔊 button beside a section to hear that section.",
         "parent_summary": "Recent Learning Summary",
         "recent_learning_summary": "Recent Learning Summary",
+        "learning_topics_intro": "{name}'s recent learning has focused on these math ideas:",
         "time_range": "Time range",
         "not_recorded": "Not recorded",
         "no_learning_summary": "No saved learning-period questions are available yet.",
@@ -76,6 +77,7 @@ _PARENT_UI_COPY = {
         "audio_hint": "点击每一块旁边的小 🔊 按钮即可朗读这一块。",
         "parent_summary": "近期学习总结",
         "recent_learning_summary": "近期学习总结",
+        "learning_topics_intro": "{name} 最近主要学习了这些数学知识点：",
         "time_range": "时间范围",
         "not_recorded": "未记录",
         "no_learning_summary": "目前还没有可用的学习阶段总结。",
@@ -97,7 +99,7 @@ _PARENT_UI_COPY = {
         "answer_key": "🔒 查看家长答案",
         "answer_key_tip": "孩子做题时请先保持这一栏关闭。",
         "answer_unavailable": "暂无答案",
-        "encouragement": "💛 给家长的鼓励建议",
+        "encouragement": "💛 鼓励的话",
         "basis": "这份家庭学习总结的依据",
         "speaker_help": "朗读这一块。",
     },
@@ -111,6 +113,7 @@ _PARENT_UI_COPY = {
         "audio_hint": "Usa el pequeño botón 🔊 junto a cada sección para escucharla.",
         "parent_summary": "Resumen del aprendizaje reciente",
         "recent_learning_summary": "Resumen del aprendizaje reciente",
+        "learning_topics_intro": "El aprendizaje reciente de {name} se ha centrado en estas ideas matemáticas:",
         "time_range": "Período",
         "not_recorded": "No registrado",
         "no_learning_summary": "Todavía no hay un resumen guardado de este período de aprendizaje.",
@@ -135,7 +138,7 @@ _PARENT_UI_COPY = {
         "answer_key": "🔒 Ver respuestas para la familia",
         "answer_key_tip": "Mantén esta sección cerrada mientras tu hijo trabaja.",
         "answer_unavailable": "Respuesta no disponible",
-        "encouragement": "💛 Sugerencias de ánimo",
+        "encouragement": "💛 Nota de ánimo",
         "basis": "En qué se basa este resumen familiar",
         "speaker_help": "Leer esta sección en voz alta.",
     },
@@ -268,15 +271,11 @@ def _split_parent_display_text(
 
 
 def _english_only_parent_text(text: Any) -> str:
-    """Return only the English section, including for stale bilingual cached text."""
+    """Return only the English part, including from stale bilingual cached text."""
     value = _clean_text(text)
     if not value:
         return ""
 
-    # Parent default must never inherit the student's bilingual preference.
-    # Handle already-bilingual cached values such as:
-    # English: ... 中文: ...
-    # English: ... Español: ...
     value = re.sub(r"^\s*English:\s*", "", value, flags=re.IGNORECASE)
     marker = re.search(
         r"\s+(?:中文|Chinese|Español|Espanol|Spanish):\s*",
@@ -285,7 +284,6 @@ def _english_only_parent_text(text: Any) -> str:
     )
     if marker:
         value = value[:marker.start()].strip()
-
     return value
 
 
@@ -301,230 +299,7 @@ def _selected_parent_text(text: Any, language_mode: str) -> str:
     if language_mode in {"English/Chinese", "English/Spanish"} and second_text:
         return second_text
 
-    # If localization is unavailable, fall back to English only rather than
-    # exposing a mixed-language or partially localized string.
     return _english_only_parent_text(english_text or text)
-
-
-def _clean_text_preserve_paragraphs(value: Any) -> str:
-    """Normalize text while keeping intentional paragraph boundaries."""
-    raw = str(value or "").strip()
-
-    replacements = {
-        "Â": "",
-        "â€™": "'",
-        "â€˜": "'",
-        "â€œ": '"',
-        "â€": '"',
-        "â€“": "-",
-        "â€”": "—",
-    }
-    for old, new in replacements.items():
-        raw = raw.replace(old, new)
-
-    # Normalize each line, but do not collapse paragraph boundaries.
-    lines = [" ".join(line.split()) for line in raw.splitlines()]
-    paragraphs = []
-    current = []
-    for line in lines:
-        if line:
-            current.append(line)
-        elif current:
-            paragraphs.append(" ".join(current))
-            current = []
-    if current:
-        paragraphs.append(" ".join(current))
-
-    return "\n\n".join(paragraphs)
-
-
-def _voice_ready_parent_text_preserve_paragraphs(
-    value: Any,
-    language_mode: str,
-) -> str:
-    """Prepare Parent text for language selection without flattening paragraphs."""
-    text = _clean_text_preserve_paragraphs(value)
-    if not text:
-        return ""
-
-    if language_mode == "English/Spanish":
-        text = re.sub(
-            r"^English:\s*",
-            "English:\n",
-            text,
-            flags=re.IGNORECASE,
-        )
-        text = re.sub(
-            r"\s+(Español|Espanol|Spanish):\s*",
-            "\n\nEspañol:\n",
-            text,
-            count=1,
-            flags=re.IGNORECASE,
-        )
-    elif language_mode == "English/Chinese":
-        text = re.sub(
-            r"^English:\s*",
-            "English:\n",
-            text,
-            flags=re.IGNORECASE,
-        )
-        text = re.sub(
-            r"\s+(中文|Chinese):\s*",
-            "\n\n中文:\n",
-            text,
-            count=1,
-            flags=re.IGNORECASE,
-        )
-
-    return text
-
-
-def _selected_parent_text_preserve_paragraphs(
-    text: Any,
-    language_mode: str,
-) -> str:
-    """Select one Parent language while retaining paragraph boundaries."""
-    ready = _voice_ready_parent_text_preserve_paragraphs(text, language_mode)
-    if not ready:
-        return ""
-
-    if language_mode == "English":
-        ready = re.sub(
-            r"^\s*English:\s*",
-            "",
-            ready,
-            count=1,
-            flags=re.IGNORECASE,
-        )
-        marker = re.search(
-            r"\n\n(?:中文|Chinese|Español|Espanol|Spanish):\s*",
-            ready,
-            flags=re.IGNORECASE,
-        )
-        if marker:
-            ready = ready[:marker.start()]
-        return _clean_text_preserve_paragraphs(ready)
-
-    if language_mode == "English/Spanish":
-        marker = re.search(r"(?im)^\s*(Español|Espanol|Spanish):\s*", ready)
-        if marker:
-            return _clean_text_preserve_paragraphs(ready[marker.end():])
-
-    if language_mode == "English/Chinese":
-        marker = re.search(r"(?im)^\s*(中文|Chinese):\s*", ready)
-        if marker:
-            return _clean_text_preserve_paragraphs(ready[marker.end():])
-
-    english = re.sub(
-        r"^\s*English:\s*",
-        "",
-        ready,
-        count=1,
-        flags=re.IGNORECASE,
-    )
-    marker = re.search(
-        r"\n\n(?:中文|Chinese|Español|Espanol|Spanish):\s*",
-        english,
-        flags=re.IGNORECASE,
-    )
-    if marker:
-        english = english[:marker.start()]
-    return _clean_text_preserve_paragraphs(english)
-
-
-def _split_parent_paragraphs(value: Any) -> list[str]:
-    """Split Parent prose into explicit paragraphs or one sentence per paragraph."""
-    text = _clean_text_preserve_paragraphs(value)
-    if not text:
-        return []
-
-    explicit = [
-        part.strip()
-        for part in re.split(r"\n\s*\n+", text)
-        if part.strip()
-    ]
-    if len(explicit) > 1:
-        return explicit
-
-    sentences = [
-        part.strip()
-        for part in re.split(r"(?<=[.!?])\s+", text)
-        if part.strip()
-    ]
-    return sentences or [text]
-
-
-def _render_plain_parent_paragraphs(value: Any) -> None:
-    """Render proportional-font prose as real paragraphs without Markdown math parsing."""
-    for paragraph in _split_parent_paragraphs(value):
-        st.markdown(
-            (
-                '<p style="margin:0 0 0.85rem 0;line-height:1.6;">'
-                + html.escape(paragraph)
-                + '</p>'
-            ),
-            unsafe_allow_html=True,
-        )
-
-
-def _render_parent_text_as_paragraphs(
-    text: Any,
-    *,
-    student_id: str,
-    target_id: str,
-    label: str,
-    language_mode: str,
-) -> None:
-    """Render selected Parent language as paragraphs plus the existing tiny speaker."""
-    voice_text = _voice_ready_parent_text_preserve_paragraphs(
-        text,
-        language_mode,
-    )
-    if not voice_text:
-        return
-
-    display_text = _selected_parent_text_preserve_paragraphs(
-        voice_text,
-        language_mode,
-    )
-    if not display_text:
-        return
-
-    # Voice still receives the complete prepared section; the screen shows only
-    # the currently selected Parent language.
-    second_text = ""
-    if language_mode == "English/Spanish":
-        second_text = _selected_parent_text_preserve_paragraphs(
-            voice_text, "English/Spanish"
-        )
-    elif language_mode == "English/Chinese":
-        second_text = _selected_parent_text_preserve_paragraphs(
-            voice_text, "English/Chinese"
-        )
-
-    voice_slot = (
-        "secondary"
-        if language_mode in {"English/Chinese", "English/Spanish"} and second_text
-        else "english"
-    )
-
-    safe_target = re.sub(r"[^0-9A-Za-z_]+", "_", str(target_id))
-    text_col, speaker_col = st.columns([24, 1], vertical_alignment="center")
-
-    with text_col:
-        _render_plain_parent_paragraphs(display_text)
-
-    with speaker_col:
-        if st.button(
-            "🔊",
-            key=f"parent_speaker_{student_id}_{safe_target}",
-            help=_ui_text("speaker_help", language_mode),
-        ):
-            speak_text_language(
-                voice_text,
-                language_mode,
-                voice_slot,
-            )
 
 
 def _render_clickable_parent_text(
@@ -573,51 +348,192 @@ def _render_clickable_parent_text(
             )
 
 
-def _english_learning_period_text(
-    history: dict,
-    student_name: str = "Your child",
-) -> str:
-    """Summarize recent learning as knowledge points, never exact student questions."""
+def _sentence_paragraphs(value: Any) -> list[str]:
+    """Split visible Parent prose into short sentence paragraphs."""
+    text = _clean_text(value)
+    if not text:
+        return []
+    parts = [
+        item.strip()
+        for item in re.split(r"(?<=[.!?])\s+", text)
+        if item.strip()
+    ]
+    return parts or [text]
+
+
+def _render_parent_sentence_paragraphs(
+    text: Any,
+    *,
+    student_id: str,
+    target_id: str,
+    label: str,
+    language_mode: str,
+) -> None:
+    """Render the selected language as separate sentence paragraphs + speaker."""
+    voice_text = _voice_ready_parent_text(text, language_mode)
+    if not voice_text:
+        return
+
+    display_text = _selected_parent_text(voice_text, language_mode)
+    if not display_text:
+        return
+
+    _english, _second_label, second_text = _split_parent_display_text(
+        voice_text,
+        language_mode,
+    )
+    voice_slot = (
+        "secondary"
+        if language_mode in {"English/Chinese", "English/Spanish"} and second_text
+        else "english"
+    )
+
+    safe_target = re.sub(r"[^0-9A-Za-z_]+", "_", str(target_id))
+    text_col, speaker_col = st.columns([24, 1], vertical_alignment="center")
+
+    with text_col:
+        for paragraph in _sentence_paragraphs(display_text):
+            st.markdown(
+                '<p style="margin:0 0 0.8rem 0;line-height:1.6;">'
+                + html.escape(paragraph)
+                + '</p>',
+                unsafe_allow_html=True,
+            )
+
+    with speaker_col:
+        if st.button(
+            "🔊",
+            key=f"parent_speaker_{student_id}_{safe_target}",
+            help=_ui_text("speaker_help", language_mode),
+        ):
+            speak_text_language(
+                voice_text,
+                language_mode,
+                voice_slot,
+            )
+
+
+def _parent_encouragement_items(student: dict, report: dict) -> list[str]:
+    """Return three short, family-friendly encouragement suggestions."""
+    name = _clean_text(student.get("name")) or "your child"
+    items: list[str] = []
+
+    report_note = _clean_text(report.get("encouragement"))
+    if report_note:
+        items.append(report_note)
+
+    defaults = [
+        f"Praise {name} for explaining the thinking, not only for getting the final answer.",
+        "If the work feels difficult, ask what each number means and invite a quick drawing or table before trying again.",
+        "Keep practice short and positive; one clear explanation is more useful than rushing through several answers.",
+    ]
+
+    for item in defaults:
+        if item.casefold() not in {value.casefold() for value in items}:
+            items.append(item)
+        if len(items) >= 3:
+            break
+
+    return items[:3]
+
+
+def _render_numbered_learning_summary(
+    student: dict,
+    *,
+    student_id: str,
+    language_mode: str,
+    headline: str,
+    topics: list[str],
+) -> None:
+    """Render one summary paragraph followed by a true numbered topic list."""
+    history = _build_learning_history_summary(student)
+    name = _clean_text(student.get("name")) or "Your child"
+
+    st.subheader(_ui_text("recent_learning_summary", language_mode))
+    time_range = str(
+        history.get("time_range")
+        or _ui_text("not_recorded", language_mode)
+    )
+    st.caption(f"{_ui_text('time_range', language_mode)}: {time_range}")
+
+    visible_headline = _selected_parent_text(headline, language_mode) if headline else ""
+    visible_topics = []
+    for item in topics:
+        selected = _selected_parent_text(item, language_mode)
+        if selected:
+            visible_topics.append(selected)
+
+    if not visible_headline and not visible_topics:
+        st.info(_ui_text("no_learning_summary", language_mode))
+        return
+
+    intro = _ui_text("learning_topics_intro", language_mode, name=name)
+
+    with st.container(border=True):
+        text_col, speaker_col = st.columns([24, 1], vertical_alignment="center")
+
+        with text_col:
+            if visible_headline:
+                st.markdown(
+                    '<p style="margin:0 0 1rem 0;line-height:1.6;">'
+                    + html.escape(visible_headline)
+                    + '</p>',
+                    unsafe_allow_html=True,
+                )
+
+            if visible_topics:
+                st.markdown(
+                    '<p style="margin:0 0 0.55rem 0;line-height:1.6;font-weight:600;">'
+                    + html.escape(intro)
+                    + '</p>',
+                    unsafe_allow_html=True,
+                )
+                items_html = "".join(
+                    '<li style="margin:0 0 0.55rem 0;line-height:1.55;">'
+                    + html.escape(topic)
+                    + '</li>'
+                    for topic in visible_topics
+                )
+                st.markdown(
+                    '<ol style="margin:0.25rem 0 0 1.35rem;padding-left:0.8rem;">'
+                    + items_html
+                    + '</ol>',
+                    unsafe_allow_html=True,
+                )
+
+        with speaker_col:
+            spoken = "\n".join(
+                [visible_headline, intro]
+                + [f"{idx}. {topic}" for idx, topic in enumerate(visible_topics, start=1)]
+            ).strip()
+            if spoken and st.button(
+                "🔊",
+                key=f"parent_speaker_{student_id}_recent_learning_summary",
+                help=_ui_text("speaker_help", language_mode),
+            ):
+                voice_slot = (
+                    "secondary"
+                    if language_mode in {"English/Chinese", "English/Spanish"}
+                    else "english"
+                )
+                speak_text_language(spoken, language_mode, voice_slot)
+
+
+def _english_learning_period_text(history: dict) -> str:
+    """Build the recent-learning text in English before Parent localization."""
     topics = [
         str(item.get("topic") or "").strip()
-        for item in (history.get("coverage") or [])[:6]
+        for item in (history.get("coverage") or [])[:4]
         if isinstance(item, dict) and str(item.get("topic") or "").strip()
     ]
 
     if not topics:
         return ""
 
-    bullets = "\n".join(f"- {topic}" for topic in topics)
-    return (
-        f"{student_name}'s recent learning has focused on these math ideas:\n\n"
-        f"{bullets}"
+    return "\n".join(
+        f"{index}. Practiced {topic}."
+        for index, topic in enumerate(topics, start=1)
     )
-
-
-def _build_parent_learning_summary(
-    student: dict,
-    report: dict,
-    history: dict,
-) -> str:
-    """One family-friendly summary followed by readable knowledge-point paragraphs."""
-    name = _clean_text(student.get("name")) or "Your child"
-    headline = _clean_text(report.get("headline"))
-
-    topics = [
-        str(item.get("topic") or "").strip()
-        for item in (history.get("coverage") or [])[:6]
-        if isinstance(item, dict) and str(item.get("topic") or "").strip()
-    ]
-
-    parts = []
-    if headline:
-        parts.append(headline)
-
-    if topics:
-        parts.append(f"{name}'s recent learning has focused on these math ideas:")
-        parts.extend(topics)
-
-    return "\n\n".join(parts)
 
 
 def _has_required_language_sections(text: str, language_mode: str) -> bool:
@@ -685,16 +601,11 @@ def _localized_parent_bundle(
     if not isinstance(source, dict):
         source = {}
 
-    clean_source = {}
-    for key, value in source.items():
-        key = str(key)
-        cleaned = (
-            _clean_text_preserve_paragraphs(value)
-            if key == "learning_summary"
-            else _clean_text(value)
-        )
-        if cleaned:
-            clean_source[key] = cleaned
+    clean_source = {
+        str(key): _clean_text(value)
+        for key, value in source.items()
+        if _clean_text(value)
+    }
 
     if language_mode == "English" or not clean_source:
         return clean_source
@@ -734,8 +645,7 @@ def _localized_parent_bundle(
             "or other ordinary instructional descriptions in English.\n"
             "Preserve names, numbers, currency symbols, equations, fractions, variables, "
             "mathematical symbols, and units exactly in meaning. "
-            "Do not add new math, remove information, change mastery claims, or solve anything. "
-            "Preserve paragraph boundaries and list/topic separation from the source text."
+            "Do not add new math, remove information, change mastery claims, or solve anything."
         )
 
         response = llm.invoke([
@@ -755,11 +665,7 @@ def _localized_parent_bundle(
 
         result: dict[str, str] = {}
         for key, original in clean_source.items():
-            candidate = (
-                _clean_text_preserve_paragraphs(localized.get(key))
-                if key == "learning_summary"
-                else _clean_text(localized.get(key))
-            )
+            candidate = _clean_text(localized.get(key))
             if (
                 candidate
                 and _has_required_language_sections(candidate, language_mode)
@@ -829,14 +735,10 @@ def _cached_parent_summary(
     """Generate the Parent source report in English, independent of child preference."""
     student = json.loads(student_json)
 
-    # generate_parent_summary() currently follows the learner language stored in
-    # the context profile. Parent language is a separate UI preference, so force
-    # the report source to English without mutating the saved student record.
     for profile_key in ("context_profile", "learner_profile"):
         profile = student.get(profile_key)
         if not isinstance(profile, dict):
             continue
-
         learner = profile.get("learner")
         if isinstance(learner, dict):
             learner = dict(learner)
@@ -1396,41 +1298,6 @@ def _cached_practice_set(student_json: str, language_mode: str) -> dict:
     return _generate_practice_set(json.loads(student_json), language_mode)
 
 
-def _parent_encouragement_text(
-    student: dict,
-    report: dict,
-) -> str:
-    """Create a short list of parent-friendly encouragement suggestions."""
-    name = _clean_text(student.get("name")) or "your child"
-    home = report.get("contextualized_home_practice") or {}
-    if not isinstance(home, dict):
-        home = {}
-
-    points = []
-
-    report_note = _clean_text(report.get("encouragement"))
-    if report_note:
-        points.append(report_note)
-
-    home_note = _clean_text(home.get("encouragement_prompt"))
-    if home_note and home_note.casefold() not in {p.casefold() for p in points}:
-        points.append(home_note)
-
-    defaults = [
-        f"Praise {name} for explaining the thinking, not only for getting the final answer.",
-        "If the work gets difficult, encourage a quick drawing, table, or explanation of what each number means before trying again.",
-        "Keep practice short and positive; one clear explanation is more useful than rushing through several answers.",
-    ]
-
-    for item in defaults:
-        if item.casefold() not in {p.casefold() for p in points}:
-            points.append(item)
-        if len(points) >= 3:
-            break
-
-    return "\n".join(f"- {item}" for item in points[:3])
-
-
 def _parent_status(student: dict, report: dict) -> dict:
     signals = student.get("current_signals") or {}
     diagnosis = signals.get("skill_diagnosis") or {}
@@ -1496,14 +1363,14 @@ def _recent_summary_numbered_points(
 
 
 
-def _render_parent_learning_summary(
+def _render_learning_period_summary(
     student: dict,
+    report: dict,
     *,
     student_id: str,
     language_mode: str,
-    summary_text: str,
+    summary_text: str = "",
 ) -> None:
-    """Render one merged Parent Summary + Recent Learning section."""
     history = _build_learning_history_summary(student)
 
     st.subheader(_ui_text("recent_learning_summary", language_mode))
@@ -1516,9 +1383,12 @@ def _render_parent_learning_summary(
         f"{_ui_text('time_range', language_mode)}: {time_range}"
     )
 
+    if not summary_text:
+        summary_text = _english_learning_period_text(history)
+
     if summary_text:
         with st.container(border=True):
-            _render_parent_text_as_paragraphs(
+            _render_clickable_parent_text(
                 summary_text,
                 student_id=student_id,
                 target_id="recent_learning_summary",
@@ -1536,7 +1406,7 @@ def _render_parent_overview(
     student_id: str,
     language_mode: str,
     status: dict | None = None,
-    encouragement_text: str = "",
+    encouragement_items: list[str] | None = None,
 ) -> None:
     name = _clean_text(student.get("name")) or "Your child"
     status = dict(status or _parent_status(student, report))
@@ -1568,7 +1438,7 @@ def _render_parent_overview(
         with column:
             with st.container(border=True):
                 st.markdown(f"#### {title}")
-                _render_parent_text_as_paragraphs(
+                _render_parent_sentence_paragraphs(
                     body,
                     student_id=student_id,
                     target_id=target_id,
@@ -1576,15 +1446,26 @@ def _render_parent_overview(
                     language_mode=language_mode,
                 )
 
-    if encouragement_text:
+    visible_encouragement = []
+    for item in (encouragement_items or []):
+        selected = _selected_parent_text(item, language_mode)
+        if selected:
+            visible_encouragement.append(selected)
+
+    if visible_encouragement:
         st.markdown(f"### {_ui_text('encouragement', language_mode)}")
         with st.container(border=True):
-            _render_clickable_parent_text(
-                encouragement_text,
-                student_id=student_id,
-                target_id="encouragement_note",
-                label=_ui_text("encouragement", language_mode),
-                language_mode=language_mode,
+            items_html = "".join(
+                '<li style="margin:0 0 0.55rem 0;line-height:1.55;">'
+                + html.escape(item)
+                + '</li>'
+                for item in visible_encouragement
+            )
+            st.markdown(
+                '<ul style="margin:0.15rem 0 0 1.15rem;padding-left:0.8rem;">'
+                + items_html
+                + '</ul>',
+                unsafe_allow_html=True,
             )
 
 
@@ -1860,20 +1741,28 @@ def render():
     raw_status = _parent_status(student, report)
     history = _build_learning_history_summary(student)
 
+    learning_topics = [
+        _clean_text(item.get("topic"))
+        for item in (history.get("coverage") or [])[:6]
+        if isinstance(item, dict) and _clean_text(item.get("topic"))
+    ]
+    encouragement_source = _parent_encouragement_items(student, report)
+
     raw_parent_bundle = {
-        "learning_summary": _build_parent_learning_summary(
-            student,
-            report,
-            history,
-        ),
+        "headline": _clean_text(report.get("headline")),
         "doing_well": _clean_text(raw_status.get("doing_well")),
         "still_practicing": _clean_text(raw_status.get("still_practicing")),
         "recent_focus": _clean_text(raw_status.get("recent_focus")),
         "parent_question": _clean_text(raw_status.get("parent_question")),
         "listen_for": _clean_text(raw_status.get("listen_for")),
-        "encouragement": _parent_encouragement_text(student, report),
         "basis": _clean_text(report.get("basis")),
     }
+
+    for index, topic in enumerate(learning_topics, start=1):
+        raw_parent_bundle[f"learning_topic_{index}"] = topic
+
+    for index, item in enumerate(encouragement_source, start=1):
+        raw_parent_bundle[f"encouragement_{index}"] = item
 
     localized_parent_bundle = _localized_parent_bundle(
         json.dumps(
@@ -1884,14 +1773,13 @@ def render():
         language_mode,
     )
 
-    parent_bundle = {}
-    for key, original in raw_parent_bundle.items():
-        value = localized_parent_bundle.get(key) or original
-        parent_bundle[key] = (
-            _clean_text_preserve_paragraphs(value)
-            if key == "learning_summary"
-            else _clean_text(value)
+    parent_bundle = {
+        key: _clean_text(
+            localized_parent_bundle.get(key)
+            or original
         )
+        for key, original in raw_parent_bundle.items()
+    }
 
     localized_status = {
         key: parent_bundle.get(key, raw_status.get(key, ""))
@@ -1904,11 +1792,21 @@ def render():
         )
     }
 
-    _render_parent_learning_summary(
+    localized_topics = [
+        parent_bundle.get(f"learning_topic_{index}", "")
+        for index in range(1, len(learning_topics) + 1)
+    ]
+    localized_encouragement = [
+        parent_bundle.get(f"encouragement_{index}", "")
+        for index in range(1, len(encouragement_source) + 1)
+    ]
+
+    _render_numbered_learning_summary(
         student,
         student_id=student_id,
         language_mode=language_mode,
-        summary_text=parent_bundle.get("learning_summary", ""),
+        headline=parent_bundle.get("headline", ""),
+        topics=localized_topics,
     )
 
     st.divider()
@@ -1919,7 +1817,7 @@ def render():
         student_id=student_id,
         language_mode=language_mode,
         status=localized_status,
-        encouragement_text=parent_bundle.get("encouragement", ""),
+        encouragement_items=localized_encouragement,
     )
 
     st.divider()
