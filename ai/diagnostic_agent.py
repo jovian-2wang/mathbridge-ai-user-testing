@@ -339,11 +339,9 @@ def classify_persisted_skill_state(
         or ""
     ).strip().casefold()
 
-    attempts = int(evidence.get("attempts") or 0)
     incorrect = int(evidence.get("incorrect") or 0)
     independent = int(evidence.get("independent_correct") or 0)
     supported = int(evidence.get("supported") or 0)
-    tutoring_turns = int(evidence.get("tutoring_turns") or 0)
 
     if mastery == "mastered":
         saved_evidence = _as_list(diagnosis.get("evidence"))
@@ -356,86 +354,54 @@ def classify_persisted_skill_state(
             ),
         }
 
-    # Repeated support is meaningful evidence and should never display as
-    # "Not Yet Classified".
-    if supported > 0 and independent == 0:
+    # This is a Teacher display summary, not a new mastery judgment.
+    # A current explicit contradiction is stronger than cumulative success,
+    # but historical errors or help requests alone do not erase that success.
+    gap = diagnosis.get("gap_summary") or {}
+    gap = gap if isinstance(gap, dict) else {}
+    contradicted = gap.get("contradicted_actions") or []
+    satisfied = gap.get("satisfied_actions") or []
+    missing_actions = gap.get("missing_actions") or []
+    ambiguous = gap.get("ambiguous_actions") or []
+    if contradicted and gap.get("turn_has_evidence") is not False:
         return {
             "status": "Needs Support",
-            "reason": (
-                f"{supported} support interaction"
-                f"{'' if supported == 1 else 's'} "
-                f"{'was' if supported == 1 else 'were'} recorded for this "
-                "micro-skill, with no independent correct response recorded yet"
-            ),
+            "reason": (f"the current task records {len(contradicted)} contradicted action(s) "
+                       f"and {len(satisfied)} satisfied action(s); target the unresolved contradiction, "
+                       "preserving the demonstrated work"),
         }
-
-    if mastery in {"developing", "not yet mastered"}:
-        saved_evidence = _as_list(diagnosis.get("evidence"))
-        return {
-            "status": "Needs Support",
-            "reason": (
-                saved_evidence[0]
-                if saved_evidence
-                else "the saved diagnosis shows the student still needs guided practice"
-            ),
-        }
-
-    if incorrect > 0:
-        return {
-            "status": "Needs More Evidence",
-            "reason": (
-                f"{incorrect} incorrect answer attempt"
-                f"{'' if incorrect == 1 else 's'} "
-                f"{'was' if incorrect == 1 else 'were'} recorded; another "
-                "response is needed to identify whether the difficulty is "
-                "conceptual, procedural, or prerequisite-related"
-            ),
-        }
-
+    gap_note = (f" The current task retains {len(satisfied)} satisfied action(s), "
+                f"with {len(missing_actions)} missing and {len(ambiguous)} ambiguous action(s).") if gap else ""
     if independent > 0:
         return {
             "status": "Independent Evidence",
-            "reason": (
-                f"{independent} independent correct response"
-                f"{'' if independent == 1 else 's'} "
-                f"{'was' if independent == 1 else 'were'} recorded without "
-                "instructional support; the saved diagnosis has not yet marked "
-                "the skill as Mastered"
-            ),
+            "reason": (f"{independent} independent correct response(s) are recorded; "
+                       f"{incorrect} historical incorrect response(s) remain in the record. "
+                       "This does not establish mastery or prove every prior gap is resolved." + gap_note),
         }
-
-    if mastery == "needs more evidence":
-        saved_evidence = _as_list(diagnosis.get("evidence"))
+    if satisfied or int(evidence.get("partial") or 0) > 0:
         return {
             "status": "Needs More Evidence",
-            "reason": (
-                saved_evidence[0]
-                if saved_evidence
-                else "the saved diagnosis needs another student response before a stronger judgment"
-            ),
+            "reason": "Correct partial work is recorded; the remaining requirements still need evidence." + gap_note,
         }
-
-    if tutoring_turns > 0:
+    if supported > 0:
         return {
             "status": "Needs More Evidence",
-            "reason": (
-                f"{tutoring_turns} tutoring turn"
-                f"{'' if tutoring_turns == 1 else 's'} "
-                f"{'is' if tutoring_turns == 1 else 'are'} recorded for this "
-                "micro-skill, but no explicit answer result is available yet"
-            ),
+            "reason": (f"{supported} support interaction(s) are recorded, with no independent correct "
+                       "response established; asking for help alone does not establish a skill deficit."),
         }
-
-    if attempts > 0:
+    if incorrect > 0:
         return {
             "status": "Needs More Evidence",
-            "reason": "answer activity is recorded, but the saved evidence does not yet support a stronger diagnosis",
+            "reason": (f"{incorrect} incorrect response(s) are recorded; evidence of the current "
+                       "unresolved gap or subsequent independent work is needed."),
         }
-
     return {
         "status": "Needs More Evidence",
-        "reason": "no student answer or support behavior has been recorded for this micro-skill yet",
+        "reason": ("The saved record does not establish independent success or a specific current "
+                   "contradiction; developing is not itself proof of a skill deficit." + gap_note),
     }
+
 
 
 

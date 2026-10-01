@@ -87,6 +87,39 @@ def _ratio_pairs(text: str) -> list[tuple[Fraction, Fraction]]:
     return pairs
 
 
+def _labeled_relationships(
+    text: str, match: re.Match, relationships: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Bind a numeric pair to its local, authored ordered quantity label.
+
+    Bare ratios retain the contract's existing numeric matching. An explicit
+    label cannot be reassigned to another relationship just because its numbers
+    match that other relationship. No curriculum vocabulary is built in.
+    """
+    boundaries = list(re.finditer(r"[;,\n]|\.(?!\d)", text))
+    start = max((m.end() for m in boundaries if m.end() <= match.start()), default=0)
+    end = min((m.start() for m in boundaries if m.start() >= match.end()), default=len(text))
+    previous = list(_RATIO_PATTERN.finditer(text, start, match.start()))
+    if previous:
+        start = previous[-1].end()
+    prefix = " ".join(text[start:match.start()].casefold().split())
+    suffix = " ".join(text[match.end():end].casefold().split())
+    for is_prefix, context in ((True, prefix), (False, suffix)):
+        labeled = []
+        for relationship in relationships:
+            label = " ".join(str(relationship.get("student_label") or "").casefold().split())
+            if label and re.search(r"(?<!\w)" + re.escape(label) + r"(?!\w)", context):
+                labeled.append((context.rfind(label), relationship))
+        if labeled:
+            # The nearest preceding label owns this pair; for postfix labels
+            # use the first label after the pair.
+            target = (max if is_prefix else min)(position for position, _ in labeled)
+            return [r for position, r in labeled if position == target]
+        if re.search(r"[a-z][a-z ]*\s+(?:to|versus)\s+[a-z]", context):
+            return []  # Explicit but undeclared quantity names/order.
+    return relationships
+
+
 def _number(text: str) -> Fraction | None:
     match = _NUMBER_PATTERN.search(str(text or "").replace("$", ""))
     return _fraction(match.group(0)) if match else None
@@ -262,9 +295,12 @@ def evaluate_validation_contract(
     result["handled"] = True
     matched: list[dict[str, Any]] = []
     unmatched: list[tuple[Fraction, Fraction]] = []
-    for pair in pairs:
+    numeric_matches = [m for m in _RATIO_PATTERN.finditer(text)
+                       if _fraction(m.group("left")) is not None
+                       and _fraction(m.group("right")) not in {None, Fraction(0)}]
+    for pair, numeric_match in zip(pairs, numeric_matches):
         pair_matches = []
-        for relationship in relationships:
+        for relationship in _labeled_relationships(text, numeric_match, relationships):
             expected = relationship.get("expected") if isinstance(relationship.get("expected"), dict) else {}
             left = _fraction(_resolve(expected.get("left"), parameters))
             right = _fraction(_resolve(expected.get("right"), parameters))
@@ -276,7 +312,7 @@ def evaluate_validation_contract(
             unmatched.append(pair)
     matched_ids = {str(item.get("evidence_id")) for item in matched if item.get("evidence_id")}
     result["matched_evidence_ids"] = sorted(matched_ids)
-    if not matched:
+    if not matched or unmatched:
         submitted = ", ".join(f"{left}:{right}" for left, right in unmatched)
         result.update({
             "answer_status": "incorrect",
