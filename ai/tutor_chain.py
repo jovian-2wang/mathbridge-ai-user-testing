@@ -976,6 +976,37 @@ def _build_messages(
             "Prior Tutor replies for this problem:\n"
             + json.dumps(previous_replies, ensure_ascii=False)
         )
+    if support_context.get("free_hint_guidance") and runtime_mode != "course_task":
+        system += (
+            "\n\nFREE HINT RESPONSE RULES (take precedence over generic method-variety advice):\n"
+            "Interpret the latest learner message in the active problem context. "
+            "A why/how question about the preceding explanation asks for its rationale: "
+            "stay with that approach, explain why its step works in simpler terms, "
+            "and leave one small step for the learner. Do not switch methods merely "
+            "because the message is short. The same-problem Tutor replies supplied "
+            "above are newest first, so the first is the immediate explanation. "
+            "When the learner explicitly asks for another method, or says the "
+            "explanation was not understood without asking about a particular step, "
+            "choose a materially different suitable conceptual approach using the "
+            "supplied approach history. Changing only wording, objects or arithmetic "
+            "multiples is not a different approach. Do not follow a fixed method "
+            "cycle; if no suitable alternative exists, make the difficult step "
+            "more concrete rather than inventing invalid mathematics. "
+            "For a new problem, prefer a suitable approach not used on earlier "
+            "problems; carry over methods only, never their numbers or answers. "
+            "On an unsolved help turn, do not state the target answer, final "
+            "comparison direction, or a worked solution that leaves nothing to do. "
+            "Increasing hint level does not authorize revealing the final result. "
+            "An actual student answer still follows the existing answer-check rules. "
+            "Use one concise explanation and one achievable next step, not several "
+            "competing methods. Keep equivalent guidance in all requested languages. "
+            "Use readable plain mathematical notation in answer text: a/b, "
+            "parentheses and Unicode operators; do not emit LaTeX commands or "
+            "LaTeX delimiters. Before returning this same response, remove "
+            "unfinished clauses, abandoned reasoning and self-correction chatter. "
+            "Record the approach actually used in teaching_approach_used. "
+            "These rules do not request a new image or change visual routing."
+        )
     if support_context.get("visual_change_requested"):
         system += (
             "\n\nVISUAL CHANGE REQUEST: The learner asked for a different "
