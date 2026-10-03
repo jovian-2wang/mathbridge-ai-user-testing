@@ -88,6 +88,32 @@ VOICE_AUTOREAD_KINDS.update(VOICE_MANUAL_KINDS)
 
 
 
+def _course_text_submission_note(task: dict | None, language: str) -> str:
+    """Explain the text-only submission option for structured model tasks."""
+    spec = (task or {}).get("task_spec") or {}
+    requires_model = "student_drawn_model" in (spec.get("response_mode") or []) or any(
+        action.get("kind") == "representation"
+        for action in contract_for(task).get("actions", [])
+    )
+    if not requires_model:
+        return ""
+    note = (
+        "This platform does not currently support image uploads. "
+        "You can describe your drawing or model in the answer box, "
+        "including the quantities, labels, units, and their relationship."
+    )
+    mode = normalize_language_preference(language)
+    if mode == "English/Chinese":
+        note += " / 当前平台暂不支持上传图片。你可以在输入框中用文字描述图示或模型，包括数量、标签、单位以及它们之间的关系。"
+    elif mode == "English/Spanish":
+        note += (
+            " / Esta plataforma todavía no permite subir imágenes. "
+            "Puedes describir tu dibujo o modelo en el cuadro de respuesta, "
+            "incluyendo las cantidades, las etiquetas, las unidades y su relación."
+        )
+    return note
+
+
 def _voice_kind_for_tutor_response(
     response_payload: dict,
     *,
@@ -382,6 +408,24 @@ def _is_explicit_visual_request(text: str) -> bool:
         r"dibuj",
         r"mostrar",
         r"muestr",
+    )
+    return any(re.search(pattern, value, flags=re.IGNORECASE) for pattern in patterns)
+
+
+def _is_change_visual_request(text: str) -> bool:
+    """Detect a request to replace the current picture for this problem."""
+    value = " ".join(str(text or "").casefold().split())
+    if not value:
+        return False
+    patterns = (
+        r"\b(?:change|replace|swap)\b.{0,35}\b(?:picture|diagram|drawing|graph|visual|model)\b",
+        r"\b(?:another|different|new)\b.{0,20}\b(?:picture|diagram|drawing|graph|visual|model)\b",
+        r"\b(?:picture|diagram|drawing|graph|visual|model)\b.{0,25}\b(?:change|different|another|new)\b",
+        r"换(?:一张|张|个|一个|一种|种)?\s*(?:图|图片|图示|图形|画法|表示)",
+        r"换(?:一种|种|个)?(?:图|图形|画法|表示方式)",
+        r"再画(?:一张|一个)?(?:不同的)?(?:图|图形)",
+        r"\b(?:cambia|cambie|cambiar|cambiame)\b.{0,30}\b(?:el |la )?(?:gr[aá]fic[oa]|diagrama|dibujo|imagen|representaci[oó]n)\b",
+        r"\b(?:otro|otra|diferente|distinto|distinta|nuevo|nueva)\b.{0,20}\b(?:gr[aá]fic[oa]|diagrama|dibujo|imagen|representaci[oó]n)\b",
     )
     return any(re.search(pattern, value, flags=re.IGNORECASE) for pattern in patterns)
 
@@ -1543,7 +1587,7 @@ def _localized_source_task_prompt(task: dict) -> str:
     )
 
 
-def _activate_source_task(task: dict, *, reset_conversation: bool = True) -> None:
+def _activate_source_task(task: dict, *, reset_conversation: bool = True, display_prompt: str | None = None) -> None:
     """Make one approved task the durable context for the student session."""
     if not isinstance(task, dict):
         return
@@ -1570,7 +1614,8 @@ def _activate_source_task(task: dict, *, reset_conversation: bool = True) -> Non
             ]
         )
     )
-    display_prompt = _localized_source_task_prompt(task)
+    if display_prompt is None:
+        display_prompt = _localized_source_task_prompt(task)
     st.session_state.current_problem_text = display_prompt
     st.session_state.problem_solved = False
     st.session_state.pending_scaffold_check = {}
@@ -1805,7 +1850,6 @@ def _next_published_source_task(
     Priority:
     1. another approved source task
     2. an approved original practice template
-    3. a fresh instance of an approved practice template
     """
 
     if not isinstance(source_task, dict):
@@ -1837,46 +1881,11 @@ def _next_published_source_task(
         )
         source_graph = []
 
-    # --------------------------------
-    # Pool B: approved practice bank
-    # --------------------------------
-    try:
-        practice_graph = get_runtime_practice_task_graph(
-            micro_skill_id
-        )
-    except Exception as exc:
-        print(
-            "SIMILAR PRACTICE TASK READ ERROR:",
-            repr(exc),
-            flush=True,
-        )
-        practice_graph = []
-
-    source_graph = [
-        task
-        for task in source_graph
-        if isinstance(task, dict)
-    ]
-
-    practice_graph = [
-        task
-        for task in practice_graph
-        if isinstance(task, dict)
-    ]
-
-    # Source/class tasks first.
+    original_prompt = _source_task_student_prompt(source_task).strip()
     ordered_sources = sorted(
-        source_graph,
+        [task for task in source_graph if isinstance(task, dict)],
         key=lambda task: (
             int(task.get("sequence_in_skill") or 0),
-            str(task.get("source_task_id") or ""),
-        ),
-    )
-
-    ordered_practice = sorted(
-        practice_graph,
-        key=lambda task: (
-            str(task.get("question_template_id") or ""),
             str(task.get("source_task_id") or ""),
         ),
     )
@@ -1898,7 +1907,7 @@ def _next_published_source_task(
             task.get("source_task_id") or ""
         )
 
-        if not task_id:
+        if not task_id or str(task.get("micro_skill_id") or "") != micro_skill_id:
             continue
 
         if task_id == current_id:
@@ -1907,17 +1916,31 @@ def _next_published_source_task(
         if task_id in seen_ids:
             continue
 
+        prompt = _source_task_student_prompt(task).strip()
+        if not prompt or prompt == original_prompt:
+            continue
         return task
 
     # --------------------------------
     # 2. Unseen approved practice task
     # --------------------------------
+    try:
+        practice_graph = get_runtime_practice_task_graph(micro_skill_id)
+    except Exception as exc:
+        print("SIMILAR PRACTICE TASK READ ERROR:", repr(exc), flush=True)
+        practice_graph = []
+    ordered_practice = sorted(
+        [task for task in practice_graph if isinstance(task, dict)],
+        key=lambda task: (str(task.get("question_template_id") or ""),
+                          str(task.get("source_task_id") or "")),
+    )
+
     for task in ordered_practice:
         task_id = str(
             task.get("source_task_id") or ""
         )
 
-        if not task_id:
+        if not task_id or str(task.get("micro_skill_id") or "") != micro_skill_id:
             continue
 
         if task_id == current_id:
@@ -1926,52 +1949,10 @@ def _next_published_source_task(
         if task_id in seen_ids:
             continue
 
+        prompt = _source_task_student_prompt(task).strip()
+        if not prompt or prompt == original_prompt:
+            continue
         return task
-
-    # --------------------------------
-    # 3. All template IDs may already
-    #    have been seen.
-    #
-    # get_runtime_practice_task_graph()
-    # creates fresh parameterized instances,
-    # so allow another instance of the same
-    # approved template.
-    # --------------------------------
-    current_prompt = str(
-        st.session_state.get(
-            "current_problem_text",
-            "",
-        )
-    ).strip()
-
-    for _ in range(5):
-        try:
-            fresh_practice = (
-                get_runtime_practice_task_graph(
-                    micro_skill_id
-                )
-            )
-        except Exception as exc:
-            print(
-                "FRESH PRACTICE TASK READ ERROR:",
-                repr(exc),
-                flush=True,
-            )
-            break
-
-        for task in fresh_practice:
-            if not isinstance(task, dict):
-                continue
-
-            new_prompt = _source_task_student_prompt(
-                task
-            ).strip()
-
-            if (
-                new_prompt
-                and new_prompt != current_prompt
-            ):
-                return task
 
     return None
 
@@ -1979,15 +1960,9 @@ def _next_published_source_task(
 def _similar_practice_response() -> str:
     active_source_task = _active_source_task()
 
-    # ---------------------------------------------------------
-    # Course Mode:
-    # Personalize the CURRENT reviewed STAAR/source task only.
-    #
-    # The active task itself never changes here. Its source_task_id,
-    # micro-skill, validator, misconception rules, prerequisites, hints,
-    # visuals, numbers, and mathematical relationships remain authoritative.
-    # Only the student-facing story context may be rewritten.
-    # ---------------------------------------------------------
+    # Course practice selects a distinct reviewed task in the same skill,
+    # then personalizes only that task's wording with the existing model call.
+    # If the reviewed pool is exhausted, personalize the current task instead.
     if active_source_task:
         student_id = st.session_state.get("active_student_id", "alex")
         student_record = load_student(student_id)
@@ -2002,10 +1977,10 @@ def _similar_practice_response() -> str:
         ]
         language_preference = _get_active_language_preference(student_id)
 
-        # Critical boundary:
-        # DO NOT select or activate another task.
-        # The current approved task remains the mathematical authority.
-        base_task = active_source_task
+        base_task = _next_published_source_task(active_source_task)
+        is_new_task = base_task is not None
+        if base_task is None:
+            base_task = active_source_task
         original_prompt = _source_task_student_prompt(base_task)
 
         result = personalize_problem_context(
@@ -2021,6 +1996,8 @@ def _similar_practice_response() -> str:
         personalized = bool(result.get("personalized"))
         context_used = str(result.get("context_used") or "").strip()
 
+        if is_new_task:
+            _activate_source_task(base_task, reset_conversation=False, display_prompt=display_problem)
         st.session_state.personalized_problem_active = personalized
         st.session_state.personalized_problem_text = (
             display_problem if personalized else ""
@@ -2041,7 +2018,9 @@ def _similar_practice_response() -> str:
 
         if personalized:
             return (
-                "Here is the same course problem using a personalized context"
+                ("Here is a new reviewed problem using a personalized context"
+                 if is_new_task else
+                 "No new reviewed problem is available for this skill. Here is the same course problem using a personalized context")
                 + (f" ({context_used})" if context_used else "")
                 + ":\n\n"
                 f"{display_problem}"
@@ -2771,6 +2750,18 @@ def render():
                     _reply("Give me a similar practice problem.", student_record=student)
 
         st.write("")
+
+        if st.session_state.get("course_mode", False) and not st.session_state.get(
+            "course_related_problem_active", False
+        ):
+            submission_task = st.session_state.get(
+                "prerequisite_remediation_task_payload"
+                if st.session_state.get("prerequisite_remediation_active", False)
+                else "active_source_task_payload"
+            )
+            submission_note = _course_text_submission_note(submission_task, voice_language)
+            if submission_note:
+                st.caption(submission_note)
 
         if st.session_state.get(
             "session_ended",
@@ -3699,6 +3690,114 @@ def _append_user_turn_once(content: str) -> None:
         "role": "user",
         "content": content,
     })
+
+
+def _teaching_approach_history(
+    max_chars_per_group: int = 1200,
+    *,
+    new_problem_turn: bool = False,
+) -> dict:
+    """Separate same-problem and cross-problem abstract Tutor strategies."""
+    history = st.session_state.get("chat_history", []) or []
+    active_problem_boundary = -1
+    for index, message in enumerate(history):
+        if not isinstance(message, dict) or message.get("role") != "user":
+            continue
+        if (
+            message.get("turn_type") == "new_problem"
+            or message.get("voice_kind") == "problem"
+        ):
+            active_problem_boundary = index
+
+    grouped = {
+        "same_problem_approaches": [],
+        "previous_problem_approaches": [],
+        "same_problem_tutor_replies": [],
+        "previous_problem_replies_without_approach": [],
+    }
+    seen = {key: set() for key in grouped}
+    used_chars = {key: 0 for key in grouped}
+
+    def _append_reply(group: str, field: str, value: str) -> None:
+        reply = " ".join(str(value or "").split())
+        key = _normalize_for_problem_tracking(reply)
+        if not reply or not key or key in seen[group]:
+            return
+        remaining = max_chars_per_group - used_chars[group]
+        if remaining <= 0:
+            return
+        reply = reply[:remaining]
+        grouped[field].append(reply)
+        seen[group].add(key)
+        used_chars[group] += len(reply)
+
+    # The current user turn is routed before its turn_type is written back to
+    # chat_history. When it is a new problem, the replies after the previous
+    # problem boundary therefore still need to be treated as prior-problem
+    # history for this Tutor call.
+    for index, message in reversed(list(enumerate(history))):
+        if not isinstance(message, dict) or message.get("role") != "assistant":
+            continue
+        group = "previous_problem_approaches" if new_problem_turn else (
+            "same_problem_approaches"
+            if index > active_problem_boundary
+            else "previous_problem_approaches"
+        )
+        reply = str(message.get("content") or "").strip()
+        approach = " ".join(
+            str(message.get("teaching_approach_used") or "").split()
+        )
+        if group == "same_problem_approaches":
+            _append_reply(
+                "same_problem_tutor_replies",
+                "same_problem_tutor_replies",
+                reply,
+            )
+            # The full same-problem replies below carry their methods; do not
+            # send a second, duplicate summary for the same text.
+            continue
+        elif not approach:
+            # Older turns may predate the abstract summary field. Pass their
+            # Tutor wording only as a fallback so Tutor can infer the method.
+            _append_reply(
+                "previous_problem_replies_without_approach",
+                "previous_problem_replies_without_approach",
+                reply,
+            )
+        if not approach:
+            continue
+        key = _normalize_for_problem_tracking(approach)
+        if not key or key in seen[group]:
+            continue
+
+        remaining = max_chars_per_group - used_chars[group]
+        if remaining <= 0:
+            continue
+        approach = approach[:remaining]
+        grouped[group].append(approach)
+        seen[group].add(key)
+        used_chars[group] += len(approach)
+
+    return grouped
+
+
+def _current_problem_tutor_history(history: list[dict]) -> list[dict]:
+    """Keep only conversation turns after the active problem boundary."""
+    active_problem_boundary = -1
+    for index, message in enumerate(history):
+        if not isinstance(message, dict) or message.get("role") != "user":
+            continue
+        if (
+            message.get("turn_type") == "new_problem"
+            or message.get("voice_kind") == "problem"
+        ):
+            active_problem_boundary = index
+
+    if active_problem_boundary < 0:
+        return list(history)
+    return list(history[active_problem_boundary + 1:])
+
+
 def _is_hint_or_next_step_request(user_text: str) -> bool:
     normalized = _normalize_for_problem_tracking(user_text)
     return normalized in {
@@ -4598,7 +4697,11 @@ def _reply(user_text: str, student_record: dict | None = None):
         learner_profile.get("grade_level") or "6"
     ).strip() or "6"
     active_source_task = _active_source_task()
-    explicit_visual_request = _is_explicit_visual_request(user_text)
+    change_visual_request = _is_change_visual_request(user_text)
+    explicit_visual_request = bool(
+        _is_explicit_visual_request(user_text)
+        or change_visual_request
+    )
     post_solve_deepen_turn = bool(
         st.session_state.get("problem_solved", False)
         and _is_deepen_understanding_request(user_text)
@@ -4625,7 +4728,10 @@ def _reply(user_text: str, student_record: dict | None = None):
     relationship_result = {}
     related_bridge_text = ""
 
-    if relationship_current_problem:
+    locally_known_visual_followup = bool(
+        previous_problem_text and change_visual_request
+    )
+    if relationship_current_problem and not locally_known_visual_followup:
         relationship_result = classify_problem_relationship(
             current_problem=relationship_current_problem,
             latest_student_message=user_text,
@@ -4702,7 +4808,10 @@ def _reply(user_text: str, student_record: dict | None = None):
         active_source_task = None
         previous_problem_text = user_text.strip()
 
-    is_support_only_turn = _is_control_prompt(user_text)
+    is_support_only_turn = bool(
+        _is_control_prompt(user_text)
+        or (change_visual_request and previous_problem_text)
+    )
 
     # A selected task is a durable conversation contract.  Do not abandon it
     # because a student changes language, asks a natural follow-up, or says
@@ -5093,10 +5202,46 @@ def _reply(user_text: str, student_record: dict | None = None):
         if "instructional_support_requested" in tutor_params:
             kwargs["instructional_support_requested"] = _is_hint_or_next_step_request(user_text)
 
+        tutor_history = st.session_state.chat_history[:-1]
+        if not active_source_task:
+            tutor_history = (
+                []
+                if is_new_problem_turn
+                else _current_problem_tutor_history(tutor_history)
+            )
+
+        same_problem_followup = bool(
+            previous_problem_text
+            and not is_new_problem_turn
+            and not post_solve_deepen_turn
+        )
+        if "support_request_context" in tutor_params:
+            support_request_context = _teaching_approach_history(
+                new_problem_turn=is_new_problem_turn,
+            )
+            support_request_context.update({
+                # Send every earlier same-problem Tutor reply explicitly,
+                # including the first response and turns without a Hint tag.
+                "same_problem_followup": same_problem_followup,
+                "free_hint_guidance": not st.session_state.get("course_mode", False),
+                "visual_change_requested": bool(
+                    change_visual_request and previous_problem_text
+                ),
+            })
+            kwargs["support_request_context"] = support_request_context
+
+        if same_problem_followup and not active_source_task:
+            # Those Tutor replies are already in support_request_context; keep
+            # the ordered learner turns here without duplicating their text.
+            tutor_history = [
+                message for message in tutor_history
+                if isinstance(message, dict) and message.get("role") == "user"
+            ]
+
         response_payload, retrieval = (
             get_tutor_response_payload_with_context(
                 agent_user_text,
-                st.session_state.chat_history[:-1],
+                tutor_history,
                 **kwargs,
             )
         )
@@ -5131,6 +5276,7 @@ def _reply(user_text: str, student_record: dict | None = None):
         isinstance(active_source_task, dict)
         and active_task_state_key
         and isinstance(returned_task_learning_state, dict)
+        and not change_visual_request
     ):
         task_states = dict(
             st.session_state.get("task_learning_states", {})
@@ -5146,6 +5292,7 @@ def _reply(user_text: str, student_record: dict | None = None):
     if (
         random_bridge_micro_skill_id
         and isinstance(returned_random_learning_state, dict)
+        and not change_visual_request
     ):
         random_states = dict(
             st.session_state.get("random_skill_learning_states", {})
@@ -5339,6 +5486,7 @@ def _reply(user_text: str, student_record: dict | None = None):
         previous_problem_text
         and student_intent in support_seeking_intents
         and not is_new_problem_turn
+        and not change_visual_request
         and not answer_is_correct
         and not _is_similar_problem_request(user_text)
         and not post_solve_deepen_turn
@@ -5395,9 +5543,12 @@ def _reply(user_text: str, student_record: dict | None = None):
         or user_text
     )
 
+    current_problem_visual = _latest_reusable_visual_for_problem(
+        visual_user_text
+    )
     reusable_visual_plan = (
-        _latest_reusable_visual_for_problem(visual_user_text)
-        if explicit_visual_request
+        current_problem_visual
+        if explicit_visual_request and not change_visual_request
         else {}
     )
 
@@ -5464,6 +5615,27 @@ def _reply(user_text: str, student_record: dict | None = None):
             "reveals_answer": False,
             "generated_by": "Answer-feedback guard",
         }
+    elif (
+        not active_source_task
+        and previous_problem_text
+        and not is_new_problem_turn
+        and current_problem_visual
+        and not explicit_visual_request
+        and not change_visual_request
+    ):
+        # Existing same-problem pictures stay in the chat on ordinary help
+        # and answer turns; those turns do not append a replacement picture.
+        visual_plan = {
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+            "reason": (
+                "Kept the existing current-problem visual on this follow-up; "
+                "no new picture was requested."
+            ),
+            "reveals_answer": False,
+            "generated_by": "Current-Problem Visual Preservation",
+        }
     else:
         visual_runtime_state = build_visual_runtime_state(
             user_text=user_text,
@@ -5495,6 +5667,12 @@ def _reply(user_text: str, student_record: dict | None = None):
             visual_selection={
                 **structured_visual_selection,
                 "tutor_representation_hint": tutor_visual_representation,
+                "change_visual_request": change_visual_request,
+                "previous_visual_representation": str(
+                    current_problem_visual.get("representation_type")
+                    or current_problem_visual.get("template")
+                    or ""
+                ),
             },
             student_requests_visual=bool(
                 explicit_visual_request
@@ -5573,6 +5751,14 @@ def _reply(user_text: str, student_record: dict | None = None):
                         }
                         return course_visual_plan
 
+            if change_visual_request:
+                return plan_visual(
+                    user_text=visual_user_text,
+                    tutor_reply=answer,
+                    curriculum_context=retrieval.get("context", ""),
+                    hint_level=current_hint_level,
+                )
+
             # 2) No original course Visual Contract owns this turn:
             #    use the existing stable deterministic templates.
             deterministic = plan_deterministic_visual(
@@ -5650,22 +5836,46 @@ def _reply(user_text: str, student_record: dict | None = None):
                 hint_level=current_hint_level,
             )
 
-        visual_plan = resolve_student_visual(
-            task=active_source_task,
-            runtime_state=visual_runtime_state,
-            # Approved tasks are controlled by curriculum structure. Free-form
-            # visual planning remains only for untracked/general math mode.
-            freeform_fallback=(
-                None
-                if active_source_task
-                else _freeform_visual_fallback
-            ),
-            last_resort_fallback=(
-                None
-                if active_source_task
-                else _last_resort_free_svg
-            ),
+        random_bridge_for_visual = dict(
+            st.session_state.get("random_curriculum_bridge", {}) or {}
         )
+        random_exact_task_for_visual = bool(
+            not active_source_task
+            and random_bridge_for_visual.get("matched")
+            and random_bridge_for_visual.get("match_type") == "exact_task"
+            and isinstance(random_bridge_for_visual.get("task"), dict)
+            and random_bridge_for_visual.get("task")
+        )
+        if (
+            change_visual_request
+            and not active_source_task
+            and not random_exact_task_for_visual
+        ):
+            # Preserve the existing free-form visual path for a requested
+            # redraw, using the original plan_visual call interface.
+            visual_plan = plan_visual(
+                user_text=visual_user_text,
+                tutor_reply=answer,
+                curriculum_context=retrieval.get("context", ""),
+                hint_level=current_hint_level,
+            )
+        else:
+            visual_plan = resolve_student_visual(
+                task=active_source_task,
+                runtime_state=visual_runtime_state,
+                # Approved tasks are controlled by curriculum structure. Free-form
+                # visual planning remains only for untracked/general math mode.
+                freeform_fallback=(
+                    None
+                    if active_source_task
+                    else _freeform_visual_fallback
+                ),
+                last_resort_fallback=(
+                    None
+                    if active_source_task
+                    else _last_resort_free_svg
+                ),
+            )
 
         # If an approved task owns a Visual Contract, keep that contract fully
         # authoritative. Only when the task has NO structured Visual Contract
@@ -5684,33 +5894,44 @@ def _reply(user_text: str, student_record: dict | None = None):
                 "",
             )
 
-            explicit_visual_fallback = plan_deterministic_visual(
-                problem_text=visual_user_text,
-                representation_hint=tutor_visual_representation,
-                tutor_reply=answer,
-                visual_semantics=tutor_visual_semantics,
-                concept=(
-                    response_payload.get("concept")
-                    or retrieval.get("concept")
-                    or retrieval.get("detected_concept")
-                    or st.session_state.get(
-                        "signals",
-                        {},
-                    ).get("concept", "")
-                ),
-                hint_level=current_hint_level,
-                contextualization_context=(
-                    contextualization_context_for_visual
-                ),
-            )
+            if change_visual_request:
+                explicit_visual_fallback = plan_visual(
+                    user_text=visual_user_text,
+                    tutor_reply=answer,
+                    curriculum_context=retrieval.get("context", ""),
+                    hint_level=current_hint_level,
+                )
+            else:
+                explicit_visual_fallback = plan_deterministic_visual(
+                    problem_text=visual_user_text,
+                    representation_hint=tutor_visual_representation,
+                    tutor_reply=answer,
+                    visual_semantics=tutor_visual_semantics,
+                    concept=(
+                        response_payload.get("concept")
+                        or retrieval.get("concept")
+                        or retrieval.get("detected_concept")
+                        or st.session_state.get(
+                            "signals",
+                            {},
+                        ).get("concept", "")
+                    ),
+                    hint_level=current_hint_level,
+                    contextualization_context=(
+                        contextualization_context_for_visual
+                    ),
+                )
 
-            if not explicit_visual_fallback.get("needs_visual"):
+            if (
+                not change_visual_request
+                and not explicit_visual_fallback.get("needs_visual")
+            ):
                 explicit_visual_fallback = plan_structured_fraction_bar(
                     problem_text=visual_user_text,
                     tutor_reply=answer,
                 )
 
-            if not (
+            if not change_visual_request and not (
                 explicit_visual_fallback.get("needs_visual")
                 or explicit_visual_fallback.get(
                     "fraction_bar_applicable"
@@ -5897,6 +6118,9 @@ def _reply(user_text: str, student_record: dict | None = None):
             answer_is_correct=answer_is_correct,
             answer_text=answer,
         ),
+        "teaching_approach_used": str(
+            response_payload.get("teaching_approach_used") or ""
+        ).strip()[:160],
         "needs_visual": needs_visual,
         "visual_type": visual_type,
         "visual_data": visual_data,
@@ -5915,6 +6139,7 @@ def _reply(user_text: str, student_record: dict | None = None):
             "representation_type",
             "none",
         ),
+        "template": visual_plan.get("template"),
         "source_resolver": visual_plan.get(
             "source_resolver",
         ),
@@ -5954,6 +6179,7 @@ def _reply(user_text: str, student_record: dict | None = None):
         active_source_task
         and isinstance(returned_learning_state, dict)
         and returned_learning_state.get("hint_level") is not None
+        and not change_visual_request
     ):
         st.session_state.hint_level = min(
             max(int(returned_learning_state.get("hint_level") or 0), 0),
