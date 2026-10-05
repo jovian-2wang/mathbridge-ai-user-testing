@@ -7,7 +7,6 @@ from ai.visual_color_palette import (
     infer_semantic_color_name,
     resolve_visual_color,
 )
-from ai.visual_renderer_registry_v1_1 import render_registered
 
 SVG_WIDTH = 720
 SVG_HEIGHT = 360
@@ -57,6 +56,10 @@ def plan_deterministic_visual(
         "fraction_operation": _fraction_division_visual,
     }
     hinted = hinted_planners.get(representation_hint)
+    # Context and Tutor hints cannot establish a ratio for an unrelated problem.
+    ratio_evidence = _looks_like_ratio(problem)
+    if representation_hint in {"ratio_structure", "equivalent_ratio_scale"} and not ratio_evidence:
+        hinted = None
     if hinted is not None:
         if representation_hint == "equivalent_ratio_scale":
             visual = _equivalent_ratio_visual(
@@ -91,7 +94,7 @@ def plan_deterministic_visual(
         if visual:
             return visual
 
-    if _looks_like_equivalent_ratio(combined):
+    if ratio_evidence and _looks_like_equivalent_ratio(combined):
         visual = _equivalent_ratio_visual(
             problem,
             semantic_context=" ".join(
@@ -101,7 +104,7 @@ def plan_deterministic_visual(
         if visual:
             return visual
 
-    if _looks_like_ratio(combined):
+    if ratio_evidence:
         visual = _ratio_visual(
             problem,
             semantic_context=tutor_text,
@@ -960,10 +963,18 @@ def _equivalent_ratio_visual(
 
 
 def _looks_like_ratio(text: str) -> bool:
+    """Require a mathematical relationship in the current problem itself."""
+    lowered = str(text or "").lower()
     return bool(
-        "ratio" in text
-        or re.search(r"\b\d+\s*:\s*\d+\b", text)
-        or re.search(r"\bfor every\b", text)
+        re.search(r"\b(?:ratios?|rates?)\b", lowered)
+        or re.search(r"\b\d+(?:\.\d+)?\s*(?::|to)\s*\d+(?:\.\d+)?\b", lowered)
+        or re.search(r"\bfor every\b", lowered)
+        or _extract_direct_per_relationship(lowered) is not None
+        or _extract_unit_rate_parts(lowered) is not None
+        or re.search(
+            r"\b\d+(?:\.\d+)?\s+[a-z][a-z-]*\s+for\s+[$€£¥]\s*\d+(?:\.\d+)?\b",
+            lowered,
+        )
     )
 
 
@@ -1003,6 +1014,9 @@ def _extract_ratio_to_total(text: str) -> tuple[int, int] | None:
     return part, total
 
 def _extract_ratio(text: str) -> tuple[int, int] | None:
+    if not _looks_like_ratio(text):
+        return None
+
     match = re.search(r"\b(\d+)\s*:\s*(\d+)\b", text)
     if match:
         return int(match.group(1)), int(match.group(2))
@@ -1213,94 +1227,10 @@ def _extract_division_parts(text: str) -> tuple[str, str] | None:
     return None
 
 
-def _division_benchmark_groups(total: int, divisor: int) -> list[int]:
-    """Choose useful benchmark group counts without revealing the quotient.
-
-    These are *not* repeated jumps. Each benchmark is an independently useful
-    multiple of the divisor that helps the learner reason in chunks. The exact
-    quotient is deliberately excluded, even when it is a familiar benchmark.
-    """
-    if total <= 0 or divisor <= 0:
-        return []
-
-    quotient_floor = total // divisor
-    if quotient_floor <= 1:
-        return []
-
-    candidates = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000]
-    usable = [
-        groups
-        for groups in candidates
-        if groups < quotient_floor and groups * divisor < total
-    ]
-
-    # Prefer the largest useful benchmarks so the picture scales to large
-    # division problems while staying compact. Keep at most three markers.
-    return usable[-3:]
-
-
-def _division_chunk_visual(
-    *,
-    total: int,
-    divisor: int,
-    item_label: str = "items",
-) -> dict[str, Any] | None:
-    """Create a scalable deterministic division visual using benchmark chunks.
-
-    This replaces the old "first three jumps + ... + endpoint" diagram. It
-    never compresses an unknown number of equal jumps behind an ellipsis and
-    never publishes the final quotient. Instead, it shows a few meaningful
-    benchmark multiples of the divisor and asks the learner to continue the
-    reasoning.
-    """
-    if total <= 0 or divisor <= 0:
-        return None
-
-    benchmark_groups = _division_benchmark_groups(total, divisor)
-    benchmarks = [
-        {
-            "groups": groups,
-            "value": groups * divisor,
-        }
-        for groups in benchmark_groups
-    ]
-
-    params = {
-        "total": total,
-        "divisor": divisor,
-        "benchmarks": benchmarks,
-        "item_label": item_label,
-        "prompt": (
-            f"Use useful multiples of {divisor} to reason toward {total}. "
-            "How many equal groups are there altogether?"
-        ),
-        "show_final_quotient": False,
-    }
-
-    svg = render_registered(
-        "partial_quotients_number_line",
-        params,
-    )
-    if not svg:
-        return None
-
-    return _visual(
-        svg=svg,
-        caption=(
-            f"A benchmark-multiples division model for {total} ÷ {divisor}. "
-            "Use the marked multiples to reason in larger chunks instead of "
-            "listing repeated jumps one by one."
-        ),
-        reason=(
-            "Deterministic whole-number division visual uses benchmark "
-            "multiples/partial-quotient chunks; it does not use a truncated "
-            "repeated-jumps number line."
-        ),
-        template="partial_quotients_number_line",
-    )
-
-
 def _division_reasoning_visual(problem: str) -> dict[str, Any] | None:
+    # A Tutor hint or stale context alone must not turn another task into division.
+    if not _looks_like_division_reasoning(problem):
+        return None
     parts = _extract_division_parts(problem)
     if not parts:
         return None
@@ -1369,18 +1299,10 @@ def _division_reasoning_visual(problem: str) -> dict[str, Any] | None:
             template="division_equal_groups",
         )
 
-    # Whole-number measurement/quotient reasoning uses a scalable chunk model.
-    # The old implementation drew only the first three equal jumps and then an
-    # ellipsis; that compressed away the mathematical relationship and is no
-    # longer allowed.
-    if divisor_value.is_integer() and total_value.is_integer():
-        return _division_chunk_visual(
-            total=int(total_value),
-            divisor=int(divisor_value),
-            item_label=item_label,
-        )
-
+    # Unsupported division representations continue through the existing
+    # structured/quality-gated fallback instead of the retired chunk diagram.
     return None
+
 
 def _looks_like_fraction_division(text: str) -> bool:
     has_fraction = bool(re.search(r"\d+\s*/\s*\d+", text))
@@ -1406,6 +1328,8 @@ def _extract_fractions(text: str) -> list[str]:
 
 
 def _fraction_division_visual(problem: str) -> dict[str, Any] | None:
+    if not _looks_like_fraction_division(str(problem or "").casefold()):
+        return None
     fractions = _extract_fractions(problem)
     if not fractions:
         return None
