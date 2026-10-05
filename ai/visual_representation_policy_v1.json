@@ -182,47 +182,6 @@
       ]
     },
     {
-      "representation_id": "partial_quotients_number_line",
-      "renderer_name": "partial_quotients_number_line",
-      "status": "implemented",
-      "best_for": [
-        "whole-number division",
-        "measurement division",
-        "quotient reasoning with useful multiples",
-        "partial quotients and chunking multiples of the divisor"
-      ],
-      "avoid_when": [
-        "equal sharing into a known number of groups is the explicit instructional goal",
-        "fraction magnitude or fraction ordering",
-        "ratio or rate covariation is the primary relationship"
-      ],
-      "required_semantics": [
-        "total",
-        "divisor",
-        "benchmarks"
-      ],
-      "parameter_schema": {
-        "total": "positive whole number",
-        "divisor": "positive whole number",
-        "benchmarks": [
-          {
-            "groups": "positive integer strictly below the final quotient",
-            "value": "groups multiplied by divisor and strictly below total"
-          }
-        ],
-        "item_label": "optional string",
-        "prompt": "optional Socratic prompt",
-        "show_final_quotient": "optional boolean; false during normal hinting"
-      },
-      "quality_rules": [
-        "every benchmark value equals divisor multiplied by its group count",
-        "benchmark markers are placed on a linear 0-to-total scale",
-        "the exact quotient is not shown as a benchmark during Socratic support",
-        "no unexplained ellipsis stands in for omitted repeated jumps",
-        "the diagram uses a small number of meaningful benchmark multiples instead of listing every jump"
-      ]
-    },
-    {
       "representation_id": "area_model",
       "renderer_name": "area_model",
       "status": "planned",

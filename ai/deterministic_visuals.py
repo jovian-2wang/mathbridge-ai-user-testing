@@ -7,6 +7,7 @@ from ai.visual_color_palette import (
     infer_semantic_color_name,
     resolve_visual_color,
 )
+from ai.visual_renderer_registry_v1_1 import render_registered
 
 SVG_WIDTH = 720
 SVG_HEIGHT = 360
@@ -1297,7 +1298,6 @@ def _division_reasoning_visual(problem: str) -> dict[str, Any] | None:
         )
 
     return None
-
 
 def _looks_like_fraction_division(text: str) -> bool:
     has_fraction = bool(re.search(r"\d+\s*/\s*\d+", text))
