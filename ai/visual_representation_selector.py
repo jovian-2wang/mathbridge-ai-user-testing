@@ -60,7 +60,6 @@ def select_visual_representation(
     tutor_reply: str = "",
     inferred_concept: str = "",
     instructional_goal: str = "",
-    allow_exact_target_placement: bool = True,
 ) -> dict[str, Any]:
     problem_text = str(problem_text or "").strip()
     if not problem_text:
@@ -248,61 +247,6 @@ Return ONLY valid JSON:
         if isinstance(raw_params, Mapping)
         else {}
     )
-
-    # Before the learner attempts an unresolved fraction comparison, a line
-    # with both exact target markers would show the comparison result. Keep
-    # only neutral landmarks so the learner supplies the target positions.
-    if rep_id == "fraction_number_line" and not allow_exact_target_placement:
-        raw_targets = representation_parameters.get("targets")
-        target_values = []
-        if isinstance(raw_targets, list):
-            for target in raw_targets:
-                if not isinstance(target, Mapping):
-                    continue
-                try:
-                    target_values.append(float(target.get("value")))
-                except (TypeError, ValueError):
-                    continue
-
-        if len(target_values) >= 2 and all(
-            0 <= value <= 1 for value in target_values
-        ):
-            representation_parameters = {
-                "start": 0,
-                "end": 1,
-                "partition_count": 2,
-                "targets": [
-                    {"value": 0, "label": "0"},
-                    {"value": 0.5, "label": "1/2"},
-                    {"value": 1, "label": "1"},
-                ],
-                "show_tick_labels": False,
-            }
-            selector_goal = (
-                "Use 0, 1/2, and 1 as landmarks; the learner locates the "
-                "fractions before comparing them."
-            )
-            selector_reason = (
-                "Exact target positions are withheld until the learner "
-                "attempts the comparison."
-            )
-
-    if rep_id == "fraction_number_line":
-        targets = representation_parameters.get("targets")
-        if isinstance(targets, list) and targets:
-            # Exact target labels carry the fraction values already. Decimal
-            # tick labels add clutter and can independently disclose order.
-            representation_parameters["show_tick_labels"] = False
-            try:
-                partition_count = int(
-                    representation_parameters.get("partition_count", 10)
-                )
-            except (TypeError, ValueError):
-                partition_count = 10
-            representation_parameters["partition_count"] = min(
-                max(partition_count, 2),
-                10,
-            )
 
     try:
         confidence = float(data.get("confidence", 0.0))

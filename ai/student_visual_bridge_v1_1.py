@@ -38,7 +38,6 @@ def build_visual_runtime_state(
     probe_count: int = 0,
     student_requests_visual: bool = False,
     tutor_recommends_visual: bool = False,
-    student_answer_attempt: bool = False,
     visual_selection: Mapping[
         str,
         Any,
@@ -56,9 +55,6 @@ def build_visual_runtime_state(
             "visual_support_requested": bool(
                 student_requests_visual
                 or tutor_recommends_visual
-            ),
-            "student_answer_attempt": bool(
-                student_answer_attempt
             ),
         },
         "metrics": {
@@ -138,14 +134,6 @@ def _free_mode_structured_plan(
                 content.get("tutor_reply")
                 or ""
             ),
-            allow_exact_target_placement=bool(
-                (runtime_state.get("events") or {}).get(
-                    "student_answer_attempt",
-                    False,
-                )
-            )
-            if isinstance(runtime_state.get("events"), Mapping)
-            else False,
         )
     )
 
