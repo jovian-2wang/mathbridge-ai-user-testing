@@ -30,6 +30,12 @@ def _fallback(reason: str) -> dict[str, Any]:
         "renderer_available": False,
         "confidence": 0.0,
         "reason": reason,
+        "disclosure_policy": {
+            "student_action": "Show your next step.",
+            "protected_relations": [],
+            "answer_status": "not_applicable",
+        },
+        "safe_alternative": {},
     }
 
 
@@ -62,6 +68,7 @@ def select_visual_representation(
     instructional_goal: str = "",
     curriculum_constraints: str = "",
     avoid_representation: str = "",
+    disclosure_policy: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     problem_text = str(problem_text or "").strip()
     if not problem_text:
@@ -113,6 +120,17 @@ Important distinctions:
   representation if it is mathematically safe and supports the same current
   problem. Do not force a different representation when that would distort
   the math.
+- Infer the learner's next action from the current tutoring step. If the
+  tutor is asking the learner to determine a relationship or result, mark that
+  relation as protected and keep its answer withheld in the image.
+- If a tutor disclosure policy is supplied, preserve it exactly; do not
+  perform a second pedagogical analysis.
+- Return one safe alternative representation and its structured parameters
+  in the same response. Choose an alternative whose declared visible
+  relations do not include any protected relation. Prefer the generic
+  reasoning_frame when no other representation is safe.
+- Do not place answer-bearing values, markers, or completed relationships in
+  the safe alternative. It should still be a useful visual scaffold.
 
 Return ONLY valid JSON:
 {
@@ -127,6 +145,15 @@ Return ONLY valid JSON:
   "instructional_goal": "",
   "recommended_representation": "",
   "representation_parameters": {},
+  "disclosure_policy": {
+    "student_action": "",
+    "protected_relations": [],
+    "answer_status": "withheld | revealed | not_applicable"
+  },
+  "safe_alternative": {
+    "representation_id": "",
+    "representation_parameters": {}
+  },
   "confidence": 0.0,
   "reason": ""
 }
@@ -140,7 +167,18 @@ Return ONLY valid JSON:
         "requested_instructional_goal": str(instructional_goal or ""),
         "curriculum_math_constraints": str(curriculum_constraints or ""),
         "previous_representation_to_avoid_if_safe": str(avoid_representation or ""),
+        "tutor_disclosure_policy": (
+            dict(disclosure_policy)
+            if isinstance(disclosure_policy, Mapping)
+            else {}
+        ),
         "representation_policy": policy,
+        "available_disclosure_relations": sorted({
+            str(relation)
+            for item in reps
+            if isinstance(item, Mapping)
+            for relation in (item.get("reveals_relations") or [])
+        }),
     }
 
     try:
@@ -258,6 +296,52 @@ Return ONLY valid JSON:
         else {}
     )
 
+    supplied_disclosure = payload.get("tutor_disclosure_policy")
+    disclosure_raw = (
+        supplied_disclosure
+        if isinstance(supplied_disclosure, Mapping) and supplied_disclosure
+        else data.get("disclosure_policy")
+    )
+    disclosure_raw = disclosure_raw if isinstance(disclosure_raw, Mapping) else {}
+    available_relations = set(payload["available_disclosure_relations"])
+    raw_protected = disclosure_raw.get("protected_relations")
+    protected_relations = (
+        sorted({str(x).strip() for x in raw_protected if str(x).strip()} & available_relations)
+        if isinstance(raw_protected, list)
+        else []
+    )
+    answer_status = str(disclosure_raw.get("answer_status") or "withheld").casefold()
+    if answer_status not in {"withheld", "revealed", "not_applicable"}:
+        answer_status = "withheld"
+    disclosure_policy = {
+        "student_action": str(disclosure_raw.get("student_action") or selector_goal or "Show your next step.")[:180],
+        "protected_relations": protected_relations,
+        "answer_status": answer_status,
+    }
+
+    alternative_raw = data.get("safe_alternative")
+    alternative_raw = alternative_raw if isinstance(alternative_raw, Mapping) else {}
+    alternative_id = str(alternative_raw.get("representation_id") or "").strip()
+    alternative_spec = next(
+        (
+            dict(item)
+            for item in reps
+            if isinstance(item, Mapping)
+            and str(item.get("representation_id") or "") == alternative_id
+        ),
+        {},
+    )
+    alternative_params = alternative_raw.get("representation_parameters")
+    if not isinstance(alternative_params, Mapping):
+        alternative_params = {}
+    alternative = {
+        "representation_id": alternative_id,
+        "representation_parameters": dict(alternative_params),
+        "renderer_name": str(alternative_spec.get("renderer_name") or ""),
+        "reveals_relations": list(alternative_spec.get("reveals_relations") or []),
+        "renderer_available": str(alternative_spec.get("renderer_name") or "") in RENDERERS,
+    }
+
     try:
         confidence = float(data.get("confidence", 0.0))
     except Exception:
@@ -276,6 +360,8 @@ Return ONLY valid JSON:
         "required_semantics": list(chosen.get("required_semantics") or []),
         "confidence": confidence,
         "reason": selector_reason,
+        "disclosure_policy": disclosure_policy,
+        "safe_alternative": alternative,
     }
 
 

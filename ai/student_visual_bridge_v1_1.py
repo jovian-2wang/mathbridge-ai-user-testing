@@ -25,6 +25,9 @@ from ai.free_visual_contract_adapter import (
 from ai.visual_representation_selector import (
     select_visual_representation,
 )
+from ai.visual_disclosure_gate_v1 import inspect_rendered_visual
+from ai.visual_renderer_registry_v1_1 import render_registered
+from ai.visual_quality_gate_v1_1 import evaluate_visual_quality
 
 
 def build_visual_runtime_state(
@@ -98,6 +101,38 @@ def build_visual_runtime_state(
     }
 
 
+def _generic_reasoning_frame_plan() -> dict[str, Any]:
+    params = {
+        "title": "Your Turn",
+        "student_action": "Show your next step.",
+        "slot_labels": ["First step", "Next step", "Your conclusion"],
+    }
+    svg = render_registered("reasoning_frame", params)
+    contract = {
+        "representation": {"renderer": "reasoning_frame", "parameters": params},
+        "quality_gate": {
+            "enabled": True,
+            "checks": ["safe_svg", "valid_viewbox", "text_bounds"],
+            "max_text_nodes": 12,
+        },
+    }
+    quality = evaluate_visual_quality(svg, contract)
+    return {
+        "needs_visual": bool(svg and quality.passed),
+        "visual_type": "llm_svg" if svg and quality.passed else "none",
+        "visual_data": {"svg": svg, "caption": "Work through the next step."} if svg and quality.passed else {},
+        "visual_id": "FREE.REASONING_FRAME",
+        "representation_type": "reasoning_frame",
+        "generated_by": "Free Mode Safe Scaffold",
+        "visual_contract_attached": True,
+        "quality_gate": quality.to_dict(),
+        "disclosure_gate": {
+            "passed": bool(svg and quality.passed),
+            "fallback_used": "generic_reasoning_frame",
+        },
+    }
+
+
 def _free_mode_structured_plan(
     *,
     runtime_state: Mapping[str, Any],
@@ -121,7 +156,7 @@ def _free_mode_structured_plan(
     ).strip()
 
     if not problem_text:
-        return None
+        return _generic_reasoning_frame_plan()
 
     curriculum_constraints = str(
         content.get("curriculum_visual_constraints") or ""
@@ -131,6 +166,11 @@ def _free_mode_structured_plan(
             "previous_visual_representation"
         ) or ""
     ).strip()
+    supplied_disclosure = (
+        (runtime_state.get("visual_selection") or {}).get("disclosure_policy")
+        if isinstance(runtime_state.get("visual_selection"), Mapping)
+        else None
+    )
 
     selector_result = (
         select_visual_representation(
@@ -145,6 +185,7 @@ def _free_mode_structured_plan(
             ),
             curriculum_constraints=curriculum_constraints,
             avoid_representation=previous_representation,
+            disclosure_policy=supplied_disclosure,
         )
     )
 
@@ -192,15 +233,42 @@ def _free_mode_structured_plan(
     )
 
     if not transient_contract:
-        return None
+        return _generic_reasoning_frame_plan()
 
-    return execute_visual_contract_v1_1(
+    plan = execute_visual_contract_v1_1(
         task=None,
         runtime_state=runtime_state,
         transient_contract=(
             transient_contract
         ),
     )
+
+    contract = plan.get("contract") if isinstance(plan, Mapping) else {}
+    contract = contract if isinstance(contract, Mapping) else {}
+    metadata = contract.get("metadata") if isinstance(contract.get("metadata"), Mapping) else {}
+    disclosure = metadata.get("disclosure_guard") if isinstance(metadata.get("disclosure_guard"), Mapping) else {}
+    rep = contract.get("representation") if isinstance(contract.get("representation"), Mapping) else {}
+    audit_candidate = {
+        "renderer_name": str(rep.get("renderer") or ""),
+        "reveals_relations": list(disclosure.get("visible_relations") or []),
+        "disclosure_policy": {
+            "answer_status": disclosure.get("answer_status") or "withheld",
+            "protected_relations": list(disclosure.get("protected_relations") or []),
+        },
+        "candidate_source": disclosure.get("candidate_source"),
+    }
+    audit = inspect_rendered_visual(plan, audit_candidate)
+    plan["disclosure_gate"] = audit
+    print("[VISUAL_DISCLOSURE_GATE]", audit, flush=True)
+    if audit.get("passed"):
+        return plan
+
+    # A failed diagram is replaced with a generic blank work frame. This is
+    # deterministic, uses the already inferred student action, and does not
+    # call the LLM a second time.
+    fallback_plan = _generic_reasoning_frame_plan()
+    fallback_plan["disclosure_gate"]["trigger"] = audit
+    return fallback_plan
 
 
 def resolve_student_visual(

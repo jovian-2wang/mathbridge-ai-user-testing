@@ -1,6 +1,20 @@
 {
   "schema_version": "visual_representation_policy.v1",
   "principle": "Select from mathematical structure and instructional goal, never from task IDs, colors, object names, lesson IDs, or curriculum-specific keywords.",
+  "disclosure_relation_types": [
+    "exact_count",
+    "count_comparison",
+    "fraction_magnitude",
+    "magnitude_order",
+    "equivalence",
+    "part_whole_relation",
+    "proportional_value",
+    "missing_value_if_filled",
+    "paired_value_relation",
+    "exact_position",
+    "quotient_if_final_multiple_is_shown",
+    "division_progress"
+  ],
   "representations": [
     {
       "representation_id": "counted_objects",
@@ -19,6 +33,7 @@
       "required_semantics": [
         "groups"
       ],
+      "reveals_relations": ["exact_count", "count_comparison"],
       "parameter_schema": {
         "groups": [
           {
@@ -46,6 +61,7 @@
       "required_semantics": [
         "bars"
       ],
+      "reveals_relations": ["fraction_magnitude", "magnitude_order", "equivalence"],
       "parameter_schema": {
         "bars": [
           {
@@ -79,6 +95,7 @@
       "required_semantics": [
         "bars"
       ],
+      "reveals_relations": ["magnitude_order", "part_whole_relation"],
       "parameter_schema": {
         "bars": [
           {
@@ -118,7 +135,8 @@
       "required_semantics": [
         "two paired quantities",
         "ordered value pairs"
-      ]
+      ],
+      "reveals_relations": ["proportional_value", "missing_value_if_filled"]
     },
     {
       "representation_id": "double_number_line",
@@ -137,7 +155,8 @@
       "required_semantics": [
         "two aligned quantity scales",
         "paired tick values"
-      ]
+      ],
+      "reveals_relations": ["paired_value_relation", "missing_value_if_filled"]
     },
     {
       "representation_id": "fraction_number_line",
@@ -159,6 +178,7 @@
         "partition_count",
         "targets"
       ],
+      "reveals_relations": ["exact_position", "magnitude_order", "equivalence"],
       "parameter_schema": {
         "start": "number, default 0",
         "end": "number greater than start, default 1",
@@ -182,6 +202,25 @@
       ]
     },
     {
+      "representation_id": "reasoning_frame",
+      "renderer_name": "reasoning_frame",
+      "status": "implemented",
+      "best_for": [
+        "a visual scaffold when the target relation must remain for the student to determine",
+        "multi-step reasoning with blank response slots"
+      ],
+      "avoid_when": [
+        "the student needs a completed numerical model"
+      ],
+      "required_semantics": ["student action", "blank response slots"],
+      "reveals_relations": [],
+      "parameter_schema": {
+        "title": "optional string",
+        "student_action": "short prompt without a solved result",
+        "slot_labels": ["optional string"]
+      }
+    },
+    {
       "representation_id": "partial_quotients_number_line",
       "renderer_name": "partial_quotients_number_line",
       "status": "implemented",
@@ -201,6 +240,7 @@
         "divisor",
         "benchmarks"
       ],
+      "reveals_relations": ["quotient_if_final_multiple_is_shown", "division_progress"],
       "parameter_schema": {
         "total": "positive whole number",
         "divisor": "positive whole number",
@@ -237,7 +277,8 @@
       "required_semantics": [
         "dimensional partitions",
         "region selection"
-      ]
+      ],
+      "reveals_relations": ["fraction_magnitude", "product_decomposition", "area_comparison"]
     },
     {
       "representation_id": "proportional_graph",
@@ -256,7 +297,8 @@
         "x quantity",
         "y quantity",
         "ordered pairs"
-      ]
+      ],
+      "reveals_relations": ["proportional_value", "paired_value_relation", "missing_value_if_filled"]
     }
   ]
 }

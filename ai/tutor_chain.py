@@ -14,6 +14,7 @@ import os
 import re
 import time
 from typing import Any
+from pathlib import Path
 
 from ai.contextualization import (
     build_language_instruction,
@@ -59,6 +60,19 @@ from ai.course_action_evidence import (contract_for, extract_action_evidence, tu
 from config import LLM_MODEL, LLM_TEMPERATURE
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
+
+
+def _visual_disclosure_relation_ids() -> str:
+    """Load the disclosure vocabulary from the representation policy source."""
+    try:
+        policy_path = Path(__file__).with_name("visual_representation_policy_v1.json")
+        policy = json.loads(policy_path.read_text(encoding="utf-8"))
+        ids = policy.get("disclosure_relation_types")
+        if isinstance(ids, list):
+            return ", ".join(str(value) for value in ids if str(value).strip())
+    except Exception:
+        pass
+    return ""
 
 
 _SYSTEM_STRUCTURED = """\
@@ -226,7 +240,7 @@ Important completion rule:
   Do not automatically start another question or problem.
 
 Return ONLY valid JSON:
-{{"answer": "student-facing response", "teaching_approach_used": "brief abstract approach summary for instructional responses; otherwise empty string", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math", "subject_domain": "math | platform_help | non_math", "grade_scope": {{"request_type": "new_math_request | current_problem_followup | non_math | unclear", "scope_status": "within_scope | above_scope | unclear | not_applicable", "confidence": "high | medium | low", "estimated_min_grade": null, "reason": "short routing reason"}}, "visual_support_recommended": true, "visual_representation_hint": "none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_operation | coordinate_plane | geometry_schematic | freeform", "visual_semantics": {{"ordered_colors": ["semantic color of the first compared quantity", "semantic color of the second compared quantity"]}}, "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown", "course_action_evidence": []}}
+{{"answer": "student-facing response", "teaching_approach_used": "brief abstract approach summary for instructional responses; otherwise empty string", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math", "subject_domain": "math | platform_help | non_math", "grade_scope": {{"request_type": "new_math_request | current_problem_followup | non_math | unclear", "scope_status": "within_scope | above_scope | unclear | not_applicable", "confidence": "high | medium | low", "estimated_min_grade": null, "reason": "short routing reason"}}, "visual_support_recommended": true, "visual_representation_hint": "none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_operation | coordinate_plane | geometry_schematic | freeform", "visual_semantics": {{"ordered_colors": ["semantic color of the first compared quantity", "semantic color of the second compared quantity"]}}, "visual_disclosure_policy": {{"student_action": "next learner action without its result", "protected_relations": ["IDs from the supplied disclosure relation list"], "answer_status": "withheld | revealed | not_applicable"}}, "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown", "course_action_evidence": []}}
 
 Visual-support recommendation:
 - ``visual_support_recommended`` is a PEDAGOGICAL recommendation, not a copy of
@@ -266,6 +280,7 @@ Visual-support recommendation:
   the learner's CURRENT math statement. If the current statement does not
   explicitly bind colors to the compared quantities, return an empty list.
   Do not invent colors and do not copy colors from an unrelated earlier turn.
+- ``visual_disclosure_policy`` describes the current learning step. Use only the supplied relation IDs: {visual_disclosure_relation_ids}. Mark a relation withheld when the learner must determine it, and never put the result in ``student_action``.
 - This recommendation does not choose an unapproved curriculum visual and does
   not bypass the visual quality/safety pipeline. It only helps existing local /
   structured renderers get first chance before any free-form SVG model.
@@ -416,6 +431,7 @@ VISUAL:
 - ``geometry_schematic`` = concept-level geometry structure.
 - Use ``freeform`` only when no structured family fits.
 - If visual support is false, representation must be ``none``.
+- ``visual_disclosure_policy`` describes the current learning step. Use only the supplied relation IDs: {visual_disclosure_relation_ids}; never put a result in ``student_action``.
 - ``visual_semantics.ordered_colors`` contains at most two color meanings
   explicitly bound by the learner's current statement; otherwise return [].
 - In untracked mode, ``selected_visual_id`` and curriculum IDs stay empty.
@@ -428,7 +444,7 @@ EVIDENCE:
 - This signal is never mastery or misconception confirmation.
 
 Return ONLY valid JSON:
-{{"answer":"student-facing response","teaching_approach_used":"brief abstract approach summary for instructional responses; otherwise empty string","student_intent":"answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math","subject_domain":"math | platform_help | non_math","grade_scope":{{"request_type":"new_math_request | current_problem_followup | non_math | unclear","scope_status":"within_scope | above_scope | unclear | not_applicable","confidence":"high | medium | low","estimated_min_grade":null,"reason":"short routing reason"}},"visual_support_recommended":true,"visual_representation_hint":"none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_operation | coordinate_plane | geometry_schematic | freeform","visual_semantics":{{"ordered_colors":[]}},"selected_visual_id":"","selected_vocabulary_ids":[],"possible_misconception_id":"","curriculum_evidence_signal":"correct | incorrect | unknown"}}
+{{"answer":"student-facing response","teaching_approach_used":"brief abstract approach summary for instructional responses; otherwise empty string","student_intent":"answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math","subject_domain":"math | platform_help | non_math","grade_scope":{{"request_type":"new_math_request | current_problem_followup | non_math | unclear","scope_status":"within_scope | above_scope | unclear | not_applicable","confidence":"high | medium | low","estimated_min_grade":null,"reason":"short routing reason"}},"visual_support_recommended":true,"visual_representation_hint":"none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_operation | coordinate_plane | geometry_schematic | freeform","visual_semantics":{{"ordered_colors":[]}},"visual_disclosure_policy":{{"student_action":"next learner action without its result","protected_relations":["IDs from the supplied disclosure relation list"],"answer_status":"withheld | revealed | not_applicable"}},"selected_visual_id":"","selected_vocabulary_ids":[],"possible_misconception_id":"","curriculum_evidence_signal":"correct | incorrect | unknown"}}
 """
 
 
@@ -909,6 +925,7 @@ def _build_messages(
         learning_step=str(learning_step or "not_available"),
         active_grade_level=str(active_grade_level or "6").strip() or "6",
         curriculum_context=context,
+        visual_disclosure_relation_ids=_visual_disclosure_relation_ids(),
     )
     support_context = (
         support_request_context
@@ -1162,6 +1179,35 @@ def _parse_json_response(raw_content: Any) -> dict[str, Any]:
                 if str(value or "").strip()
             ]
 
+    raw_disclosure = parsed.get("visual_disclosure_policy")
+    raw_disclosure = raw_disclosure if isinstance(raw_disclosure, dict) else {}
+    try:
+        disclosure_file = Path(__file__).with_name("visual_representation_policy_v1.json")
+        disclosure_policy_catalog = json.loads(disclosure_file.read_text(encoding="utf-8"))
+        allowed_disclosure_relations = {
+            str(value).strip()
+            for value in disclosure_policy_catalog.get("disclosure_relation_types", [])
+            if str(value).strip()
+        }
+    except Exception:
+        allowed_disclosure_relations = set()
+    raw_protected = raw_disclosure.get("protected_relations")
+    protected_relations = (
+        sorted({str(value).strip() for value in raw_protected if str(value).strip()} & allowed_disclosure_relations)
+        if isinstance(raw_protected, list)
+        else []
+    )
+    answer_status = str(raw_disclosure.get("answer_status") or "").strip().casefold()
+    if answer_status not in {"withheld", "revealed", "not_applicable"}:
+        answer_status = "withheld" if visual_support_recommended else "not_applicable"
+    if visual_support_recommended and answer_status == "not_applicable":
+        answer_status = "withheld"
+    visual_disclosure_policy = {
+        "student_action": str(raw_disclosure.get("student_action") or "Show your next step.").strip()[:140],
+        "protected_relations": protected_relations,
+        "answer_status": answer_status,
+    }
+
     return {
         "answer": answer,
         "course_action_evidence": parsed.get("course_action_evidence") if isinstance(parsed.get("course_action_evidence"), list) else [],
@@ -1171,6 +1217,7 @@ def _parse_json_response(raw_content: Any) -> dict[str, Any]:
         "visual_support_recommended": visual_support_recommended,
         "visual_representation_hint": visual_representation_hint,
         "visual_semantics": visual_semantics,
+        "visual_disclosure_policy": visual_disclosure_policy,
         "selected_visual_id": str(parsed.get("selected_visual_id") or "").strip(),
         "selected_vocabulary_ids": (
             [str(value).strip() for value in parsed.get("selected_vocabulary_ids") or [] if str(value).strip()]

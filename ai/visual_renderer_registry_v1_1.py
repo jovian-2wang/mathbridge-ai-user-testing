@@ -753,6 +753,159 @@ def render_fraction_number_line(params: Mapping[str, Any]) -> str:
 
 
 
+def _partial_quotients_spec(params: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate structured benchmark-multiple semantics for whole-number division."""
+    try:
+        total = int(float(params.get("total")))
+        divisor = int(float(params.get("divisor")))
+    except (TypeError, ValueError):
+        return {}
+
+    if total <= 0 or divisor <= 0:
+        return {}
+
+    raw_benchmarks = params.get("benchmarks")
+    benchmarks: list[dict[str, int]] = []
+    seen_groups: set[int] = set()
+
+    if isinstance(raw_benchmarks, list):
+        for item in raw_benchmarks[:4]:
+            if not isinstance(item, Mapping):
+                continue
+            try:
+                groups = int(float(item.get("groups")))
+                value = int(float(item.get("value")))
+            except (TypeError, ValueError):
+                continue
+
+            # A benchmark must be an honest multiple of the divisor and must
+            # stay strictly below the target. The exact quotient is never
+            # rendered as a benchmark marker.
+            if groups <= 0 or groups in seen_groups:
+                continue
+            if value != groups * divisor:
+                continue
+            if not (0 < value < total):
+                continue
+
+            seen_groups.add(groups)
+            benchmarks.append({"groups": groups, "value": value})
+
+    benchmarks.sort(key=lambda item: item["value"])
+
+    return {
+        "total": total,
+        "divisor": divisor,
+        "benchmarks": benchmarks[:3],
+        "item_label": str(params.get("item_label") or "items").strip(),
+        "prompt": str(params.get("prompt") or "").strip(),
+        "show_final_quotient": bool(params.get("show_final_quotient", False)),
+    }
+
+
+def render_partial_quotients_number_line(params: Mapping[str, Any]) -> str:
+    """Render a compact benchmark-multiples model for whole-number division.
+
+    This is intentionally *not* a repeated-jumps diagram. It shows a linear
+    scale from 0 to the total and marks a few useful multiples of the divisor.
+    Each marker states exactly what it means (for example, 3 × 100 = 300), so
+    there is no unexplained ellipsis and no fake compression of missing jumps.
+    """
+    spec = _partial_quotients_spec(params)
+    if not spec:
+        return ""
+
+    total = int(spec["total"])
+    divisor = int(spec["divisor"])
+    benchmarks = list(spec["benchmarks"])
+    prompt = str(spec["prompt"] or "")
+
+    width, height = 760, 360
+    left, right = 92, 668
+    line_y = 222
+    usable_w = right - left
+
+    def sx(value: int) -> float:
+        return left + (float(value) / float(total)) * usable_w
+
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">',
+        f'<rect x="0" y="0" width="{width}" height="{height}" fill="#ffffff"/>',
+        '<text x="380" y="38" text-anchor="middle" font-size="24" font-weight="700">Division with Useful Multiples</text>',
+        f'<text x="380" y="68" text-anchor="middle" font-size="15" fill="#4A5568">Use benchmark multiples of {divisor}; do not list every equal jump.</text>',
+        f'<rect x="54" y="92" width="180" height="50" rx="10" fill="#F7FAFC" stroke="#CBD5E0"/>',
+        f'<text x="144" y="113" text-anchor="middle" font-size="14" fill="#4A5568">One group</text>',
+        f'<text x="144" y="134" text-anchor="middle" font-size="18" font-weight="700">1 × {divisor} = {divisor}</text>',
+        f'<line x1="{left}" y1="{line_y}" x2="{right}" y2="{line_y}" stroke="#2D3748" stroke-width="3"/>',
+        f'<line x1="{left}" y1="{line_y-11}" x2="{left}" y2="{line_y+11}" stroke="#2D3748" stroke-width="2"/>',
+        f'<text x="{left}" y="{line_y+38}" text-anchor="middle" font-size="16" font-weight="700">0</text>',
+        f'<line x1="{right}" y1="{line_y-11}" x2="{right}" y2="{line_y+11}" stroke="#2D3748" stroke-width="2"/>',
+        f'<text x="{right}" y="{line_y+38}" text-anchor="middle" font-size="16" font-weight="700">{total}</text>',
+        f'<text x="{right}" y="{line_y-22}" text-anchor="end" font-size="16" font-weight="700" fill="#C05621">target total</text>',
+    ]
+
+    # Alternate label heights so nearby useful multiples remain readable.
+    label_levels = [154, 116, 154]
+    colors = ["#2B6CB0", "#2F855A", "#805AD5"]
+
+    for index, benchmark in enumerate(benchmarks):
+        groups = int(benchmark["groups"])
+        value = int(benchmark["value"])
+        x = sx(value)
+        label_y = label_levels[index % len(label_levels)]
+        color = colors[index % len(colors)]
+
+        parts += [
+            f'<line x1="{x:.2f}" y1="{label_y+10}" x2="{x:.2f}" y2="{line_y-13}" stroke="{color}" stroke-width="2" stroke-dasharray="5,5"/>',
+            f'<circle cx="{x:.2f}" cy="{line_y}" r="6.5" fill="{color}" stroke="#2D3748" stroke-width="1.4"/>',
+            f'<text x="{x:.2f}" y="{label_y}" text-anchor="middle" font-size="14" font-weight="700" fill="{color}">{divisor} × {groups} = {value}</text>',
+        ]
+
+    if not benchmarks:
+        parts.append(
+            f'<text x="380" y="158" text-anchor="middle" font-size="16" font-weight="700" fill="#2B6CB0">Start with a useful multiple of {divisor} that stays below {total}.</text>'
+        )
+
+    if prompt:
+        parts.append(
+            f'<text x="380" y="318" text-anchor="middle" font-size="15" font-weight="700" fill="#DD6B20">{_e(prompt)}</text>'
+        )
+    else:
+        parts.append(
+            f'<text x="380" y="318" text-anchor="middle" font-size="15" font-weight="700" fill="#DD6B20">Which useful multiple helps you get closer to {total}?</text>'
+        )
+
+    parts.append('</svg>')
+    return "".join(parts)
+
+
+def render_reasoning_frame(params: Mapping[str, Any]) -> str:
+    """Render a generic work scaffold with no completed mathematical values."""
+    title = str(params.get("title") or "Your Turn")[:64]
+    action = str(params.get("student_action") or "Show your next step.")[:140]
+    raw_slots = params.get("slot_labels")
+    slots = [str(x or "").strip()[:48] for x in raw_slots if str(x or "").strip()][:4] if isinstance(raw_slots, list) else []
+    if not slots:
+        slots = ["First step", "Next step", "Your conclusion"]
+
+    height = max(300, 118 + len(slots) * 62)
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 {height}" width="720" height="{height}">',
+        f'<rect width="720" height="{height}" fill="#ffffff"/>',
+        f'<text x="360" y="42" text-anchor="middle" font-size="24" font-weight="700">{_e(title)}</text>',
+        f'<text x="52" y="82" font-size="17">{_e(action)}</text>',
+    ]
+    for index, label in enumerate(slots):
+        y = 108 + index * 62
+        parts += [
+            f'<rect x="48" y="{y}" width="624" height="48" rx="8" fill="#f7fafc" stroke="#718096" stroke-width="1.5"/>',
+            f'<text x="64" y="{y + 29}" font-size="16" font-weight="600">{_e(label)}</text>',
+            f'<line x1="250" y1="{y + 31}" x2="646" y2="{y + 31}" stroke="#a0aec0" stroke-width="1.5" stroke-dasharray="4 4"/>',
+        ]
+    parts.append("</svg>")
+    return "".join(parts)
+
+
 def _area_model_spec(params: Mapping[str, Any]) -> dict[str, Any]:
     try:
         rows = int(params.get("rows"))
@@ -962,6 +1115,8 @@ RENDERERS: dict[str, Renderer] = {
     "fraction_bar": render_fraction_bar,
     "tape_diagram": render_tape_diagram,
     "fraction_number_line": render_fraction_number_line,
+    "partial_quotients_number_line": render_partial_quotients_number_line,
+    "reasoning_frame": render_reasoning_frame,
     "area_model": render_area_model,
     "proportional_graph": render_proportional_graph,
 }
@@ -979,6 +1134,8 @@ __all__ = [
     "render_fraction_bar",
     "render_tape_diagram",
     "render_fraction_number_line",
+    "render_partial_quotients_number_line",
+    "render_reasoning_frame",
     "render_area_model",
     "render_proportional_graph",
 ]

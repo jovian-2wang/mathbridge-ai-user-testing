@@ -3,6 +3,8 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any, Mapping
 
+from ai.visual_disclosure_gate_v1 import choose_disclosure_safe_candidate
+from ai.visual_representation_selector import _load_policy
 from ai.visual_contract_v1_1 import transient_visual_to_v1_1
 
 
@@ -40,22 +42,21 @@ def build_free_visual_contract(
     if str(selector_result.get("selector_status") or "") != "ok":
         return {}
 
-    representation_id = str(
-        selector_result.get("recommended_representation") or ""
-    ).strip()
-    renderer_name = str(
-        selector_result.get("renderer_name") or ""
-    ).strip()
+    representation_policy = _load_policy()
+    selected = choose_disclosure_safe_candidate(
+        selector_result,
+        representation_policy,
+    )
+    representation_id = str(selected.get("representation_id") or "").strip()
+    renderer_name = str(selected.get("renderer_name") or "").strip()
 
     if not representation_id or not renderer_name:
         return {}
 
-    selector_params = selector_result.get("representation_parameters")
-    params = (
-        deepcopy(dict(selector_params))
-        if isinstance(selector_params, Mapping) and selector_params
-        else _legacy_parameters(legacy_visual_plan)
-    )
+    selector_params = selected.get("representation_parameters")
+    params = deepcopy(dict(selector_params)) if isinstance(selector_params, Mapping) else {}
+    if not params and selected.get("candidate_source") == "primary":
+        params = _legacy_parameters(legacy_visual_plan)
 
     if not params:
         return {}
@@ -84,9 +85,12 @@ def build_free_visual_contract(
             ]
         },
         "llm_render_policy": {
-            "allowed": True,
-            "mode": "constrained",
-            "max_repair_attempts": 1,
+            # Free Mode representations are rendered from the selected
+            # structured parameters. The disclosure gate must not trigger a
+            # second LLM render or repair call.
+            "allowed": False,
+            "mode": "registered_renderer_only",
+            "max_repair_attempts": 0,
         },
         "quality_gate": {
             "enabled": True,
@@ -106,9 +110,22 @@ def build_free_visual_contract(
             "representation_id": representation_id,
             "selector_confidence": selector_result.get("confidence"),
             "selector_reason": str(selector_result.get("reason") or ""),
-            "instructional_goal": str(
-                selector_result.get("instructional_goal") or ""
-            ),
+            "instructional_goal": str(selector_result.get("instructional_goal") or ""),
+            "disclosure_guard": {
+                "enabled": True,
+                "passed": bool(selected.get("gate_passed")),
+                "candidate_source": selected.get("candidate_source"),
+                "student_action": str(
+                    (selected.get("disclosure_policy") or {}).get("student_action") or ""
+                ),
+                "answer_status": str(
+                    (selected.get("disclosure_policy") or {}).get("answer_status") or "withheld"
+                ),
+                "protected_relations": list(
+                    (selected.get("disclosure_policy") or {}).get("protected_relations") or []
+                ),
+                "visible_relations": list(selected.get("reveals_relations") or []),
+            },
             "mathematical_structure": (
                 dict(selector_result.get("mathematical_structure"))
                 if isinstance(
@@ -117,11 +134,7 @@ def build_free_visual_contract(
                 )
                 else {}
             ),
-            "parameters_origin": (
-                "selector"
-                if isinstance(selector_params, Mapping) and selector_params
-                else "legacy_plan_fallback"
-            ),
+            "parameters_origin": str(selected.get("candidate_source") or "selector"),
         },
     }
 
