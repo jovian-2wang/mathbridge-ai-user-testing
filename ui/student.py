@@ -2673,7 +2673,10 @@ def render():
 
                 visual_type = message.get("visual_type", "none")
                 visual_data = message.get("visual_data", {})
-                needs_visual = bool(message.get("needs_visual", False))
+                needs_visual = bool(
+                    message.get("needs_visual", False)
+                    and not message.get("visual_hidden", False)
+                )
 
                 if not isinstance(visual_data, dict):
                     visual_data = {}
@@ -3582,13 +3585,11 @@ def _effective_user_text_for_agent(user_text: str) -> str:
 
     return user_text
 
-def _latest_reusable_visual_for_problem(problem_text: str) -> dict:
-    """Return the newest valid visual already tied to this active problem.
+def _latest_visual_for_problem(problem_text: str) -> dict:
+    """Return metadata for the newest visual tied to this active problem.
 
-    This supports natural follow-ups such as "Can you show me a picture for this?"
-    without calling the drawing agent again when MathBridge already produced a
-    valid visual for the same problem. Visuals from a different problem are not
-    reused.
+    Free Mode uses only its representation label to avoid a repeated drawing;
+    it does not reuse or pass the old image payload to a renderer.
     """
     target = str(problem_text or "").strip()
     if not target:
@@ -3653,28 +3654,87 @@ def _latest_reusable_visual_for_problem(problem_text: str) -> dict:
         return {
             "needs_visual": True,
             "visual_type": visual_type,
-            "visual_data": dict(visual_data),
-            "reason": (
-                "Reused the existing visual for the active math problem after "
-                "an explicit learner visual request."
-            ),
-            "reveals_answer": bool(message.get("reveals_answer", False)),
-            "generated_by": "Existing Current-Problem Visual",
             "visual_id": message.get("visual_id"),
             "representation_type": message.get(
                 "representation_type",
                 visual_type,
             ),
-            "source_resolver": "current_problem_visual_reuse",
-            "quality_gate": (
-                dict(message.get("quality_gate") or {})
-                if isinstance(message.get("quality_gate"), dict)
-                else {}
-            ),
             "template": message.get("template"),
         }
 
     return {}
+
+
+def _hide_free_mode_visuals_for_problem(
+    problem_text: str,
+    latest_visual: dict | None = None,
+) -> None:
+    """Hide earlier Free Mode visuals for this problem in the chat transcript.
+
+    Keep only lightweight provenance (problem and representation labels).
+    Remove the old drawing payload so it cannot be redisplayed or reused.
+    """
+    target_norm = _normalize_for_problem_tracking(problem_text)
+    if not target_norm:
+        return
+
+    latest_visual = latest_visual if isinstance(latest_visual, dict) else {}
+    latest_visual_id = latest_visual.get("visual_id")
+    legacy_latest_hidden = False
+    for message in reversed(st.session_state.get("chat_history", []) or []):
+        if not isinstance(message, dict) or message.get("role") != "assistant":
+            continue
+        if not message.get("needs_visual"):
+            continue
+
+        source_problem = str(message.get("visual_problem_text") or "").strip()
+        matches_problem = bool(
+            source_problem
+            and _normalize_for_problem_tracking(source_problem) == target_norm
+        )
+        matches_legacy_latest = bool(
+            not source_problem
+            and latest_visual
+            and not legacy_latest_hidden
+            and message.get("visual_id") == latest_visual_id
+        )
+        if matches_problem or matches_legacy_latest:
+            message["visual_hidden"] = True
+            message["needs_visual"] = False
+            message["visual_type"] = "none"
+            message["visual_data"] = {}
+            if matches_legacy_latest:
+                legacy_latest_hidden = True
+
+
+def _free_mode_visual_constraints(task: dict | None) -> str:
+    """Return math-only facts from an exact curriculum match for Free Mode.
+
+    Visual assets and answer/validation contracts are deliberately excluded.
+    """
+    if not isinstance(task, dict) or not task:
+        return ""
+    spec = task.get("task_spec")
+    spec = spec if isinstance(spec, dict) else {}
+    allowed_spec_keys = (
+        "context", "givens", "base_pair", "given_statements",
+        "subtasks", "graph_sets", "required_actions", "question", "prompt",
+    )
+    safe_spec = {
+        key: spec[key]
+        for key in allowed_spec_keys
+        if key in spec and spec[key] not in (None, "", [], {})
+    }
+    facts = {
+        key: task[key]
+        for key in ("canonical_title", "task_summary")
+        if task.get(key) not in (None, "", [], {})
+    }
+    if safe_spec:
+        facts["task_math_facts"] = safe_spec
+    if not facts:
+        return ""
+    return json.dumps(facts, ensure_ascii=False, default=str)
 
 
 def _append_user_turn_once(content: str) -> None:
@@ -5543,12 +5603,27 @@ def _reply(user_text: str, student_record: dict | None = None):
         or user_text
     )
 
-    current_problem_visual = _latest_reusable_visual_for_problem(
+    current_problem_visual = _latest_visual_for_problem(
         visual_user_text
     )
+    free_mode_visual_turn = bool(
+        not active_source_task
+        and not st.session_state.get("course_mode", False)
+    )
+    if free_mode_visual_turn:
+        if current_problem_visual:
+            _hide_free_mode_visuals_for_problem(
+                visual_user_text,
+                current_problem_visual,
+            )
+
     reusable_visual_plan = (
         current_problem_visual
-        if explicit_visual_request and not change_visual_request
+        if (
+            not free_mode_visual_turn
+            and explicit_visual_request
+            and not change_visual_request
+        )
         else {}
     )
 
@@ -5581,6 +5656,34 @@ def _reply(user_text: str, student_record: dict | None = None):
             iter(allowed_visual_ids)
         )
 
+    random_bridge_for_visual = dict(
+        st.session_state.get("random_curriculum_bridge", {}) or {}
+    )
+    matched_free_task = (
+        random_bridge_for_visual.get("task")
+        if free_mode_visual_turn
+        and random_bridge_for_visual.get("matched")
+        and random_bridge_for_visual.get("match_type") == "exact_task"
+        else None
+    )
+    free_mode_math_constraints = _free_mode_visual_constraints(
+        matched_free_task
+    )
+    force_new_free_visual = bool(
+        free_mode_visual_turn
+        and (
+            change_visual_request
+            or (
+                current_problem_visual
+                and (
+                    explicit_visual_request
+                    or tutor_visual_recommended
+                    or student_intent == "visual_support"
+                )
+            )
+        )
+    )
+
     print("\n========== VISUAL DEBUG: BEFORE RESOLVER ==========", flush=True)
     print("1. student_intent:", student_intent, flush=True)
     print("1b. explicit_visual_request:", explicit_visual_request, flush=True)
@@ -5593,9 +5696,8 @@ def _reply(user_text: str, student_record: dict | None = None):
     print("===================================================\n", flush=True)
 
     if reusable_visual_plan:
-        # The student explicitly asked to see a visual for the SAME active
-        # problem and a valid one already exists. Reuse it immediately instead
-        # of re-running deterministic + LLM drawing fallbacks.
+        # Course Mode retains its existing approved-task behavior. Free Mode
+        # never reaches this branch: its old visual is hidden and redrawn.
         visual_plan = reusable_visual_plan
         print(
             "[VISUAL_REUSE]",
@@ -5606,7 +5708,9 @@ def _reply(user_text: str, student_record: dict | None = None):
             },
             flush=True,
         )
-    elif answer_is_correct:
+    elif answer_is_correct and not (
+        free_mode_visual_turn and explicit_visual_request
+    ):
         visual_plan = {
             "needs_visual": False,
             "visual_type": "none",
@@ -5616,15 +5720,16 @@ def _reply(user_text: str, student_record: dict | None = None):
             "generated_by": "Answer-feedback guard",
         }
     elif (
-        not active_source_task
+        not free_mode_visual_turn
+        and not active_source_task
         and previous_problem_text
         and not is_new_problem_turn
         and current_problem_visual
         and not explicit_visual_request
         and not change_visual_request
     ):
-        # Existing same-problem pictures stay in the chat on ordinary help
-        # and answer turns; those turns do not append a replacement picture.
+        # Preserve this behavior only for non-Free turns that have no active
+        # source task; Free Mode must not keep an old image as its result.
         visual_plan = {
             "needs_visual": False,
             "visual_type": "none",
@@ -5673,6 +5778,7 @@ def _reply(user_text: str, student_record: dict | None = None):
                     or current_problem_visual.get("template")
                     or ""
                 ),
+                "force_new_visual": force_new_free_visual,
             },
             student_requests_visual=bool(
                 explicit_visual_request
@@ -5686,81 +5792,31 @@ def _reply(user_text: str, student_record: dict | None = None):
                 st.session_state.get("adaptive_probe_count", 0)
             ),
         )
+        if free_mode_math_constraints:
+            visual_runtime_state.setdefault("content", {})[
+                "curriculum_visual_constraints"
+            ] = free_mode_math_constraints
+        free_visual_curriculum_context = str(
+            retrieval.get("context", "") or ""
+        )
+        if free_mode_math_constraints:
+            free_visual_curriculum_context += (
+                "\n\nMath-only constraints from the matched course task "
+                "(do not use its visual assets):\n"
+                + free_mode_math_constraints
+            )
 
         def _freeform_visual_fallback():
             contextualization_context_for_visual = kwargs.get(
                 "contextualization_context",
                 "",
             )
-
-            # -------------------------------------------------------------
-            # FREE MODE VISUAL PRIORITY
-            # -------------------------------------------------------------
-            # 1) First look for the ORIGINAL approved course task.
-            #    A high-confidence match reuses that task's Visual Contract;
-            #    the contract still owns representation AND display timing.
-            active_random_bridge = dict(
-                st.session_state.get("random_curriculum_bridge", {}) or {}
-            )
-            if (
-                active_random_bridge.get("matched")
-                and active_random_bridge.get("match_type") == "exact_task"
-                and isinstance(active_random_bridge.get("task"), dict)
-                and active_random_bridge.get("task")
-            ):
-                # Curriculum matching is owned by the earlier Free Mode bridge.
-                # Reuse its exact approved task instead of asking a second LLM
-                # matcher to search the same curriculum again for visual reuse.
-                course_match = {
-                    "matched": True,
-                    "task": dict(active_random_bridge.get("task") or {}),
-                    "source_task_id": active_random_bridge.get("source_task_id"),
-                    "confidence": active_random_bridge.get("confidence"),
-                    "reason": active_random_bridge.get("reason"),
-                }
-            else:
-                # micro_skill, unmatched, ambiguous, or untracked all continue
-                # through the normal Free Mode visual stack below.  Do NOT run
-                # a second course-task matcher here.
-                course_match = {"matched": False}
-
-            if course_match.get("matched"):
-                matched_course_task = course_match.get("task")
-                matched_course_task = (
-                    matched_course_task
-                    if isinstance(matched_course_task, dict)
-                    else {}
-                )
-
-                if matched_course_task:
-                    course_visual_plan = resolve_student_visual(
-                        task=matched_course_task,
-                        runtime_state=visual_runtime_state,
-                        freeform_fallback=None,
-                    )
-
-                    # If the matched original course task has a Visual Contract,
-                    # stop here even when its display policy says "not now".
-                    # Free Mode must not invent a replacement visual that
-                    # contradicts the reviewed course representation/timing.
-                    if course_visual_plan.get("visual_contract_attached"):
-                        course_visual_plan["free_mode_course_match"] = {
-                            "source_task_id": course_match.get("source_task_id"),
-                            "confidence": course_match.get("confidence"),
-                            "reason": course_match.get("reason"),
-                        }
-                        return course_visual_plan
-
-            if change_visual_request:
-                return plan_visual(
-                    user_text=visual_user_text,
-                    tutor_reply=answer,
-                    curriculum_context=retrieval.get("context", ""),
-                    hint_level=current_hint_level,
-                )
-
-            # 2) No original course Visual Contract owns this turn:
-            #    use the existing stable deterministic templates.
+            # A Free Mode curriculum match contributes math constraints only.
+            # It never enters execute_visual_contract_v1_1(task=course_task),
+            # so an inline_svg course asset cannot become this turn's image.
+            # Existing stable deterministic templates remain the first normal
+            # fallback; the transient Free Mode contract is used only if that
+            # stack has no concrete visual.
             deterministic = plan_deterministic_visual(
                 problem_text=visual_user_text,
                 representation_hint=tutor_visual_representation,
@@ -5777,7 +5833,13 @@ def _reply(user_text: str, student_record: dict | None = None):
                 ),
                 hint_level=current_hint_level,
                 contextualization_context=(
-                    contextualization_context_for_visual
+                    str(contextualization_context_for_visual or "")
+                    + (
+                        "\n\nMath constraints: "
+                        + free_mode_math_constraints
+                        if free_mode_math_constraints
+                        else ""
+                    )
                 ),
             )
 
@@ -5832,50 +5894,25 @@ def _reply(user_text: str, student_record: dict | None = None):
             return plan_visual(
                 user_text=visual_user_text,
                 tutor_reply=answer,
-                curriculum_context=retrieval.get("context", ""),
+                curriculum_context=free_visual_curriculum_context,
                 hint_level=current_hint_level,
             )
-
-        random_bridge_for_visual = dict(
-            st.session_state.get("random_curriculum_bridge", {}) or {}
+        visual_plan = resolve_student_visual(
+            task=active_source_task,
+            runtime_state=visual_runtime_state,
+            # Course Mode remains contract-owned; Free Mode runs the
+            # deterministic stack, then transient contract, then SVG fallback.
+            freeform_fallback=(
+                None
+                if active_source_task
+                else _freeform_visual_fallback
+            ),
+            last_resort_fallback=(
+                None
+                if active_source_task
+                else _last_resort_free_svg
+            ),
         )
-        random_exact_task_for_visual = bool(
-            not active_source_task
-            and random_bridge_for_visual.get("matched")
-            and random_bridge_for_visual.get("match_type") == "exact_task"
-            and isinstance(random_bridge_for_visual.get("task"), dict)
-            and random_bridge_for_visual.get("task")
-        )
-        if (
-            change_visual_request
-            and not active_source_task
-            and not random_exact_task_for_visual
-        ):
-            # Preserve the existing free-form visual path for a requested
-            # redraw, using the original plan_visual call interface.
-            visual_plan = plan_visual(
-                user_text=visual_user_text,
-                tutor_reply=answer,
-                curriculum_context=retrieval.get("context", ""),
-                hint_level=current_hint_level,
-            )
-        else:
-            visual_plan = resolve_student_visual(
-                task=active_source_task,
-                runtime_state=visual_runtime_state,
-                # Approved tasks are controlled by curriculum structure. Free-form
-                # visual planning remains only for untracked/general math mode.
-                freeform_fallback=(
-                    None
-                    if active_source_task
-                    else _freeform_visual_fallback
-                ),
-                last_resort_fallback=(
-                    None
-                    if active_source_task
-                    else _last_resort_free_svg
-                ),
-            )
 
         # If an approved task owns a Visual Contract, keep that contract fully
         # authoritative. Only when the task has NO structured Visual Contract
@@ -5898,7 +5935,7 @@ def _reply(user_text: str, student_record: dict | None = None):
                 explicit_visual_fallback = plan_visual(
                     user_text=visual_user_text,
                     tutor_reply=answer,
-                    curriculum_context=retrieval.get("context", ""),
+                curriculum_context=free_visual_curriculum_context,
                     hint_level=current_hint_level,
                 )
             else:
