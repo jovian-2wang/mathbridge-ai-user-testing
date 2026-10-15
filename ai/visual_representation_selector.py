@@ -60,6 +60,8 @@ def select_visual_representation(
     tutor_reply: str = "",
     inferred_concept: str = "",
     instructional_goal: str = "",
+    curriculum_constraints: str = "",
+    avoid_representation: str = "",
 ) -> dict[str, Any]:
     problem_text = str(problem_text or "").strip()
     if not problem_text:
@@ -107,6 +109,10 @@ Important distinctions:
 - If no representation is appropriate, return an empty representation and
   empty parameters.
 - Do not invent quantities not supported by the current problem.
+- When a prior representation is supplied, prefer a different policy
+  representation if it is mathematically safe and supports the same current
+  problem. Do not force a different representation when that would distort
+  the math.
 
 Return ONLY valid JSON:
 {
@@ -132,6 +138,8 @@ Return ONLY valid JSON:
         "tutor_reply": str(tutor_reply or ""),
         "inferred_concept": str(inferred_concept or ""),
         "requested_instructional_goal": str(instructional_goal or ""),
+        "curriculum_math_constraints": str(curriculum_constraints or ""),
+        "previous_representation_to_avoid_if_safe": str(avoid_representation or ""),
         "representation_policy": policy,
     }
 
@@ -178,6 +186,8 @@ Return ONLY valid JSON:
                 str(tutor_reply or ""),
                 str(inferred_concept or ""),
                 str(instructional_goal or ""),
+                str(curriculum_constraints or ""),
+                str(avoid_representation or ""),
                 selector_goal,
                 selector_reason,
                 " ".join(

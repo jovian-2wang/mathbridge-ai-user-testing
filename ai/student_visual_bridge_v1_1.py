@@ -123,6 +123,15 @@ def _free_mode_structured_plan(
     if not problem_text:
         return None
 
+    curriculum_constraints = str(
+        content.get("curriculum_visual_constraints") or ""
+    ).strip()
+    previous_representation = str(
+        (runtime_state.get("visual_selection") or {}).get(
+            "previous_visual_representation"
+        ) or ""
+    ).strip()
+
     selector_result = (
         select_visual_representation(
             problem_text=problem_text,
@@ -134,6 +143,8 @@ def _free_mode_structured_plan(
                 content.get("tutor_reply")
                 or ""
             ),
+            curriculum_constraints=curriculum_constraints,
+            avoid_representation=previous_representation,
         )
     )
 
@@ -229,6 +240,54 @@ def resolve_student_visual(
             "caller_may_use_freeform_fallback": False,
         }
 
+    events = (
+        runtime_state.get("events")
+        if isinstance(runtime_state.get("events"), Mapping)
+        else {}
+    )
+    visual_support_needed = bool(
+        events.get("student_requests_visual")
+        or events.get("tutor_recommends_visual")
+        or events.get("visual_support_requested")
+    )
+    visual_selection = (
+        runtime_state.get("visual_selection")
+        if isinstance(runtime_state.get("visual_selection"), Mapping)
+        else {}
+    )
+    force_new_visual = bool(
+        visual_support_needed
+        and visual_selection.get("force_new_visual")
+    )
+
+    # Redraw requests go straight to a fresh representation choice; do not
+    # call the legacy deterministic route first or accept its old-style plan.
+    if force_new_visual:
+        structured_plan = _free_mode_structured_plan(
+            runtime_state=runtime_state,
+            legacy_visual_plan={},
+        )
+        if isinstance(structured_plan, Mapping) and (
+            structured_plan.get("visual_contract_attached")
+            or structured_plan.get("needs_visual")
+        ):
+            return dict(structured_plan)
+
+        if last_resort_fallback:
+            last_plan = last_resort_fallback()
+            if isinstance(last_plan, Mapping) and last_plan.get("needs_visual"):
+                return dict(last_plan)
+
+        return {
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+            "reason": "A fresh Free Mode visual was requested, but no safe new visual passed validation.",
+            "reveals_answer": False,
+            "generated_by": "Free Mode Visual Router",
+            "visual_contract_attached": False,
+        }
+
     legacy_plan = freeform_fallback()
 
     if not isinstance(legacy_plan, Mapping):
@@ -245,9 +304,8 @@ def resolve_student_visual(
 
     legacy_plan = dict(legacy_plan)
 
-    # If the first visual pipeline already produced a usable visual, STOP.
-    # This is the duplicate path we remove: do not run selector/renderer again
-    # after course reuse, deterministic, fraction, or plan_visual succeeded.
+    # If the first visual pipeline already produced a usable visual, stop here
+    # to avoid duplicate selector/renderer calls on normal Free Mode turns.
     visual_type = str(legacy_plan.get("visual_type") or "").strip().lower()
     visual_data = legacy_plan.get("visual_data")
     has_concrete_visual = bool(
@@ -258,25 +316,8 @@ def resolve_student_visual(
             or (isinstance(visual_data, Mapping) and bool(visual_data))
         )
     )
-
     if has_concrete_visual:
         return legacy_plan
-
-    # If the primary Free Mode stack produced no visual, use the robust
-    # selector/contract fallback only when visual support is actually needed.
-    # That need can come from either a direct learner request OR the existing
-    # tutor's pedagogical recommendation. No additional intent/visual LLM is
-    # introduced here.
-    events = (
-        runtime_state.get("events")
-        if isinstance(runtime_state.get("events"), Mapping)
-        else {}
-    )
-    visual_support_needed = bool(
-        events.get("student_requests_visual")
-        or events.get("tutor_recommends_visual")
-        or events.get("visual_support_requested")
-    )
 
     if not visual_support_needed:
         return legacy_plan
