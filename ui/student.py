@@ -29,6 +29,8 @@ from ai.student_visual_bridge_v1_1 import (
     build_visual_runtime_state,
     resolve_student_visual,
 )
+from ai.visual_disclosure_gate_v1 import enforce_free_mode_disclosure
+from ai.visual_representation_selector import _load_policy as _load_visual_representation_policy
 from ai.deterministic_visuals import plan_deterministic_visual
 from ai.free_mode_curriculum_bridge_v1 import (
     match_free_mode_problem_to_curriculum,
@@ -5415,11 +5417,22 @@ def _reply(user_text: str, student_record: dict | None = None):
         if isinstance(response_payload.get("visual_semantics"), dict)
         else {}
     )
+    tutor_visual_disclosure = (
+        dict(response_payload.get("visual_disclosure_policy") or {})
+        if isinstance(response_payload.get("visual_disclosure_policy"), dict)
+        else {}
+    )
 
     if explicit_visual_request:
         student_intent = "visual_support"
         response_payload["student_intent"] = "visual_support"
         tutor_visual_recommended = True
+        if tutor_visual_disclosure.get("answer_status") not in {"withheld", "revealed"}:
+            tutor_visual_disclosure = {
+                "student_action": "Use the diagram to work through the next step.",
+                "protected_relations": [],
+                "answer_status": "withheld",
+            }
 
     # This is the single adaptive visual-support decision for the turn.
     # A learner does NOT need to type a special phrase. The existing tutor LLM
@@ -5772,6 +5785,7 @@ def _reply(user_text: str, student_record: dict | None = None):
             visual_selection={
                 **structured_visual_selection,
                 "tutor_representation_hint": tutor_visual_representation,
+                "disclosure_policy": tutor_visual_disclosure,
                 "change_visual_request": change_visual_request,
                 "previous_visual_representation": str(
                     current_problem_visual.get("representation_type")
@@ -5987,6 +6001,15 @@ def _reply(user_text: str, student_record: dict | None = None):
             visual_plan = explicit_visual_fallback
             visual_plan["course_missing_contract_fallback"] = True
 
+        if free_mode_visual_turn and (
+            visual_support_needed or visual_plan.get("needs_visual")
+        ):
+            visual_plan = enforce_free_mode_disclosure(
+                visual_plan,
+                tutor_visual_disclosure,
+                _load_visual_representation_policy(),
+            )
+
         print("\n========== VISUAL DEBUG: AFTER RESOLVER ==========", flush=True)
         print(
             "5. final_visual_plan:",
@@ -6003,6 +6026,7 @@ def _reply(user_text: str, student_record: dict | None = None):
                 ),
                 "reason": visual_plan.get("reason"),
                 "quality_gate": visual_plan.get("quality_gate"),
+                "disclosure_gate": visual_plan.get("disclosure_gate"),
                 "free_mode_route": (
                     "course_task_then_deterministic_then_fraction_bar_then_llm"
                     if not active_source_task
