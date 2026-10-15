@@ -267,9 +267,13 @@ def resolve_student_visual(
             runtime_state=runtime_state,
             legacy_visual_plan={},
         )
-        if isinstance(structured_plan, Mapping) and (
-            structured_plan.get("visual_contract_attached")
-            or structured_plan.get("needs_visual")
+        # A contract can be attached even when it produced no displayable
+        # image (for example, when the constrained renderer times out or the
+        # quality gate rejects its SVG). Only a successful visual should stop
+        # the redraw path; otherwise try the bounded last-resort renderer.
+        if (
+            isinstance(structured_plan, Mapping)
+            and structured_plan.get("needs_visual")
         ):
             return dict(structured_plan)
 
