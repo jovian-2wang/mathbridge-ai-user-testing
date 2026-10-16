@@ -175,8 +175,10 @@ def enforce_free_mode_disclosure(
     plan: Mapping[str, Any],
     disclosure_policy: Mapping[str, Any] | None,
     representation_policy: Mapping[str, Any],
+    *,
+    fallback_to_scaffold: bool = True,
 ) -> dict[str, Any]:
-    """Audit every Free Mode SVG and replace unsafe/unknown visuals with a scaffold."""
+    """Audit a Free Mode SVG and optionally replace failures with a work frame."""
     result = dict(plan)
     if not result.get("needs_visual"):
         # The disclosure gate validates requested/recommended diagrams; it
@@ -228,6 +230,25 @@ def enforce_free_mode_disclosure(
             "representation": actual_rep,
             "method": "rendered_svg_plus_representation_policy",
         }
+        return result
+
+    if not fallback_to_scaffold:
+        result.update({
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+            "generated_by": "Free Mode Visual Gate",
+            "visual_contract_attached": False,
+            "disclosure_gate": {
+                "passed": False,
+                "candidate_representation": actual_rep,
+                "candidate_image_valid": image_is_valid,
+                "candidate_was_unsafe": unsafe,
+                "protected_relations": protected,
+                "declared_visible_relations": visible_relations,
+                "method": "rendered_svg_plus_representation_policy",
+            },
+        })
         return result
 
     # Do not suppress a requested visual for pedagogical reasons. Replace a

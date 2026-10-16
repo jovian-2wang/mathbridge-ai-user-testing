@@ -602,7 +602,86 @@ def execute_visual_contract_v1_1(
     return plan
 
 
+def execute_task_asset_only_v1_1(
+    *,
+    task: Mapping[str, Any] | None,
+    runtime_state: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Try an exact course task's existing SVG assets without any renderer fallback.
+
+    Free Mode can use a curriculum image when an exact task match exists, but
+    this helper deliberately runs only the declared ``task_asset`` resolver.
+    It never calls a renderer or an LLM. Callers still apply the Free Mode
+    answer-disclosure check before displaying the result.
+    """
+    if not isinstance(task, Mapping):
+        return _base("No exact curriculum task is available for an image lookup.")
+
+    state = dict(runtime_state or {})
+    selection = state.get("visual_selection")
+    selection = selection if isinstance(selection, Mapping) else {}
+    requested_visual_id = str(selection.get("visual_id") or "").strip()
+
+    contracts = task_visual_contracts(task)
+    if requested_visual_id:
+        contracts = [
+            contract for contract in contracts
+            if str(contract.get("visual_id") or "").strip() == requested_visual_id
+        ]
+
+    failures: list[str] = []
+    for source_contract in contracts:
+        asset = source_contract.get("asset")
+        if not isinstance(asset, Mapping) or not str(asset.get("inline_svg") or "").strip():
+            continue
+        if not evaluate_display_policy(source_contract, state):
+            failures.append(
+                f"{source_contract.get('visual_id')}: display policy is inactive"
+            )
+            continue
+
+        asset_contract = dict(source_contract)
+        asset_contract["source_policy"] = {"priority": ["task_asset"]}
+        asset_contract["llm_render_policy"] = {
+            "allowed": False,
+            "mode": "registered_renderer_only",
+            "max_repair_attempts": 0,
+        }
+        metadata = asset_contract.get("metadata")
+        metadata = dict(metadata) if isinstance(metadata, Mapping) else {}
+        metadata["contract_origin"] = "exact_course_task_asset"
+        asset_contract["metadata"] = metadata
+
+        plan = execute_visual_contract_v1_1(
+            task=None,
+            runtime_state=state,
+            transient_contract=asset_contract,
+        )
+        if (
+            plan.get("needs_visual")
+            and plan.get("source_resolver") == "task_asset"
+            and plan.get("quality_gate", {}).get("passed")
+        ):
+            plan["generated_by"] = "Exact Course Task Asset"
+            plan["course_original_candidate"] = True
+            return plan
+
+        failures.append(
+            f"{source_contract.get('visual_id')}: asset failed its quality gate"
+        )
+
+    reason = (
+        "No matching course SVG asset passed its display and quality checks."
+    )
+    if failures:
+        reason += " " + "; ".join(failures)
+    result = _base(reason)
+    result["course_original_candidate"] = False
+    return result
+
+
 __all__ = [
     "DEFAULT_RESOLVERS",
     "execute_visual_contract_v1_1",
+    "execute_task_asset_only_v1_1",
 ]
