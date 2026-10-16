@@ -688,7 +688,7 @@ def _unit_rate_visual(problem: str) -> dict[str, Any] | None:
   <text x="360" y="332" text-anchor="middle" font-size="13" fill="#718096">Template: {_escape(count_note)}. The visual shows structure without calculating the final answer.</text>
 </svg>'''
 
-    visual = _visual(
+    return _visual(
         svg=svg,
         caption=(
             f"A unit-rate tape diagram showing {count_text} equal parts and a total of {total}, prompting the student to reason about one part."
@@ -1444,25 +1444,18 @@ def _looks_like_fraction_comparison(text: str) -> bool:
 
 
 def _fraction_comparison_visual(problem: str) -> dict[str, Any] | None:
-    expressions = [
-        re.sub(r"\s+", "", match.group(0))
-        for match in re.finditer(
-            r"(?<!\d)\d+(?:\.\d+)?\s*/\s*(?:\d+(?:\.\d+)?|\.\d+)",
-            problem,
-        )
-    ]
-    if len(expressions) < 2:
+    fractions = _extract_fractions(problem)
+    if len(fractions) < 2:
         return None
-
-    fractions = [_parse_fraction(value) for value in expressions[:2]]
-    if any(numerator is None or denominator is None for numerator, denominator in fractions):
-        return _fraction_comparison_number_line(expressions[:2])
-    if any(denominator <= 0 or numerator > denominator or denominator > 20 for numerator, denominator in fractions):
-        return _fraction_comparison_number_line(expressions[:2])
 
     rows: list[str] = []
     bar_x, bar_width, cell_h = 178, 420, 42
-    for index, (fraction, (_, denominator)) in enumerate(zip(expressions[:2], fractions)):
+    for index, fraction in enumerate(fractions[:2]):
+        numerator, denominator = _parse_fraction(fraction)
+        if numerator is None or denominator is None or denominator <= 0:
+            return None
+        if numerator > denominator or denominator > 20:
+            return None
         y = 132 + index * 88
         cell_w = bar_width / denominator
         rows.append(
@@ -1479,60 +1472,16 @@ def _fraction_comparison_visual(problem: str) -> dict[str, Any] | None:
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SVG_WIDTH} {SVG_HEIGHT}" width="{SVG_WIDTH}" height="{SVG_HEIGHT}" role="img" aria-label="Two fraction bars for comparison">
   <rect width="720" height="360" fill="#ffffff" />
   <text x="360" y="48" text-anchor="middle" font-size="24" font-weight="700" fill="#1a202c">Compare the Fractions</text>
-  <text x="360" y="82" text-anchor="middle" font-size="16" fill="#4a5568">Compare the two models and explain in your response.</text>
+  <text x="360" y="82" text-anchor="middle" font-size="16" fill="#4a5568">Mark the numerator on each row, then compare.</text>
   {''.join(rows)}
   <text x="360" y="326" text-anchor="middle" font-size="14" fill="#718096">Each bar represents one whole; the comparison is left for you.</text>
 </svg>'''
-    visual = _visual(
+    return _visual(
         svg=svg,
         caption="Two equal-length fraction bars show the fractions to compare.",
         reason="Fraction comparison takes precedence over broad division wording.",
         template="fraction_comparison_bars",
     )
-    visual["visual_data"]["parameters"] = {
-        "expressions": expressions[:2],
-    }
-    visual["representation_type"] = "fraction_comparison_scaffold"
-    return visual
-    visual["representation_type"] = "fraction_comparison_scaffold"
-    return visual
-
-
-def _fraction_comparison_number_line(expressions: list[str]) -> dict[str, Any]:
-    """Show a blank comparison workspace without placing either expression."""
-    tokens = []
-    for index, expression in enumerate(expressions[:2]):
-        x = 174 + index * 230
-        tokens.append(
-            f'<rect x="{x}" y="252" width="190" height="48" rx="8" '
-            'fill="#ffffff" stroke="#718096" stroke-width="2" />'
-        )
-        tokens.append(
-            f'<text x="{x + 95}" y="282" text-anchor="middle" '
-            f'font-size="20" font-weight="700" fill="#2d3748">{_escape(expression)}</text>'
-        )
-    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SVG_WIDTH} {SVG_HEIGHT}" width="{SVG_WIDTH}" height="{SVG_HEIGHT}" role="img" aria-label="Blank number line for comparing expressions">
-  <rect width="720" height="360" fill="#ffffff" />
-  <text x="360" y="48" text-anchor="middle" font-size="24" font-weight="700" fill="#1a202c">Compare the Expressions</text>
-  <text x="360" y="82" text-anchor="middle" font-size="16" fill="#4a5568">Decide where each expression belongs relative to 1.</text>
-  <line x1="120" y1="178" x2="600" y2="178" stroke="#2d3748" stroke-width="3" />
-  <line x1="120" y1="168" x2="120" y2="188" stroke="#2d3748" stroke-width="3" />
-  <line x1="360" y1="164" x2="360" y2="192" stroke="#2d3748" stroke-width="3" />
-  <line x1="600" y1="168" x2="600" y2="188" stroke="#2d3748" stroke-width="3" />
-  <text x="120" y="218" text-anchor="middle" font-size="18" fill="#2d3748">0</text>
-  <text x="360" y="218" text-anchor="middle" font-size="18" font-weight="700" fill="#2d3748">1</text>
-  <text x="600" y="218" text-anchor="middle" font-size="18" fill="#2d3748">2</text>
-  {''.join(tokens)}
-  <text x="360" y="332" text-anchor="middle" font-size="14" fill="#718096">Place the expressions yourself; no positions are marked.</text>
-</svg>'''
-    visual = _visual(
-        svg=svg,
-        caption="An unmarked number line and expression cards for student placement.",
-        reason="The comparison structure is shown while the target positions remain unmarked.",
-        template="fraction_comparison_number_line_scaffold",
-    )
-    visual["representation_type"] = "fraction_comparison_scaffold"
-    return visual
 
 
 def _fraction_division_visual(problem: str) -> dict[str, Any] | None:
