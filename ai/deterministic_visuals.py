@@ -47,6 +47,13 @@ def plan_deterministic_visual(
     if not problem:
         return _none("No problem text available for deterministic visual.")
 
+    # Fraction comparison must win before a broad Tutor/context hint such as
+    # "division" can route a comparison problem to the one-bar division model.
+    if _looks_like_fraction_comparison(combined):
+        visual = _fraction_comparison_visual(problem)
+        if visual:
+            return visual
+
     hinted_planners = {
         "division_reasoning": _division_reasoning_visual,
         "ratio_structure": _ratio_visual,
@@ -54,6 +61,7 @@ def plan_deterministic_visual(
         "unit_rate": _unit_rate_visual,
         "coordinate_plane": _coordinate_visual,
         "geometry_schematic": _triangle_area_visual,
+        "fraction_comparison": _fraction_comparison_visual,
         "fraction_operation": _fraction_division_visual,
     }
     hinted = hinted_planners.get(representation_hint)
@@ -1228,6 +1236,93 @@ def _extract_division_parts(text: str) -> tuple[str, str] | None:
     return None
 
 
+def _division_benchmark_groups(total: int, divisor: int) -> list[int]:
+    """Choose useful benchmark group counts without revealing the quotient.
+
+    These are *not* repeated jumps. Each benchmark is an independently useful
+    multiple of the divisor that helps the learner reason in chunks. The exact
+    quotient is deliberately excluded, even when it is a familiar benchmark.
+    """
+    if total <= 0 or divisor <= 0:
+        return []
+
+    quotient_floor = total // divisor
+    if quotient_floor <= 1:
+        return []
+
+    candidates = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000]
+    usable = [
+        groups
+        for groups in candidates
+        if groups < quotient_floor and groups * divisor < total
+    ]
+
+    # Prefer the largest useful benchmarks so the picture scales to large
+    # division problems while staying compact. Keep at most three markers.
+    return usable[-3:]
+
+
+def _division_chunk_visual(
+    *,
+    total: int,
+    divisor: int,
+    item_label: str = "items",
+) -> dict[str, Any] | None:
+    """Create a scalable deterministic division visual using benchmark chunks.
+
+    This replaces the old "first three jumps + ... + endpoint" diagram. It
+    never compresses an unknown number of equal jumps behind an ellipsis and
+    never publishes the final quotient. Instead, it shows a few meaningful
+    benchmark multiples of the divisor and asks the learner to continue the
+    reasoning.
+    """
+    if total <= 0 or divisor <= 0:
+        return None
+
+    benchmark_groups = _division_benchmark_groups(total, divisor)
+    benchmarks = [
+        {
+            "groups": groups,
+            "value": groups * divisor,
+        }
+        for groups in benchmark_groups
+    ]
+
+    params = {
+        "total": total,
+        "divisor": divisor,
+        "benchmarks": benchmarks,
+        "item_label": item_label,
+        "prompt": (
+            f"Use useful multiples of {divisor} to reason toward {total}. "
+            "How many equal groups are there altogether?"
+        ),
+        "show_final_quotient": False,
+    }
+
+    svg = render_registered(
+        "partial_quotients_number_line",
+        params,
+    )
+    if not svg:
+        return None
+
+    return _visual(
+        svg=svg,
+        caption=(
+            f"A benchmark-multiples division model for {total} ÷ {divisor}. "
+            "Use the marked multiples to reason in larger chunks instead of "
+            "listing repeated jumps one by one."
+        ),
+        reason=(
+            "Deterministic whole-number division visual uses benchmark "
+            "multiples/partial-quotient chunks; it does not use a truncated "
+            "repeated-jumps number line."
+        ),
+        template="partial_quotients_number_line",
+    )
+
+
 def _division_reasoning_visual(problem: str) -> dict[str, Any] | None:
     parts = _extract_division_parts(problem)
     if not parts:
@@ -1297,6 +1392,17 @@ def _division_reasoning_visual(problem: str) -> dict[str, Any] | None:
             template="division_equal_groups",
         )
 
+    # Whole-number measurement/quotient reasoning uses a scalable chunk model.
+    # The old implementation drew only the first three equal jumps and then an
+    # ellipsis; that compressed away the mathematical relationship and is no
+    # longer allowed.
+    if divisor_value.is_integer() and total_value.is_integer():
+        return _division_chunk_visual(
+            total=int(total_value),
+            divisor=int(divisor_value),
+            item_label=item_label,
+        )
+
     return None
 
 def _looks_like_fraction_division(text: str) -> bool:
@@ -1320,6 +1426,62 @@ def _looks_like_fraction_division(text: str) -> bool:
 
 def _extract_fractions(text: str) -> list[str]:
     return [re.sub(r"\s+", "", item) for item in re.findall(r"\d+\s*/\s*\d+", text)]
+
+
+def _looks_like_fraction_comparison(text: str) -> bool:
+    if len(_extract_fractions(text)) < 2:
+        return False
+    comparison_terms = (
+        "compare fractions", "comparing fractions", "compare the fractions",
+        "which fraction is greater", "which fraction is larger",
+        "which is greater", "which is larger", "greater than", "less than",
+        "compare the products", "which product is greater", "which product is larger",
+        "comparar fracciones", "comparar las fracciones", "qué fracción es mayor",
+        "que fraccion es mayor", "cuál es mayor", "cual es mayor",
+        "¿qué producto es mayor", "que producto es mayor",
+    )
+    return any(term in text for term in comparison_terms)
+
+
+def _fraction_comparison_visual(problem: str) -> dict[str, Any] | None:
+    fractions = _extract_fractions(problem)
+    if len(fractions) < 2:
+        return None
+
+    rows: list[str] = []
+    bar_x, bar_width, cell_h = 178, 420, 42
+    for index, fraction in enumerate(fractions[:2]):
+        numerator, denominator = _parse_fraction(fraction)
+        if numerator is None or denominator is None or denominator <= 0:
+            return None
+        if numerator > denominator or denominator > 20:
+            return None
+        y = 132 + index * 88
+        cell_w = bar_width / denominator
+        rows.append(
+            f'<text x="154" y="{y + 28}" text-anchor="end" font-size="21" '
+            f'font-weight="700" fill="#2d3748">{_escape(fraction)}</text>'
+        )
+        for cell_index in range(denominator):
+            rows.append(
+                f'<rect x="{bar_x + cell_index * cell_w:.2f}" y="{y}" '
+                f'width="{cell_w:.2f}" height="{cell_h}" fill="#ffffff" '
+                'stroke="#2b6cb0" stroke-width="2" />'
+            )
+
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SVG_WIDTH} {SVG_HEIGHT}" width="{SVG_WIDTH}" height="{SVG_HEIGHT}" role="img" aria-label="Two fraction bars for comparison">
+  <rect width="720" height="360" fill="#ffffff" />
+  <text x="360" y="48" text-anchor="middle" font-size="24" font-weight="700" fill="#1a202c">Compare the Fractions</text>
+  <text x="360" y="82" text-anchor="middle" font-size="16" fill="#4a5568">Mark the numerator on each row, then compare.</text>
+  {''.join(rows)}
+  <text x="360" y="326" text-anchor="middle" font-size="14" fill="#718096">Each bar represents one whole; the comparison is left for you.</text>
+</svg>'''
+    return _visual(
+        svg=svg,
+        caption="Two equal-length fraction bars show the fractions to compare.",
+        reason="Fraction comparison takes precedence over broad division wording.",
+        template="fraction_comparison_bars",
+    )
 
 
 def _fraction_division_visual(problem: str) -> dict[str, Any] | None:
