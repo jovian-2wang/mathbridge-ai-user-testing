@@ -202,6 +202,26 @@
       ]
     },
     {
+      "representation_id": "fraction_comparison_scaffold",
+      "renderer_name": "fraction_comparison_scaffold",
+      "status": "implemented",
+      "best_for": [
+        "fraction comparison where the student must determine the ordering",
+        "placing two expressions relative to a benchmark"
+      ],
+      "avoid_when": [
+        "the comparison result has already been revealed"
+      ],
+      "required_semantics": [
+        "two student-supplied expressions",
+        "unmarked comparison workspace"
+      ],
+      "reveals_relations": [],
+      "parameter_schema": {
+        "expressions": "two supplied expressions, displayed without positions or result"
+      }
+    },
+    {
       "representation_id": "reasoning_frame",
       "renderer_name": "reasoning_frame",
       "status": "implemented",
