@@ -81,9 +81,9 @@ def choose_disclosure_safe_candidate(
             return False
         if answer_status not in {"withheld", "not_yet_revealed"}:
             return True
-        if not protected:
-            return str(candidate.get("representation_id") or "") == "reasoning_frame"
         exposed = {str(x) for x in candidate.get("reveals_relations", [])}
+        if not protected:
+            return not exposed
         return not bool(protected & exposed)
 
     if is_safe(primary):
@@ -139,8 +139,10 @@ def inspect_rendered_visual(
     try:
         root = ElementTree.fromstring(svg)
         svg_valid = root.tag.rsplit("}", 1)[-1].lower() == "svg"
-    except Exception:
+        svg_parse_error = "" if svg_valid else "root_element_is_not_svg"
+    except Exception as exc:
         svg_valid = False
+        svg_parse_error = str(exc)[:200]
 
     actual_rep = str(plan.get("representation_type") or "").strip()
     expected_rep = str(selected_candidate.get("renderer_name") or "").strip()
@@ -158,7 +160,9 @@ def inspect_rendered_visual(
     )
     return {
         "passed": passed,
+        "svg_present": bool(svg.strip()),
         "svg_valid": svg_valid,
+        "svg_parse_error": svg_parse_error,
         "representation_matches": representation_matches,
         "protected_relations": sorted(protected),
         "declared_visible_relations": sorted(exposed),
@@ -174,6 +178,11 @@ def enforce_free_mode_disclosure(
 ) -> dict[str, Any]:
     """Audit every Free Mode SVG and replace unsafe/unknown visuals with a scaffold."""
     result = dict(plan)
+    if not result.get("needs_visual"):
+        # The disclosure gate validates requested/recommended diagrams; it
+        # must not manufacture a placeholder when the visual router declined.
+        return result
+
     raw_policy = disclosure_policy if isinstance(disclosure_policy, Mapping) else {}
     answer_status = str(raw_policy.get("answer_status") or "withheld").casefold()
     protected = [
@@ -207,7 +216,7 @@ def enforce_free_mode_disclosure(
         and answer_status in {"withheld", "not_yet_revealed"}
         and (
             spec is None
-            or not protected
+            or (not protected and bool(visible_relations))
             or bool(set(protected) & {str(x) for x in visible_relations})
         )
     )

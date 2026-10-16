@@ -661,6 +661,68 @@ def _fraction_bar_checks(root, contract, violations, metrics):
             violations.append("fraction_bar_inconsistent_whole_widths")
 
 
+def _fraction_comparison_scaffold_checks(root, contract, violations, metrics):
+    params = _representation_params(contract)
+    raw = params.get("expressions")
+    if not isinstance(raw, list):
+        raw = params.get("fractions")
+    expressions = []
+    if isinstance(raw, list):
+        for item in raw[:2]:
+            if isinstance(item, Mapping):
+                label = str(
+                    item.get("label")
+                    or f"{item.get('numerator')}/{item.get('denominator')}"
+                )
+            else:
+                label = str(item or "")
+            match = re.fullmatch(r"\s*(\d+)\s*/\s*(\d+)\s*", label)
+            if not match or int(match.group(2)) <= 0:
+                violations.append("fraction_comparison_scaffold_invalid_expression")
+                return
+            expressions.append(f"{int(match.group(1))}/{int(match.group(2))}")
+
+    metrics["fraction_comparison_expression_count"] = len(expressions)
+    if len(expressions) != 2:
+        violations.append("fraction_comparison_scaffold_requires_two_expressions")
+        return
+
+    nodes = list(root.iter())
+    scaffold = next(
+        (
+            node for node in nodes
+            if _local(node.tag) == "g"
+            and node.attrib.get("data-representation") == "fraction_comparison_scaffold"
+        ),
+        None,
+    )
+    if scaffold is None:
+        violations.append("fraction_comparison_scaffold_group_missing")
+        return
+
+    if (
+        scaffold.attrib.get("data-expression-a") != expressions[0]
+        or scaffold.attrib.get("data-expression-b") != expressions[1]
+    ):
+        violations.append("fraction_comparison_scaffold_expression_metadata_mismatch")
+
+    text_values = {"".join(node.itertext()).strip() for node in nodes if _local(node.tag) == "text"}
+    for expression in expressions:
+        if expression not in text_values:
+            violations.append(f"fraction_comparison_scaffold_label_missing:{expression}")
+
+    a, b = map(int, expressions[0].split("/"))
+    c, d = map(int, expressions[1].split("/"))
+    expected_products = {f"{a} × {d} =", f"{c} × {b} ="}
+    if not expected_products.issubset(text_values):
+        violations.append("fraction_comparison_scaffold_cross_products_mismatch")
+
+    slots = [node for node in nodes if node.attrib.get("data-answer-slot") in {"left", "right"}]
+    metrics["fraction_comparison_blank_answer_slots"] = len(slots)
+    if len(slots) != 2 or any("".join(node.itertext()).strip() for node in slots):
+        violations.append("fraction_comparison_scaffold_answer_slots_not_blank")
+
+
 def _paired_numeric_values(params: Mapping[str, Any]):
     top = params.get("top_values")
     bottom = params.get("bottom_values")
@@ -1134,7 +1196,9 @@ def _fraction_number_line_checks(root, contract, violations, metrics):
 
 def _run_representation_semantics(root, contract, violations, metrics):
     renderer = _representation_name(contract)
-    if renderer == "fraction_bar":
+    if renderer == "fraction_comparison_scaffold":
+        _fraction_comparison_scaffold_checks(root, contract, violations, metrics)
+    elif renderer == "fraction_bar":
         _fraction_bar_checks(root, contract, violations, metrics)
     elif renderer == "ratio_table":
         _ratio_table_checks(root, contract, violations, metrics)

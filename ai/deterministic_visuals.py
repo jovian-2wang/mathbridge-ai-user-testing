@@ -1479,7 +1479,7 @@ def _fraction_comparison_visual(problem: str) -> dict[str, Any] | None:
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SVG_WIDTH} {SVG_HEIGHT}" width="{SVG_WIDTH}" height="{SVG_HEIGHT}" role="img" aria-label="Two fraction bars for comparison">
   <rect width="720" height="360" fill="#ffffff" />
   <text x="360" y="48" text-anchor="middle" font-size="24" font-weight="700" fill="#1a202c">Compare the Fractions</text>
-  <text x="360" y="82" text-anchor="middle" font-size="16" fill="#4a5568">Mark the numerator on each row, then compare.</text>
+  <text x="360" y="82" text-anchor="middle" font-size="16" fill="#4a5568">Compare the two models and explain in your response.</text>
   {''.join(rows)}
   <text x="360" y="326" text-anchor="middle" font-size="14" fill="#718096">Each bar represents one whole; the comparison is left for you.</text>
 </svg>'''
@@ -1489,6 +1489,9 @@ def _fraction_comparison_visual(problem: str) -> dict[str, Any] | None:
         reason="Fraction comparison takes precedence over broad division wording.",
         template="fraction_comparison_bars",
     )
+    visual["visual_data"]["parameters"] = {
+        "expressions": expressions[:2],
+    }
     visual["representation_type"] = "fraction_comparison_scaffold"
     return visual
     visual["representation_type"] = "fraction_comparison_scaffold"

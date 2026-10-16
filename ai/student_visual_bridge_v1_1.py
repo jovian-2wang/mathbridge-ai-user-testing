@@ -26,8 +26,6 @@ from ai.visual_representation_selector import (
     select_visual_representation,
 )
 from ai.visual_disclosure_gate_v1 import inspect_rendered_visual
-from ai.visual_renderer_registry_v1_1 import render_registered
-from ai.visual_quality_gate_v1_1 import evaluate_visual_quality
 
 
 def build_visual_runtime_state(
@@ -101,38 +99,6 @@ def build_visual_runtime_state(
     }
 
 
-def _generic_reasoning_frame_plan() -> dict[str, Any]:
-    params = {
-        "title": "Your Turn",
-        "student_action": "Show your next step.",
-        "slot_labels": ["First step", "Next step", "Your conclusion"],
-    }
-    svg = render_registered("reasoning_frame", params)
-    contract = {
-        "representation": {"renderer": "reasoning_frame", "parameters": params},
-        "quality_gate": {
-            "enabled": True,
-            "checks": ["safe_svg", "valid_viewbox", "text_bounds"],
-            "max_text_nodes": 12,
-        },
-    }
-    quality = evaluate_visual_quality(svg, contract)
-    return {
-        "needs_visual": bool(svg and quality.passed),
-        "visual_type": "llm_svg" if svg and quality.passed else "none",
-        "visual_data": {"svg": svg, "caption": "Work through the next step."} if svg and quality.passed else {},
-        "visual_id": "FREE.REASONING_FRAME",
-        "representation_type": "reasoning_frame",
-        "generated_by": "Free Mode Safe Scaffold",
-        "visual_contract_attached": True,
-        "quality_gate": quality.to_dict(),
-        "disclosure_gate": {
-            "passed": bool(svg and quality.passed),
-            "fallback_used": "generic_reasoning_frame",
-        },
-    }
-
-
 def _free_mode_structured_plan(
     *,
     runtime_state: Mapping[str, Any],
@@ -156,7 +122,15 @@ def _free_mode_structured_plan(
     ).strip()
 
     if not problem_text:
-        return _generic_reasoning_frame_plan()
+        return {
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+            "reason": "No active math problem is available to draw.",
+            "reveals_answer": False,
+            "generated_by": "Free Mode Visual Router",
+            "visual_contract_attached": False,
+        }
 
     curriculum_constraints = str(
         content.get("curriculum_visual_constraints") or ""
@@ -233,7 +207,15 @@ def _free_mode_structured_plan(
     )
 
     if not transient_contract:
-        return _generic_reasoning_frame_plan()
+        return {
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+            "reason": "No valid Free Mode visual contract was available.",
+            "reveals_answer": False,
+            "generated_by": "Free Mode Visual Router",
+            "visual_contract_attached": False,
+        }
 
     plan = execute_visual_contract_v1_1(
         task=None,
@@ -263,12 +245,20 @@ def _free_mode_structured_plan(
     if audit.get("passed"):
         return plan
 
-    # A failed diagram is replaced with a generic blank work frame. This is
-    # deterministic, uses the already inferred student action, and does not
-    # call the LLM a second time.
-    fallback_plan = _generic_reasoning_frame_plan()
-    fallback_plan["disclosure_gate"]["trigger"] = audit
-    return fallback_plan
+    # Do not turn a malformed/uninspectable contract output into an unrelated
+    # generic frame. Let resolve_student_visual try its bounded fallback stack.
+    return {
+        "needs_visual": False,
+        "visual_type": "none",
+        "visual_data": {},
+        "reason": "The structured Free Mode visual failed SVG/disclosure validation.",
+        "reveals_answer": False,
+        "generated_by": "Free Mode Visual Router",
+        "visual_contract_attached": False,
+        "quality_gate": plan.get("quality_gate", {}),
+        "source_resolver": plan.get("source_resolver"),
+        "disclosure_gate": audit,
+    }
 
 
 def resolve_student_visual(
@@ -328,20 +318,38 @@ def resolve_student_visual(
         and visual_selection.get("force_new_visual")
     )
 
-    # Redraw requests go straight to a fresh representation choice; do not
-    # call the legacy deterministic route first or accept its old-style plan.
+    # A concept question by itself must not create a blank visual scaffold.
+    # Tutor recommendation or an explicit learner request is the visual gate.
+    if not visual_support_needed:
+        return {
+            "needs_visual": False,
+            "visual_type": "none",
+            "visual_data": {},
+            "reason": "No visual was requested or recommended for this turn.",
+            "reveals_answer": False,
+            "generated_by": "Student Visual Bridge V1.1",
+            "visual_contract_attached": False,
+        }
+
+    # A redraw request keeps the structured representation path. The local
+    # deterministic plan supplies current mathematical parameters to the
+    # selector/contract; it is not displayed as a shortcut.
     if force_new_visual:
+        deterministic_plan = freeform_fallback()
         structured_plan = _free_mode_structured_plan(
             runtime_state=runtime_state,
-            legacy_visual_plan={},
+            legacy_visual_plan=(
+                deterministic_plan
+                if isinstance(deterministic_plan, Mapping)
+                else {}
+            ),
         )
-        # A contract can be attached even when it produced no displayable
-        # image (for example, when the constrained renderer times out or the
-        # quality gate rejects its SVG). Only a successful visual should stop
-        # the redraw path; otherwise try the bounded last-resort renderer.
+        # Only a validated contract visual stops the redraw path. A failed
+        # renderer/quality check proceeds to the bounded last-resort renderer.
         if (
             isinstance(structured_plan, Mapping)
             and structured_plan.get("needs_visual")
+            and structured_plan.get("visual_data")
         ):
             return dict(structured_plan)
 
@@ -389,9 +397,6 @@ def resolve_student_visual(
         )
     )
     if has_concrete_visual:
-        return legacy_plan
-
-    if not visual_support_needed:
         return legacy_plan
 
     # Robustness fallback only: visual support is needed but the primary Free

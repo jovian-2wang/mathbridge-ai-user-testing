@@ -513,6 +513,59 @@ def render_fraction_bar(params: Mapping[str, Any]) -> str:
     return "".join(parts)
 
 
+def _fraction_comparison_expressions(params: Mapping[str, Any]) -> list[str]:
+    raw = params.get("expressions")
+    if not isinstance(raw, list):
+        raw = params.get("fractions")
+    expressions = []
+    if isinstance(raw, list):
+        for item in raw[:2]:
+            if isinstance(item, Mapping):
+                numerator = item.get("numerator")
+                denominator = item.get("denominator")
+                label = str(item.get("label") or f"{numerator}/{denominator}")
+            else:
+                label = str(item or "")
+            match = re.fullmatch(r"\s*(\d+)\s*/\s*(\d+)\s*", label)
+            if not match or int(match.group(2)) <= 0:
+                return []
+            expressions.append(f"{int(match.group(1))}/{int(match.group(2))}")
+    return expressions if len(expressions) == 2 else []
+
+
+def render_fraction_comparison_scaffold(params: Mapping[str, Any]) -> str:
+    """Draw an answer-neutral cross-product workspace for two fractions."""
+    expressions = _fraction_comparison_expressions(params)
+    if not expressions:
+        return ""
+
+    values = [tuple(map(int, expression.split("/"))) for expression in expressions]
+    (a, b), (c, d) = values
+    left_product = f"{a} × {d}"
+    right_product = f"{c} × {b}"
+    parts = [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" width="720" height="360" role="img" aria-label="Fraction comparison workspace">',
+        '<title>Compare two fractions</title>',
+        '<desc>Cross-product setup with blank result spaces. The student explains the comparison in the chat.</desc>',
+        '<rect x="0" y="0" width="720" height="360" fill="#ffffff"/>',
+        '<g id="fraction-comparison-scaffold" data-representation="fraction_comparison_scaffold"',
+        f' data-expression-a="{_e(expressions[0])}" data-expression-b="{_e(expressions[1])}">',
+        '<text x="360" y="44" text-anchor="middle" font-size="24" font-weight="700">Compare the Fractions</text>',
+        f'<text x="216" y="112" text-anchor="middle" font-size="26" font-weight="700">{_e(expressions[0])}</text>',
+        '<text x="360" y="112" text-anchor="middle" font-size="24">?</text>',
+        f'<text x="504" y="112" text-anchor="middle" font-size="26" font-weight="700">{_e(expressions[1])}</text>',
+        '<text x="360" y="158" text-anchor="middle" font-size="16">Set up the cross-products:</text>',
+        f'<text x="232" y="218" text-anchor="middle" font-size="22">{_e(left_product)} =</text>',
+        '<rect x="300" y="190" width="88" height="42" rx="5" fill="#ffffff" stroke="#4a5568" stroke-width="2" data-answer-slot="left"/>',
+        f'<text x="488" y="218" text-anchor="middle" font-size="22">{_e(right_product)} =</text>',
+        '<rect x="556" y="190" width="88" height="42" rx="5" fill="#ffffff" stroke="#4a5568" stroke-width="2" data-answer-slot="right"/>',
+        '<text x="360" y="286" text-anchor="middle" font-size="16">Calculate both products, then explain your comparison in the chat.</text>',
+        '</g>',
+        '</svg>',
+    ]
+    return "".join(parts)
+
+
 def _tape_bars(params: Mapping[str, Any]) -> list[dict[str, Any]]:
     raw_bars = params.get("bars")
     bars: list[dict[str, Any]] = []
@@ -1113,6 +1166,7 @@ RENDERERS: dict[str, Renderer] = {
     "double_number_line": render_double_number_line,
     "named_count_model": render_named_count_model,
     "fraction_bar": render_fraction_bar,
+    "fraction_comparison_scaffold": render_fraction_comparison_scaffold,
     "tape_diagram": render_tape_diagram,
     "fraction_number_line": render_fraction_number_line,
     "partial_quotients_number_line": render_partial_quotients_number_line,
@@ -1132,6 +1186,7 @@ __all__ = [
     "render_registered",
     "render_named_count_model",
     "render_fraction_bar",
+    "render_fraction_comparison_scaffold",
     "render_tape_diagram",
     "render_fraction_number_line",
     "render_partial_quotients_number_line",

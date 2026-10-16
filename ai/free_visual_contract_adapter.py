@@ -55,7 +55,7 @@ def build_free_visual_contract(
 
     selector_params = selected.get("representation_parameters")
     params = deepcopy(dict(selector_params)) if isinstance(selector_params, Mapping) else {}
-    if not params and selected.get("candidate_source") == "primary":
+    if not params:
         params = _legacy_parameters(legacy_visual_plan)
 
     if not params:
