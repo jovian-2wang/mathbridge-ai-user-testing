@@ -5623,7 +5623,24 @@ def _reply(user_text: str, student_record: dict | None = None):
         not active_source_task
         and not st.session_state.get("course_mode", False)
     )
-    if free_mode_visual_turn:
+    # Keep a completed problem's image visible during ordinary follow-up
+    # questions. Hide it only when this same problem is explicitly getting a
+    # replacement image; otherwise every follow-up rerun erased the first
+    # problem's diagram from the transcript.
+    force_new_free_visual = bool(
+        free_mode_visual_turn
+        and (
+            explicit_visual_request
+            or (
+                current_problem_visual
+                and (
+                    tutor_visual_recommended
+                    or student_intent == "visual_support"
+                )
+            )
+        )
+    )
+    if force_new_free_visual:
         if current_problem_visual:
             _hide_free_mode_visuals_for_problem(
                 visual_user_text,
@@ -5681,20 +5698,6 @@ def _reply(user_text: str, student_record: dict | None = None):
     )
     free_mode_math_constraints = _free_mode_visual_constraints(
         matched_free_task
-    )
-    force_new_free_visual = bool(
-        free_mode_visual_turn
-        and (
-            change_visual_request
-            or (
-                current_problem_visual
-                and (
-                    explicit_visual_request
-                    or tutor_visual_recommended
-                    or student_intent == "visual_support"
-                )
-            )
-        )
     )
 
     print("\n========== VISUAL DEBUG: BEFORE RESOLVER ==========", flush=True)
