@@ -9,10 +9,6 @@ SVG. It never calls an LLM.
 from typing import Any, Mapping
 from xml.etree import ElementTree
 
-from ai.visual_quality_gate_v1_1 import evaluate_visual_quality
-from ai.visual_renderer_registry_v1_1 import render_registered
-
-
 def _candidate(
     *,
     representation_id: Any,
@@ -28,12 +24,10 @@ def _candidate(
     if not renderer or not params or str(spec.get("status") or "") != "implemented":
         return None
     if rep_id == "reasoning_frame":
-        # Never trust generated text in a supposedly answer-neutral scaffold.
-        params = {
-            "title": "Your Turn",
-            "student_action": "Show your next step.",
-            "slot_labels": ["First step", "Next step", "Your conclusion"],
-        }
+        # A generic work frame is not a math diagram. The selector must return
+        # a second, mathematically relevant representation when its first
+        # choice would expose the answer.
+        return None
     return {
         "representation_id": rep_id,
         "renderer_name": renderer,
@@ -46,7 +40,7 @@ def choose_disclosure_safe_candidate(
     selector_result: Mapping[str, Any],
     representation_policy: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Choose primary, safe alternative, or a generic blank reasoning frame."""
+    """Choose a safe mathematical representation without inventing a frame."""
     raw_catalog = representation_policy.get("representations")
     catalog = {
         str(item.get("representation_id") or ""): item
@@ -101,22 +95,14 @@ def choose_disclosure_safe_candidate(
             "gate_passed": True,
         }
 
-    # Last deterministic option: a topic-neutral work frame. It contains no
-    # target values or plotted relationships, but still returns a visual.
-    frame_spec = catalog.get("reasoning_frame", {})
-    action = str(disclosure.get("student_action") or "Show your next step.")
     return {
-        "representation_id": "reasoning_frame",
-        "renderer_name": str(frame_spec.get("renderer_name") or "reasoning_frame"),
-        "representation_parameters": {
-            "title": "Your Turn",
-            "student_action": action,
-            "slot_labels": ["First step", "Next step", "Your conclusion"],
-        },
-        "reveals_relations": list(frame_spec.get("reveals_relations") or []),
-        "candidate_source": "generic_scaffold",
+        "representation_id": "",
+        "renderer_name": "",
+        "representation_parameters": {},
+        "reveals_relations": [],
+        "candidate_source": "no_safe_mathematical_candidate",
         "disclosure_policy": dict(disclosure),
-        "gate_passed": True,
+        "gate_passed": False,
     }
 
 
@@ -176,9 +162,14 @@ def enforce_free_mode_disclosure(
     disclosure_policy: Mapping[str, Any] | None,
     representation_policy: Mapping[str, Any],
     *,
-    fallback_to_scaffold: bool = True,
+    fallback_to_scaffold: bool = False,
 ) -> dict[str, Any]:
-    """Audit a Free Mode SVG and optionally replace failures with a work frame."""
+    """Audit a Free Mode SVG; never replace a math diagram with a blank frame.
+
+    ``fallback_to_scaffold`` remains accepted for older callers, but is
+    intentionally ignored. A failed candidate is returned as unavailable so
+    the router can try another math-specific representation.
+    """
     result = dict(plan)
     if not result.get("needs_visual"):
         # The disclosure gate validates requested/recommended diagrams; it
@@ -195,10 +186,48 @@ def enforce_free_mode_disclosure(
     actual_rep = str(result.get("representation_type") or "").strip()
     raw_catalog = representation_policy.get("representations")
     catalog = [item for item in raw_catalog if isinstance(item, Mapping)] if isinstance(raw_catalog, list) else []
+    # Deterministic SVG templates have their own declarative disclosure
+    # registry. Keep them separate from selector/contract renderers so the
+    # LLM selector cannot choose a local-only template as a contract renderer.
+    local_catalog = representation_policy.get("deterministic_templates")
+    local_catalog = (
+        [item for item in local_catalog if isinstance(item, Mapping)]
+        if isinstance(local_catalog, list)
+        else []
+    )
+    generated_by = str(result.get("generated_by") or "").strip()
+    is_local_template = generated_by.startswith(
+        (
+            "Deterministic Visual Template",
+            "Deterministic Fraction Bar Runtime V1",
+        )
+    )
+    search_catalog = local_catalog if is_local_template else catalog
     spec = next(
-        (item for item in catalog if actual_rep in {str(item.get("renderer_name") or ""), str(item.get("representation_id") or "")}),
+        (
+            item
+            for item in search_catalog
+            if actual_rep
+            in {
+                str(item.get("renderer_name") or ""),
+                str(item.get("representation_id") or ""),
+            }
+        ),
         None,
     )
+    if spec is None and is_local_template:
+        spec = next(
+            (
+                item
+                for item in catalog
+                if actual_rep
+                in {
+                    str(item.get("renderer_name") or ""),
+                    str(item.get("representation_id") or ""),
+                }
+            ),
+            None,
+        )
 
     if spec is None:
         visible_relations = ["unknown_visual_semantics"]
@@ -232,55 +261,14 @@ def enforce_free_mode_disclosure(
         }
         return result
 
-    if not fallback_to_scaffold:
-        result.update({
-            "needs_visual": False,
-            "visual_type": "none",
-            "visual_data": {},
-            "generated_by": "Free Mode Visual Gate",
-            "visual_contract_attached": False,
-            "disclosure_gate": {
-                "passed": False,
-                "candidate_representation": actual_rep,
-                "candidate_image_valid": image_is_valid,
-                "candidate_was_unsafe": unsafe,
-                "protected_relations": protected,
-                "declared_visible_relations": visible_relations,
-                "method": "rendered_svg_plus_representation_policy",
-            },
-        })
-        return result
-
-    # Do not suppress a requested visual for pedagogical reasons. Replace a
-    # leaking or uninspectable candidate with a topic-neutral, blank scaffold.
-    action = "Show your next step."
-    params = {
-        "title": "Your Turn",
-        "student_action": action,
-        "slot_labels": ["First step", "Next step", "Your conclusion"],
-    }
-    scaffold_svg = render_registered("reasoning_frame", params)
-    scaffold_contract = {
-        "representation": {"renderer": "reasoning_frame", "parameters": params},
-        "quality_gate": {
-            "enabled": True,
-            "checks": ["safe_svg", "valid_viewbox", "text_bounds"],
-            "max_text_nodes": 12,
-        },
-    }
-    quality = evaluate_visual_quality(scaffold_svg, scaffold_contract)
     result.update({
-        "needs_visual": bool(scaffold_svg and quality.passed),
-        "visual_type": "llm_svg" if scaffold_svg and quality.passed else "none",
-        "visual_data": {"svg": scaffold_svg, "caption": "Work through the next step."} if scaffold_svg and quality.passed else {},
-        "visual_id": "FREE.REASONING_FRAME",
-        "representation_type": "reasoning_frame",
-        "generated_by": "Free Mode Disclosure Scaffold",
-        "visual_contract_attached": True,
-        "quality_gate": quality.to_dict(),
+        "needs_visual": False,
+        "visual_type": "none",
+        "visual_data": {},
+        "generated_by": "Free Mode Visual Gate",
+        "visual_contract_attached": False,
         "disclosure_gate": {
-            "passed": bool(scaffold_svg and quality.passed),
-            "fallback_used": "reasoning_frame",
+            "passed": False,
             "candidate_representation": actual_rep,
             "candidate_image_valid": image_is_valid,
             "candidate_was_unsafe": unsafe,

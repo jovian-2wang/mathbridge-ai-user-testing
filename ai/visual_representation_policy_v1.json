@@ -1,6 +1,96 @@
 {
   "schema_version": "visual_representation_policy.v1",
   "principle": "Select from mathematical structure and instructional goal, never from task IDs, colors, object names, lesson IDs, or curriculum-specific keywords.",
+  "deterministic_templates": [
+    {
+      "representation_id": "fraction_bar_known_input",
+      "status": "local_deterministic",
+      "best_for": ["visualizing one fraction explicitly supplied in the problem"],
+      "required_semantics": ["one supplied fraction", "equal partitions", "matching shaded count"],
+      "reveals_relations": [],
+      "safety_note": "Shows one supplied fraction only; it does not compare multiple values or calculate a result."
+    },
+    {
+      "representation_id": "fraction_addition_strips",
+      "status": "local_deterministic",
+      "best_for": ["fraction addition with two proper fractions"],
+      "required_semantics": ["two supplied addends", "one strip per addend"],
+      "reveals_relations": [],
+      "safety_note": "Shows the supplied addends only; no common-denominator result or sum is drawn."
+    },
+    {
+      "representation_id": "fraction_division_bar",
+      "status": "local_deterministic",
+      "best_for": ["fraction division when both operands fit the one-whole bar"],
+      "required_semantics": ["supplied dividend", "supplied divisor", "unknown quotient"],
+      "reveals_relations": [],
+      "safety_note": "Shows the supplied dividend and divisor; no quotient is drawn."
+    },
+    {
+      "representation_id": "direct_per_relationship",
+      "status": "local_deterministic",
+      "best_for": ["a unit relationship already stated in per-one form"],
+      "required_semantics": ["supplied amount", "one supplied unit"],
+      "reveals_relations": [],
+      "safety_note": "Restates a per-one relationship already present in the problem."
+    },
+    {
+      "representation_id": "unit_rate_tape_polished",
+      "status": "local_deterministic",
+      "best_for": ["unit rate from a supplied total and number of equal parts"],
+      "required_semantics": ["supplied total", "supplied part count", "unknown per-part value"],
+      "reveals_relations": [],
+      "safety_note": "Leaves each per-part amount unknown."
+    },
+    {
+      "representation_id": "ratio_dots_context_labeled",
+      "status": "local_deterministic",
+      "best_for": ["a static ratio whose two supplied quantities can be counted"],
+      "required_semantics": ["two supplied quantities", "ordered labels", "blank ratio response"],
+      "reveals_relations": [],
+      "safety_note": "Represents only counts and labels supplied in the problem; the ratio response remains blank."
+    },
+    {
+      "representation_id": "equivalent_ratio_scale",
+      "status": "local_deterministic",
+      "best_for": ["equivalent-ratio scaling with the target pair left unknown"],
+      "required_semantics": ["supplied base ratio", "supplied scale factor", "blank target pair"],
+      "reveals_relations": [],
+      "safety_note": "Leaves the target ratio blank unless the target pair is already supplied."
+    },
+    {
+      "representation_id": "division_equal_groups",
+      "status": "local_deterministic",
+      "best_for": ["equal sharing into a supplied number of groups"],
+      "required_semantics": ["supplied total", "supplied group count", "unknown amount in each group"],
+      "reveals_relations": [],
+      "safety_note": "Leaves the amount in each group unknown."
+    },
+    {
+      "representation_id": "partial_quotients_number_line",
+      "status": "local_deterministic",
+      "best_for": ["whole-number division with incomplete benchmark multiples"],
+      "required_semantics": ["supplied total", "supplied divisor", "benchmarks below the total", "unknown final quotient"],
+      "reveals_relations": [],
+      "safety_note": "The deterministic planner omits the final multiple and quotient."
+    },
+    {
+      "representation_id": "coordinate_plane_scaled",
+      "status": "local_deterministic",
+      "best_for": ["plotting ordered pairs supplied in the problem"],
+      "required_semantics": ["supplied ordered pair", "scaled grid containing each point"],
+      "reveals_relations": [],
+      "safety_note": "Plots only coordinates explicitly supplied in the problem."
+    },
+    {
+      "representation_id": "triangle_area_schematic",
+      "status": "local_deterministic",
+      "best_for": ["identifying base and perpendicular height in a triangle"],
+      "required_semantics": ["triangle", "base", "perpendicular height"],
+      "reveals_relations": [],
+      "safety_note": "Uses a generic schematic without the problem's dimensions or area result."
+    }
+  ],
   "disclosure_relation_types": [
     "exact_count",
     "count_comparison",
@@ -206,19 +296,22 @@
       "renderer_name": "fraction_comparison_scaffold",
       "status": "implemented",
       "best_for": [
-        "fraction comparison where the student must determine the ordering",
-        "placing two expressions relative to a benchmark"
+        "fraction comparison taught with cross-products while the result is withheld"
       ],
       "avoid_when": [
-        "the comparison result has already been revealed"
+        "the comparison result has already been revealed",
+        "the student is being asked to place the fractions on a number line"
       ],
       "required_semantics": [
-        "two student-supplied expressions",
-        "unmarked comparison workspace"
+        "exactly two supplied fractions",
+        "one separate color-coded row for each fraction",
+        "each row shows the matching cross-product expression",
+        "cross-product result slots remain blank",
+        "no products or final fraction ordering are displayed"
       ],
       "reveals_relations": [],
       "parameter_schema": {
-        "expressions": "two supplied expressions, displayed without positions or result"
+        "expressions": "two supplied fractions; show the corresponding cross-products and leave result slots blank"
       }
     },
     {

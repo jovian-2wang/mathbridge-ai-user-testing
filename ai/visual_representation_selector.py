@@ -125,12 +125,15 @@ Important distinctions:
   relation as protected and keep its answer withheld in the image.
 - If a tutor disclosure policy is supplied, preserve it exactly; do not
   perform a second pedagogical analysis.
-- Return one safe alternative representation and its structured parameters
-  in the same response. Choose an alternative whose declared visible
-  relations do not include any protected relation. Prefer the generic
-  reasoning_frame when no other representation is safe.
+- Return one different, mathematically relevant safe alternative and its
+  structured parameters in the same response. Its declared visible relations
+  must not include a protected relation.
+- Never use reasoning_frame as the primary or safe alternative. When a student
+  asks for a diagram, the alternative must still depict the same math with a
+  different safe representation. If no listed representation can do that,
+  return an empty alternative instead of a generic work frame.
 - Do not place answer-bearing values, markers, or completed relationships in
-  the safe alternative. It should still be a useful visual scaffold.
+  the safe alternative.
 
 Return ONLY valid JSON:
 {

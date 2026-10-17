@@ -22,6 +22,7 @@ from ai.visual_contract_v1_1 import (
 from ai.visual_renderer_registry_v1_1 import (
     render_registered,
 )
+from ai.visual_color_palette import colorize_svg_if_monochrome
 from ai.visual_quality_gate_v1_1 import (
     evaluate_visual_quality,
     sanitize_svg,
@@ -79,8 +80,8 @@ def _candidate(
         else {}
     )
     return {
-        "svg": sanitize_svg(
-            str(svg or "")
+        "svg": colorize_svg_if_monochrome(
+            sanitize_svg(str(svg or ""))
         ),
         "caption": str(
             caption

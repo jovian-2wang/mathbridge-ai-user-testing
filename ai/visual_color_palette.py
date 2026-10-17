@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 import re
+import xml.etree.ElementTree as ET
 from typing import Any
 
 
 # Shared semantic palette for student-facing math visuals.
 #
 # Design goals:
-# - labels such as "blue balls", "yellow paint", or "green cups" render with
-#   the color named by the mathematics/story context;
+# - labels that name a color render with that color;
 # - renderers can share the same palette instead of inventing their own
 #   unrelated color constants;
 # - explicit approved colors remain usable as a fallback when a label does not
@@ -150,3 +150,120 @@ def resolve_visual_color(
     item = dict(VISUAL_COLOR_PALETTE[canonical])
     item.update({"name": canonical, "source": "palette_fallback"})
     return item
+
+
+# Keep monochrome SVG correction beside the palette it uses. This is part of
+# the existing visual runtime, not a separate renderer or fallback route.
+_SVG_SHAPES = {"rect", "circle", "ellipse", "polygon", "polyline", "line", "path", "use"}
+_SVG_NEUTRAL = {
+    "", "none", "transparent", "black", "white", "gray", "grey", "silver",
+    "#000", "#000000", "#111", "#111111", "#222", "#222222", "#333", "#333333",
+    "#444", "#444444", "#555", "#555555", "#666", "#666666", "#777", "#777777",
+    "#888", "#888888", "#999", "#999999", "#aaa", "#aaaaaa", "#bbb", "#bbbbbb",
+    "#ccc", "#cccccc", "#ddd", "#dddddd", "#eee", "#eeeeee", "#fff", "#ffffff",
+}
+
+
+def _svg_local_name(tag: str) -> str:
+    return str(tag).rsplit("}", 1)[-1].casefold()
+
+
+def _svg_style_map(node: ET.Element) -> dict[str, str]:
+    pairs = {}
+    for item in str(node.attrib.get("style") or "").split(";"):
+        key, sep, value = item.partition(":")
+        if sep and key.strip():
+            pairs[key.strip().casefold()] = value.strip()
+    return pairs
+
+
+def _svg_paint(node: ET.Element, key: str) -> str:
+    return str(_svg_style_map(node).get(key) or node.attrib.get(key) or "").strip().casefold()
+
+
+def _is_chromatic_svg_paint(value: str) -> bool:
+    text = str(value or "").strip().casefold()
+    if text in _SVG_NEUTRAL:
+        return False
+    match = re.fullmatch(r"#([0-9a-f]{6})", text)
+    if match:
+        rgb = tuple(int(match.group(1)[i:i + 2], 16) for i in (0, 2, 4))
+        return max(rgb) - min(rgb) >= 28
+    match = re.fullmatch(r"#([0-9a-f]{3})", text)
+    if match:
+        rgb = tuple(int(ch * 2, 16) for ch in match.group(1))
+        return max(rgb) - min(rgb) >= 28
+    match = re.fullmatch(r"rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)", text)
+    if match:
+        rgb = tuple(int(v) for v in match.groups())
+        return max(rgb) - min(rgb) >= 28
+    return text not in _SVG_NEUTRAL
+
+
+def _is_svg_canvas_background(node: ET.Element, root: ET.Element) -> bool:
+    if _svg_local_name(node.tag) != "rect":
+        return False
+    try:
+        x, y, width, height = [float(v) for v in re.findall(r"[-+]?\d+(?:\.\d+)?", root.attrib.get("viewBox", ""))]
+        rx = float(node.attrib.get("x", 0))
+        ry = float(node.attrib.get("y", 0))
+        rw = float(str(node.attrib.get("width", "0")).replace("px", ""))
+        rh = float(str(node.attrib.get("height", "0")).replace("px", ""))
+        return rx <= x and ry <= y and rw >= width and rh >= height
+    except (TypeError, ValueError):
+        return False
+
+
+def _set_svg_paint(node: ET.Element, key: str, value: str) -> None:
+    node.attrib[key] = value
+    styles = _svg_style_map(node)
+    styles[key] = value
+    node.attrib["style"] = ";".join(f"{name}:{paint}" for name, paint in styles.items())
+
+
+def svg_has_chromatic_geometry(svg: str) -> bool:
+    try:
+        root = ET.fromstring(str(svg or ""))
+    except Exception:
+        return False
+    for node in root.iter():
+        if _svg_local_name(node.tag) not in _SVG_SHAPES or _is_svg_canvas_background(node, root):
+            continue
+        if _is_chromatic_svg_paint(_svg_paint(node, "fill")) or _is_chromatic_svg_paint(_svg_paint(node, "stroke")):
+            return True
+    return False
+
+
+def colorize_svg_if_monochrome(svg: str) -> str:
+    """Preserve authored color; tint neutral geometric marks when needed."""
+    text = str(svg or "").strip()
+    if not text or svg_has_chromatic_geometry(text):
+        return text
+    try:
+        root = ET.fromstring(text)
+    except Exception:
+        return text
+
+    ET.register_namespace("", "http://www.w3.org/2000/svg")
+    geometries = [
+        node for node in root.iter()
+        if _svg_local_name(node.tag) in _SVG_SHAPES and not _is_svg_canvas_background(node, root)
+    ]
+    for index, node in enumerate(geometries):
+        palette = resolve_visual_color(fallback_index=index)
+        fill = _svg_paint(node, "fill")
+        stroke = _svg_paint(node, "stroke")
+        tag = _svg_local_name(node.tag)
+        if tag in {"line", "polyline"} or fill in {"none", "transparent"}:
+            _set_svg_paint(node, "stroke", palette["stroke"])
+            if fill in {"none", "transparent"}:
+                _set_svg_paint(node, "fill", "none")
+        else:
+            _set_svg_paint(node, "fill", palette["fill"])
+            _set_svg_paint(node, "stroke", palette["stroke"])
+            if fill in {"", "white", "#fff", "#ffffff", "transparent"}:
+                node.attrib.setdefault("fill-opacity", "0.42")
+        if not fill and tag in {"line", "polyline"} and not stroke:
+            _set_svg_paint(node, "stroke", palette["stroke"])
+
+    return ET.tostring(root, encoding="unicode")

@@ -6,6 +6,8 @@ import html
 import re
 from typing import Any, Callable, Mapping
 
+from ai.visual_color_palette import resolve_visual_color
+
 
 def _e(v: Any) -> str:
     return html.escape(str(v if v is not None else ""), quote=True)
@@ -534,35 +536,48 @@ def _fraction_comparison_expressions(params: Mapping[str, Any]) -> list[str]:
 
 
 def render_fraction_comparison_scaffold(params: Mapping[str, Any]) -> str:
-    """Draw an answer-neutral cross-product workspace for two fractions."""
+    """Draw two color-coded, answer-neutral cross-product rows."""
     expressions = _fraction_comparison_expressions(params)
     if not expressions:
         return ""
 
     values = [tuple(map(int, expression.split("/"))) for expression in expressions]
     (a, b), (c, d) = values
-    left_product = f"{a} × {d}"
-    right_product = f"{c} × {b}"
+    row_products = (f"{a} × {d}", f"{c} × {b}")
+    colors = tuple(
+        resolve_visual_color(fallback_index=index)
+        for index in range(2)
+    )
     parts = [
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" width="720" height="360" role="img" aria-label="Fraction comparison workspace">',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" width="720" height="360" role="img" aria-label="Two-row fraction comparison workspace">',
         '<title>Compare two fractions</title>',
-        '<desc>Cross-product setup with blank result spaces. The student explains the comparison in the chat.</desc>',
+        '<desc>Two color-coded cross-product rows with blank result spaces. The student explains the comparison in the chat.</desc>',
         '<rect x="0" y="0" width="720" height="360" fill="#ffffff"/>',
         '<g id="fraction-comparison-scaffold" data-representation="fraction_comparison_scaffold"',
         f' data-expression-a="{_e(expressions[0])}" data-expression-b="{_e(expressions[1])}">',
         '<text x="360" y="44" text-anchor="middle" font-size="24" font-weight="700">Compare the Fractions</text>',
-        f'<text x="216" y="112" text-anchor="middle" font-size="26" font-weight="700">{_e(expressions[0])}</text>',
-        '<text x="360" y="112" text-anchor="middle" font-size="24">?</text>',
-        f'<text x="504" y="112" text-anchor="middle" font-size="26" font-weight="700">{_e(expressions[1])}</text>',
-        '<text x="360" y="158" text-anchor="middle" font-size="16">Set up the cross-products:</text>',
-        f'<text x="232" y="218" text-anchor="middle" font-size="22">{_e(left_product)} =</text>',
-        '<rect x="300" y="190" width="88" height="42" rx="5" fill="#ffffff" stroke="#4a5568" stroke-width="2" data-answer-slot="left"/>',
-        f'<text x="488" y="218" text-anchor="middle" font-size="22">{_e(right_product)} =</text>',
-        '<rect x="556" y="190" width="88" height="42" rx="5" fill="#ffffff" stroke="#4a5568" stroke-width="2" data-answer-slot="right"/>',
-        '<text x="360" y="286" text-anchor="middle" font-size="16">Calculate both products, then explain your comparison in the chat.</text>',
+        '<text x="360" y="72" text-anchor="middle" font-size="15">Find each cross-product. The answer boxes are blank.</text>',
+    ]
+
+    row_specs = (
+        ("left", expressions[0], row_products[0], colors[0], 96),
+        ("right", expressions[1], row_products[1], colors[1], 188),
+    )
+    for row_id, expression, product, color, y in row_specs:
+        parts.extend([
+            f'<g data-comparison-row="{row_id}" data-expression="{_e(expression)}">',
+            f'<rect x="36" y="{y}" width="648" height="72" rx="10" fill="{color["fill"]}" stroke="{color["stroke"]}" stroke-width="2" data-row-background="true"/>',
+            f'<text x="142" y="{y + 44}" text-anchor="middle" font-size="26" font-weight="700" fill="{color["text"]}">{_e(expression)}</text>',
+            f'<text x="398" y="{y + 44}" text-anchor="middle" font-size="22" font-weight="700" fill="{color["stroke"]}">{_e(product)} =</text>',
+            f'<rect x="534" y="{y + 15}" width="112" height="42" rx="6" fill="#ffffff" stroke="{color["stroke"]}" stroke-width="2" data-answer-slot="{row_id}"/>',
+            '</g>',
+        ])
+
+    parts.extend([
+        '<text x="360" y="306" text-anchor="middle" font-size="16">Calculate both products, then explain your comparison.</text>',
         '</g>',
         '</svg>',
-    ]
+    ])
     return "".join(parts)
 
 
