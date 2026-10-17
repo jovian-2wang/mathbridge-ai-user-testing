@@ -29,9 +29,11 @@ from ai.student_visual_bridge_v1_1 import (
     build_visual_runtime_state,
     resolve_student_visual,
 )
+from ai.approved_visual_runtime_v1_1 import execute_task_asset_only_v1_1
 from ai.visual_disclosure_gate_v1 import enforce_free_mode_disclosure
 from ai.visual_representation_selector import _load_policy as _load_visual_representation_policy
 from ai.deterministic_visuals import plan_deterministic_visual
+from ai.visual_followup_routing import is_visual_only_followup_request
 from ai.free_mode_curriculum_bridge_v1 import (
     match_free_mode_problem_to_curriculum,
 )
@@ -46,7 +48,6 @@ from memory.student_memory import (
     update_signals,
     update_weekly_summary,
 )
-from ai.practice_generator import generate_similar_practice_problem
 from ai.problem_personalization_adapter import personalize_problem_context
 from ai.grade_scope_guard import check_grade_scope
 from ai.practice_template_runtime import (
@@ -432,6 +433,18 @@ def _is_change_visual_request(text: str) -> bool:
     return any(re.search(pattern, value, flags=re.IGNORECASE) for pattern in patterns)
 
 
+def _is_visual_only_followup_request(
+    user_text: str,
+    previous_problem_text: str,
+) -> bool:
+    return is_visual_only_followup_request(
+        user_text,
+        previous_problem_text,
+        explicit_visual_request=_is_explicit_visual_request(user_text),
+        change_visual_request=_is_change_visual_request(user_text),
+    )
+
+
 def _source_task_label(row: dict) -> str:
     title = str(row.get("canonical_title") or row.get("source_task_id") or "")
     primary = "Primary" if row.get("is_primary") else "Extension"
@@ -480,20 +493,74 @@ def _source_task_student_prompt(task: dict) -> str:
     def _quantity_phrase(value) -> str:
         return _words(value)
 
+    def _money_phrase(value) -> str:
+        text = _display_number(value)
+        return text if text.startswith(("$", "€", "£")) else f"${text}"
+
+    def _cost_line(value: dict) -> str:
+        price_key = next(
+            (key for key in ("price_dollars", "cost_dollars", "price", "cost")
+             if _nonempty(value.get(key))),
+            "",
+        )
+        if not price_key:
+            return ""
+
+        quantity_text = ""
+        for key, label in (
+            ("fluid_ounces", "fl oz"),
+            ("ounces", "oz"),
+            ("pounds", "lb"),
+            ("inches", "in"),
+            ("feet", "ft"),
+            ("gallons", "gal"),
+            ("minutes", "min"),
+            ("hours", "hr"),
+        ):
+            if _nonempty(value.get(key)):
+                quantity_text = f"{_display_number(value[key])} {label}"
+                break
+
+        if not quantity_text and _nonempty(value.get("quantity")):
+            item = value.get("item") or value.get("name") or value.get("label") or "items"
+            quantity_text = f"{_display_number(value['quantity'])} {_words(item)}"
+
+        if not quantity_text:
+            named = _named_quantity(value)
+            if named:
+                quantity_text = " ".join(named)
+        if quantity_text:
+            return f"{quantity_text} costs {_money_phrase(value[price_key])}."
+        return ""
+
     def _render_simple(value) -> str:
         if not _nonempty(value):
             return ""
         if isinstance(value, dict):
-            if set(value) == {"quantity", "price"}:
-                return f"{_render_simple(value['quantity'])} costs {_render_simple(value['price'])}."
+            cost_line = _cost_line(value)
+            if cost_line:
+                return cost_line
             named = _named_quantity(value)
-            if named and set(value) <= {"name", "label", "quantity", "unit", "value", "amount"}:
+            safe_keys = {
+                str(key).casefold().replace("-", "_").replace(" ", "_")
+                for key in value
+            }
+            if named and safe_keys <= {"name", "label", "quantity", "unit", "value", "amount"}:
                 return " ".join(named)
             parts = []
             for key, item in value.items():
                 if not _nonempty(item):
                     continue
-                if key in {"source_task_id", "micro_skill_id", "validator", "answer_spec", "evidence"}:
+                normalized_key = str(key).casefold().replace("-", "_").replace(" ", "_")
+                if (
+                    normalized_key in {
+                        "source_task_id", "micro_skill_id", "validator", "validator_spec",
+                        "answer_spec", "evidence", "expected_answer", "correct_answer",
+                        "answer", "answer_key", "solution", "solutions", "correctness",
+                        "validation_contract", "rubric_result",
+                    }
+                    or normalized_key.startswith("expected_")
+                ):
                     continue
                 rendered = _render_simple(item)
                 if key in {"task_spec", "givens", "given", "base_pair", "graph_sets", "subtasks", "required_actions", "exact_options", "estimation_options", "estimate_options", "forward_query", "reverse_query", "text", "question", "prompt", "description"}:
@@ -690,6 +757,9 @@ def _source_task_student_prompt(task: dict) -> str:
         if not _nonempty(value):
             return ""
         if isinstance(value, dict):
+            cost_line = _cost_line(value)
+            if cost_line:
+                return cost_line.rstrip(".")
             parts = []
             for key, item in value.items():
                 if _nonempty(item):
@@ -796,7 +866,7 @@ def _source_task_student_prompt(task: dict) -> str:
 
     # Quantities and alternatives come before the questions that use them.
     for key in ("sizes", "prices", "quantities", "rates", "exact_options", "options",
-                "estimation_options", "estimate_options", "estimates", "models"):
+                "estimation_options", "estimate_options", "estimates", "source_estimation_models", "models", "contexts"):
         value = spec.get(key)
         if not _nonempty(value):
             continue
@@ -1627,10 +1697,12 @@ def _activate_source_task(task: dict, *, reset_conversation: bool = True, displa
     if reset_conversation:
         initial_visual_plan = _task_presentation_visual_plan(task)
 
-        st.session_state.chat_history = [{
+        task_start_message = {
             "role": "assistant",
             "content": display_prompt,
             "voice_kind": "problem",
+            "source_task_id": task_id,
+            "visual_problem_text": display_prompt,
             "needs_visual": bool(
                 initial_visual_plan.get("needs_visual", False)
             ),
@@ -1660,7 +1732,9 @@ def _activate_source_task(task: dict, *, reset_conversation: bool = True, displa
                 "quality_gate",
                 {},
             ),
-        }]
+        }
+        history = st.session_state.setdefault("chat_history", [])
+        append_problem_start(history, task_start_message)
 
 
 def _compact_task_records(value, *, limit: int = 8) -> list[dict]:
@@ -2034,54 +2108,101 @@ def _similar_practice_response() -> str:
             f"{display_problem}"
         )
 
-    # ---------------------------------------------------------
-    # Free Math Help:
-    # Preserve the existing free-form practice generator.
-    # ---------------------------------------------------------
-    current_problem = str(
-        st.session_state.get("current_problem_text", "")
-    ).strip()
+    # Free Mode uses an approved source-task match only. A model may safely
+    # rephrase an approved task, but it may not invent a new problem.
+    bridge = st.session_state.get("random_curriculum_bridge", {})
+    bridge = bridge if isinstance(bridge, dict) else {}
+    matched_task = bridge.get("task") if isinstance(bridge.get("task"), dict) else {}
+    current_problem = str(st.session_state.get("current_problem_text", "")).strip()
+    candidate_task = None
 
-    signals = st.session_state.get("signals", {}) or {}
-    concept = str(signals.get("concept") or "")
+    if bridge.get("matched") and str(bridge.get("match_type") or "") == "exact_task" and matched_task:
+        candidate_task = _next_published_source_task(matched_task) or matched_task
+    elif bridge.get("matched") and str(bridge.get("micro_skill_id") or "").strip():
+        micro_skill_id = str(bridge.get("micro_skill_id") or "").strip()
+        try:
+            approved_tasks = get_runtime_source_task_graph(micro_skill_id)
+        except Exception as exc:
+            print("SIMILAR SOURCE TASK READ ERROR:", repr(exc), flush=True)
+            approved_tasks = []
+        seen_ids = {
+            str(value)
+            for value in st.session_state.get("seen_source_task_ids", [])
+            if str(value).strip()
+        }
+        ordered_tasks = sorted(
+            [item for item in approved_tasks if isinstance(item, dict)],
+            key=lambda item: (
+                int(item.get("sequence_in_skill") or 0),
+                str(item.get("source_task_id") or ""),
+            ),
+        )
+        candidate_task = next(
+            (
+                item for item in ordered_tasks
+                if str(item.get("source_task_id") or "") not in seen_ids
+                and _source_task_student_prompt(item).strip()
+                and _source_task_student_prompt(item).strip() != current_problem
+            ),
+            None,
+        )
 
-    seen_problems = _collect_seen_problem_texts()
+    if not isinstance(candidate_task, dict):
+        return (
+            "I don’t have another reviewed problem for this topic right now. "
+            "We can keep working on the current problem, or you can choose a "
+            "reviewed Course Mode problem."
+        )
 
     student_id = st.session_state.get("active_student_id", "alex")
     student_record = load_student(student_id)
+    profile = get_context_profile(student_record)
+    mode = str(profile.get("personalization_mode") or "use_interests").strip()
+    interests = [
+        str(item).strip()
+        for item in (profile.get("interests") or [])
+        if str(item).strip()
+    ]
     language_preference = _get_active_language_preference(student_id)
-    contextualization_context = build_contextualization_context(
-        student=student_record,
-        current_problem=current_problem,
-        curriculum_context="",
-        signals=signals,
-    )
-
-    result = generate_similar_practice_problem(
-        current_problem=current_problem,
-        concept=concept,
-        seen_problems=seen_problems,
+    original_prompt = _source_task_student_prompt(candidate_task)
+    result = personalize_problem_context(
+        original_problem=original_prompt,
+        interests=interests,
+        mode=mode,
         response_language=language_preference,
-        contextualization_context=contextualization_context,
     )
-
-    problem = result.get("problem", "")
-    student_prompt = result.get(
-        "student_prompt",
-        "What expression would you write to start solving this?",
+    display_problem = str(result.get("problem") or original_prompt).strip()
+    personalized = bool(result.get("personalized"))
+    _activate_source_task(
+        candidate_task,
+        reset_conversation=False,
+        display_prompt=display_problem,
     )
+    st.session_state.random_curriculum_bridge = {}
+    st.session_state.personalized_problem_active = personalized
+    st.session_state.personalized_problem_text = display_problem if personalized else ""
+    st.session_state.personalized_problem_source_task_id = str(
+        candidate_task.get("source_task_id") or ""
+    )
+    st.session_state.personalized_problem_context = str(
+        result.get("context_used") or ""
+    ).strip()
+    st.session_state.current_problem_text = display_problem
+    st.session_state.problem_solved = False
+    st.session_state.hint_level = 0
 
-    if problem:
-        st.session_state.current_problem_text = problem
-        st.session_state.hint_level = 0
-        st.session_state.problem_solved = False
+    if personalized:
         return (
-            "Here is a similar practice problem:\n\n"
-            f"{problem}\n\n"
-            f"{student_prompt}"
+            "Here is a new reviewed problem using a personalized context"
+            + (f" ({st.session_state.personalized_problem_context})"
+               if st.session_state.personalized_problem_context else "")
+            + f":\n\n{display_problem}"
         )
-
-    return student_prompt
+    return (
+        "Here is a new reviewed problem. I kept its approved wording because "
+        "a safe personalized rewrite was not available:\n\n"
+        f"{display_problem}"
+    )
 
 def _extract_similar_problem_text(assistant_text: str) -> str:
     lines = [
@@ -3303,6 +3424,106 @@ def _normalize_for_problem_tracking(text: str) -> str:
         " ",
         str(text).strip().lower(),
     )
+
+
+def _visual_history_owner_problem_text(history, assistant_index, target_norm, normalize):
+    message = history[assistant_index]
+    if not isinstance(message, dict):
+        return ""
+
+    source_problem = str(message.get("visual_problem_text") or "").strip()
+    if source_problem:
+        return source_problem
+
+    for prior in reversed(history[:assistant_index]):
+        if not isinstance(prior, dict) or prior.get("role") != "user":
+            continue
+        prior_text = str(prior.get("content") or "").strip()
+        prior_norm = normalize(prior_text)
+        if (
+            prior.get("turn_type") == "new_problem"
+            or prior.get("voice_kind") == "problem"
+            or (target_norm and prior_norm == target_norm)
+        ):
+            return prior_text
+        if not prior.get("turn_type"):
+            break
+    return ""
+
+
+def latest_visual_for_problem(history, problem_text, normalize):
+    target_norm = normalize(str(problem_text or "").strip())
+    if not target_norm:
+        return {}
+
+    for index in range(len(history) - 1, -1, -1):
+        message = history[index]
+        if not isinstance(message, dict) or message.get("role") != "assistant":
+            continue
+        if not message.get("needs_visual") or message.get("visual_hidden"):
+            continue
+        data = message.get("visual_data")
+        if not isinstance(data, dict) or not data or message.get("visual_type") == "none":
+            continue
+        owner = _visual_history_owner_problem_text(history, index, target_norm, normalize)
+        if normalize(owner) != target_norm:
+            continue
+        return {
+            "needs_visual": True,
+            "visual_type": message.get("visual_type", "none"),
+            "visual_id": message.get("visual_id"),
+            "representation_type": message.get(
+                "representation_type", message.get("visual_type", "none")
+            ),
+            "template": message.get("template"),
+            "history_index": index,
+        }
+    return {}
+
+
+def hide_prior_visuals_for_problem(history, problem_text, normalize):
+    """Hide old same-problem images while preserving their transcript text."""
+    target_norm = normalize(str(problem_text or "").strip())
+    if not target_norm:
+        return 0
+
+    hidden = 0
+    history_snapshot = list(history)
+    for index, message in enumerate(history):
+        if not isinstance(message, dict) or message.get("role") != "assistant":
+            continue
+        if not message.get("needs_visual"):
+            continue
+        owner = _visual_history_owner_problem_text(history_snapshot, index, target_norm, normalize)
+        if normalize(owner) != target_norm:
+            continue
+        message["visual_hidden"] = True
+        message["needs_visual"] = False
+        message["visual_data"] = {}
+        hidden += 1
+    return hidden
+
+
+def append_problem_start(history, message):
+    """Append a course task prompt without deleting earlier problem turns."""
+    task_id = str(message.get("source_task_id") or "")
+    problem_text = str(message.get("visual_problem_text") or message.get("content") or "")
+    for prior in reversed(history):
+        if (
+            not isinstance(prior, dict)
+            or prior.get("role") != "assistant"
+            or prior.get("voice_kind") != "problem"
+        ):
+            continue
+        same_task = task_id and str(prior.get("source_task_id") or "") == task_id
+        same_prompt = str(prior.get("visual_problem_text") or prior.get("content") or "") == problem_text
+        if same_task or same_prompt:
+            return False
+        break
+    history.append(dict(message))
+    return True
+
+
 def _is_bare_division_expression(text: str) -> bool:
     return bool(
         re.fullmatch(
@@ -3515,6 +3736,9 @@ def _maybe_reset_hint_level_for_new_problem(user_text: str) -> int:
         "",
     )
 
+    if _is_visual_only_followup_request(user_text, current_problem):
+        return int(st.session_state.get("hint_level", 0))
+
     if not _looks_like_new_student_problem(user_text):
         return int(st.session_state.get("hint_level", 0))
 
@@ -3548,6 +3772,9 @@ def _is_new_problem_turn(user_text: str, previous_problem_text: str) -> bool:
     if not previous_problem_text:
         return True
 
+    if _is_visual_only_followup_request(user_text, previous_problem_text):
+        return False
+
     return _similarity(user_text, previous_problem_text) < 0.55
 
 
@@ -3568,7 +3795,10 @@ def _effective_user_text_for_agent(user_text: str) -> str:
         "",
     )
 
-    if current_problem and _is_control_prompt(user_text):
+    if current_problem and (
+        _is_control_prompt(user_text)
+        or _is_visual_only_followup_request(user_text, current_problem)
+    ):
         return (
             "Current math problem:\n"
             f"{current_problem}\n\n"
@@ -3593,120 +3823,12 @@ def _latest_visual_for_problem(problem_text: str) -> dict:
     Free Mode uses only its representation label to avoid a repeated drawing;
     it does not reuse or pass the old image payload to a renderer.
     """
-    target = str(problem_text or "").strip()
-    if not target:
-        return {}
-
     history = st.session_state.get("chat_history", []) or []
-    target_norm = _normalize_for_problem_tracking(target)
-
-    for assistant_index in range(len(history) - 1, -1, -1):
-        message = history[assistant_index]
-        if not isinstance(message, dict) or message.get("role") != "assistant":
-            continue
-        if not bool(message.get("needs_visual", False)):
-            continue
-
-        visual_type = str(message.get("visual_type") or "none").strip()
-        visual_data = message.get("visual_data")
-        if (
-            visual_type == "none"
-            or not isinstance(visual_data, dict)
-            or not visual_data
-        ):
-            continue
-
-        # New messages explicitly store the problem that owned their visual.
-        source_problem = str(
-            message.get("visual_problem_text") or ""
-        ).strip()
-
-        # Older messages may lack visual provenance. Only a problem-defining
-        # turn can own their visual; support/answer turns are not provenance.
-        if not source_problem:
-            for prior_index in range(assistant_index - 1, -1, -1):
-                prior = history[prior_index]
-                if not isinstance(prior, dict) or prior.get("role") != "user":
-                    continue
-                prior_text = str(prior.get("content") or "").strip()
-                if (
-                    prior.get("turn_type") == "new_problem"
-                    or prior.get("voice_kind") == "problem"
-                    or _normalize_for_problem_tracking(prior_text) == target_norm
-                ):
-                    source_problem = prior_text
-                    break
-                if not prior.get("turn_type"):
-                    # Unknown legacy ownership must not cross a possible new
-                    # problem boundary to find an older, matching problem.
-                    break
-
-        if not source_problem:
-            continue
-
-        source_norm = _normalize_for_problem_tracking(source_problem)
-        same_problem = bool(
-            source_norm
-            and target_norm
-            and source_norm == target_norm
-        )
-        if not same_problem:
-            continue
-
-        return {
-            "needs_visual": True,
-            "visual_type": visual_type,
-            "visual_id": message.get("visual_id"),
-            "representation_type": message.get(
-                "representation_type",
-                visual_type,
-            ),
-            "template": message.get("template"),
-        }
-
-    return {}
-
-
-def _hide_free_mode_visuals_for_problem(
-    problem_text: str,
-    latest_visual: dict | None = None,
-) -> None:
-    """Hide earlier Free Mode visuals for this problem in the chat transcript.
-
-    Keep only lightweight provenance (problem and representation labels).
-    Remove the old drawing payload so it cannot be redisplayed or reused.
-    """
-    target_norm = _normalize_for_problem_tracking(problem_text)
-    if not target_norm:
-        return
-
-    latest_visual = latest_visual if isinstance(latest_visual, dict) else {}
-    latest_visual_id = latest_visual.get("visual_id")
-    legacy_latest_hidden = False
-    for message in reversed(st.session_state.get("chat_history", []) or []):
-        if not isinstance(message, dict) or message.get("role") != "assistant":
-            continue
-        if not message.get("needs_visual"):
-            continue
-
-        source_problem = str(message.get("visual_problem_text") or "").strip()
-        matches_problem = bool(
-            source_problem
-            and _normalize_for_problem_tracking(source_problem) == target_norm
-        )
-        matches_legacy_latest = bool(
-            not source_problem
-            and latest_visual
-            and not legacy_latest_hidden
-            and message.get("visual_id") == latest_visual_id
-        )
-        if matches_problem or matches_legacy_latest:
-            message["visual_hidden"] = True
-            message["needs_visual"] = False
-            message["visual_type"] = "none"
-            message["visual_data"] = {}
-            if matches_legacy_latest:
-                legacy_latest_hidden = True
+    return latest_visual_for_problem(
+        history,
+        problem_text,
+        _normalize_for_problem_tracking,
+    )
 
 
 def _free_mode_visual_constraints(task: dict | None) -> str:
@@ -4635,6 +4757,12 @@ def _reply(user_text: str, student_record: dict | None = None):
                 "role": "assistant",
                 "content": assistant_text,
                 "voice_kind": "similar_problem",
+                "source_task_id": str(
+                    similar_active_task.get("source_task_id") or ""
+                ) if isinstance(similar_active_task, dict) else "",
+                "visual_problem_text": str(
+                    st.session_state.get("current_problem_text") or ""
+                ).strip(),
                 "needs_visual": bool(
                     similar_visual_plan.get(
                         "needs_visual",
@@ -4790,8 +4918,12 @@ def _reply(user_text: str, student_record: dict | None = None):
     relationship_result = {}
     related_bridge_text = ""
 
+    visual_only_followup = _is_visual_only_followup_request(
+        user_text,
+        previous_problem_text,
+    )
     locally_known_visual_followup = bool(
-        previous_problem_text and change_visual_request
+        previous_problem_text and visual_only_followup
     )
     if relationship_current_problem and not locally_known_visual_followup:
         relationship_result = classify_problem_relationship(
@@ -4872,7 +5004,7 @@ def _reply(user_text: str, student_record: dict | None = None):
 
     is_support_only_turn = bool(
         _is_control_prompt(user_text)
-        or (change_visual_request and previous_problem_text)
+        or (visual_only_followup and previous_problem_text)
     )
 
     # A selected task is a durable conversation contract.  Do not abandon it
@@ -5633,10 +5765,8 @@ def _reply(user_text: str, student_record: dict | None = None):
         not active_source_task
         and not st.session_state.get("course_mode", False)
     )
-    # Keep a completed problem's image visible during ordinary follow-up
-    # questions. Hide it only when this same problem is explicitly getting a
-    # replacement image; otherwise every follow-up rerun erased the first
-    # problem's diagram from the transcript.
+    # A Free Mode redraw uses only the previous representation label below;
+    # the old SVG payload is never passed back to a renderer.
     force_new_free_visual = bool(
         free_mode_visual_turn
         and (
@@ -5650,13 +5780,6 @@ def _reply(user_text: str, student_record: dict | None = None):
             )
         )
     )
-    if force_new_free_visual:
-        if current_problem_visual:
-            _hide_free_mode_visuals_for_problem(
-                visual_user_text,
-                current_problem_visual,
-            )
-
     reusable_visual_plan = (
         current_problem_visual
         if (
@@ -5709,6 +5832,16 @@ def _reply(user_text: str, student_record: dict | None = None):
     free_mode_math_constraints = _free_mode_visual_constraints(
         matched_free_task
     )
+    free_mode_disclosure_policy = dict(tutor_visual_disclosure)
+    if free_mode_visual_turn and visual_support_needed:
+        # A visual must not disclose a relation the student is expected to
+        # determine, even when the Tutor did not independently recommend one.
+        free_mode_disclosure_policy["answer_status"] = "withheld"
+    free_mode_visual_policy = (
+        _load_visual_representation_policy()
+        if free_mode_visual_turn
+        else {}
+    )
 
     print("\n========== VISUAL DEBUG: BEFORE RESOLVER ==========", flush=True)
     print("1. student_intent:", student_intent, flush=True)
@@ -5748,15 +5881,17 @@ def _reply(user_text: str, student_record: dict | None = None):
         }
     elif (
         not free_mode_visual_turn
-        and not active_source_task
         and previous_problem_text
         and not is_new_problem_turn
         and current_problem_visual
+        and not visual_support_needed
         and not explicit_visual_request
         and not change_visual_request
     ):
-        # Preserve this behavior only for non-Free turns that have no active
-        # source task; Free Mode must not keep an old image as its result.
+        # A normal follow-up should keep the existing task diagram in the
+        # transcript instead of rerunning the course contract and replacing
+        # it with a generic reasoning frame. A requested/recommended visual
+        # still proceeds through the normal contract route.
         visual_plan = {
             "needs_visual": False,
             "visual_type": "none",
@@ -5811,6 +5946,7 @@ def _reply(user_text: str, student_record: dict | None = None):
             student_requests_visual=bool(
                 explicit_visual_request
                 or student_intent == "visual_support"
+                or automatic_initial_visual
             ),
             tutor_recommends_visual=bool(
                 tutor_visual_recommended
@@ -5830,8 +5966,18 @@ def _reply(user_text: str, student_record: dict | None = None):
         if free_mode_math_constraints:
             free_visual_curriculum_context += (
                 "\n\nMath-only constraints from the matched course task "
-                "(do not use its visual assets):\n"
+                "(the exact-task asset route has already been checked):\n"
                 + free_mode_math_constraints
+            )
+
+        def _audit_free_mode_candidate(candidate):
+            if not isinstance(candidate, dict) or not candidate.get("needs_visual"):
+                return candidate
+            return enforce_free_mode_disclosure(
+                candidate,
+                free_mode_disclosure_policy,
+                free_mode_visual_policy,
+                fallback_to_scaffold=False,
             )
 
         def _freeform_visual_fallback():
@@ -5839,12 +5985,9 @@ def _reply(user_text: str, student_record: dict | None = None):
                 "contextualization_context",
                 "",
             )
-            # A Free Mode curriculum match contributes math constraints only.
-            # It never enters execute_visual_contract_v1_1(task=course_task),
-            # so an inline_svg course asset cannot become this turn's image.
-            # Existing stable deterministic templates remain the first normal
-            # fallback; the transient Free Mode contract is used only if that
-            # stack has no concrete visual.
+            # An exact matched task's original image was checked in the
+            # asset-only route above. This callback uses only its math facts;
+            # it never re-enters the full Course Mode task contract.
             deterministic = plan_deterministic_visual(
                 problem_text=visual_user_text,
                 representation_hint=tutor_visual_representation,
@@ -5872,13 +6015,13 @@ def _reply(user_text: str, student_record: dict | None = None):
             )
 
             if deterministic.get("needs_visual"):
-                return deterministic
+                deterministic = _audit_free_mode_candidate(deterministic)
+                if deterministic.get("needs_visual"):
+                    return deterministic
 
             # 3) If the remaining case is a simple fraction-bar representation,
-            #    use a deterministic equal-part renderer + the shared structural
-            #    fraction quality gate.  If this capability is applicable but
-            #    somehow fails its gate, suppress it instead of asking an LLM to
-            #    redraw mathematically unsafe partitions.
+            #    use a deterministic equal-part renderer and run the same
+            #    disclosure check used for other Free Mode candidates.
             fraction_bar_plan = plan_structured_fraction_bar(
                 problem_text=visual_user_text,
                 tutor_reply=answer,
@@ -5888,59 +6031,96 @@ def _reply(user_text: str, student_record: dict | None = None):
                 fraction_bar_plan.get("needs_visual")
                 or fraction_bar_plan.get("fraction_bar_applicable")
             ):
-                return fraction_bar_plan
+                return _audit_free_mode_candidate(fraction_bar_plan)
 
-            # 4) Stop the primary stack here. The bridge gets one structured
-            #    Visual Contract chance next. Free-form SVG is a separate,
-            #    bounded LAST resort and never runs before structured rendering.
+            # 4) Stop the deterministic stack here. The bridge may make one
+            #    representation-selection call and render its structured
+            #    contract. It does not make a second free-form SVG LLM call.
             return {
                 "needs_visual": False,
                 "visual_type": "none",
                 "visual_data": {},
                 "reason": (
-                    "No approved, deterministic, or fraction visual was "
-                    "available, and the tutor did not recommend a generic "
-                    "free-form visual for this turn."
+                    "No approved task asset, deterministic renderer, or safe "
+                    "structured representation was available for this turn."
                 ),
                 "reveals_answer": False,
                 "generated_by": "Free Mode Visual Router",
             }
 
-        def _last_resort_free_svg():
-            if not (
-                visual_support_needed
-                or structured_visual_selection
-            ):
-                return {
-                    "needs_visual": False,
-                    "visual_type": "none",
-                    "visual_data": {},
-                    "reason": "No visual support was requested or recommended.",
-                    "reveals_answer": False,
-                    "generated_by": "Free Mode Visual Router",
-                }
-            return plan_visual(
-                user_text=visual_user_text,
-                tutor_reply=answer,
-                curriculum_context=free_visual_curriculum_context,
-                hint_level=current_hint_level,
-            )
-        visual_plan = resolve_student_visual(
-            task=active_source_task,
-            runtime_state=visual_runtime_state,
-            # Course Mode remains contract-owned; Free Mode runs the
-            # deterministic stack, then transient contract, then SVG fallback.
-            freeform_fallback=(
-                None
-                if active_source_task
-                else _freeform_visual_fallback
-            ),
-            last_resort_fallback=(
-                None
-                if active_source_task
-                else _last_resort_free_svg
-            ),
+        visual_plan = None
+        use_course_original = bool(
+            free_mode_visual_turn
+            and matched_free_task
+            and visual_support_needed
+            and not change_visual_request
+            and not current_problem_visual
         )
+        if use_course_original:
+            course_asset_plan = execute_task_asset_only_v1_1(
+                task=matched_free_task,
+                runtime_state=visual_runtime_state,
+            )
+            if course_asset_plan.get("needs_visual"):
+                course_asset_plan = enforce_free_mode_disclosure(
+                    course_asset_plan,
+                    free_mode_disclosure_policy,
+                    _load_visual_representation_policy(),
+                    fallback_to_scaffold=False,
+                )
+                course_asset_disclosure_gate = course_asset_plan.get(
+                    "disclosure_gate"
+                )
+                course_asset_disclosure_gate = (
+                    course_asset_disclosure_gate
+                    if isinstance(course_asset_disclosure_gate, dict)
+                    else {}
+                )
+                if (
+                    course_asset_plan.get("needs_visual")
+                    and course_asset_disclosure_gate.get("passed")
+                ):
+                    visual_plan = course_asset_plan
+            print(
+                "[FREE_MODE_COURSE_ORIGINAL]",
+                {
+                    "matched_exact_task": True,
+                    "selected": bool(
+                        isinstance(visual_plan, dict)
+                        and visual_plan.get("course_original_candidate")
+                    ),
+                    "visual_id": (
+                        visual_plan.get("visual_id")
+                        if isinstance(visual_plan, dict)
+                        else course_asset_plan.get("visual_id")
+                    ),
+                    "reason": (
+                        visual_plan.get("reason")
+                        if isinstance(visual_plan, dict)
+                        else course_asset_plan.get("reason")
+                    ),
+                    "disclosure_gate": (
+                        visual_plan.get("disclosure_gate")
+                        if isinstance(visual_plan, dict)
+                        else course_asset_plan.get("disclosure_gate")
+                    ),
+                },
+                flush=True,
+            )
+
+        if visual_plan is None:
+            visual_plan = resolve_student_visual(
+                task=active_source_task,
+                runtime_state=visual_runtime_state,
+                # Course Mode remains contract-owned. Free Mode reaches this
+                # stack only when an eligible exact-task asset was not safe or
+                # available; it then uses deterministic and structured fallbacks.
+                freeform_fallback=(
+                    None
+                    if active_source_task
+                    else _freeform_visual_fallback
+                ),
+            )
 
         # If an approved task owns a Visual Contract, keep that contract fully
         # authoritative. Only when the task has NO structured Visual Contract
@@ -5963,7 +6143,7 @@ def _reply(user_text: str, student_record: dict | None = None):
                 explicit_visual_fallback = plan_visual(
                     user_text=visual_user_text,
                     tutor_reply=answer,
-                curriculum_context=free_visual_curriculum_context,
+                    curriculum_context=free_visual_curriculum_context,
                     hint_level=current_hint_level,
                 )
             else:
@@ -6020,9 +6200,35 @@ def _reply(user_text: str, student_record: dict | None = None):
         ):
             visual_plan = enforce_free_mode_disclosure(
                 visual_plan,
-                tutor_visual_disclosure,
-                _load_visual_representation_policy(),
+                free_mode_disclosure_policy,
+                free_mode_visual_policy,
+                fallback_to_scaffold=False,
             )
+            if (
+                visual_plan.get("needs_visual")
+                and str(visual_plan.get("representation_type") or "")
+                .strip()
+                .casefold()
+                == "reasoning_frame"
+            ):
+                # A blank work frame is not a diagram of the active math.
+                # Do not present it as a successful Free Mode visual.
+                visual_plan = {
+                    "needs_visual": False,
+                    "visual_type": "none",
+                    "visual_data": {},
+                    "reason": (
+                        "The visual route produced only a generic reasoning "
+                        "frame, which is not a problem-specific diagram."
+                    ),
+                    "reveals_answer": False,
+                    "generated_by": "Free Mode Visual Router",
+                    "visual_contract_attached": False,
+                    "disclosure_gate": {
+                        "passed": False,
+                        "rejected_generic_frame": True,
+                    },
+                }
 
         print("\n========== VISUAL DEBUG: AFTER RESOLVER ==========", flush=True)
         print(
@@ -6042,7 +6248,7 @@ def _reply(user_text: str, student_record: dict | None = None):
                 "quality_gate": visual_plan.get("quality_gate"),
                 "disclosure_gate": visual_plan.get("disclosure_gate"),
                 "free_mode_route": (
-                    "course_task_then_deterministic_then_fraction_bar_then_llm"
+                    "course_asset_then_deterministic_then_fraction_then_selector_contract"
                     if not active_source_task
                     else "approved_visual_contract"
                 ),
@@ -6233,6 +6439,43 @@ def _reply(user_text: str, student_record: dict | None = None):
             "notice_shown": bool(grade_scope_notice),
         },
     }
+
+    # Replace prior images for this same problem only after a fresh candidate
+    # survived the quality/disclosure gates. A course asset reused for an
+    # ordinary follow-up is left alone; explicit redraw/change requests and
+    # new tutor-recommended visuals replace the prior display.
+    fresh_visual_requested = bool(
+        explicit_visual_request
+        or change_visual_request
+        or tutor_visual_recommended
+        or student_intent == "visual_support"
+    )
+    replace_same_problem_visual = bool(
+        current_problem_visual
+        and needs_visual
+        and fresh_visual_requested
+        and not reusable_visual_plan
+        and (
+            force_new_free_visual
+            or change_visual_request
+            or not free_mode_visual_turn
+        )
+    )
+    if replace_same_problem_visual:
+        hidden_count = hide_prior_visuals_for_problem(
+            st.session_state.setdefault("chat_history", []),
+            visual_user_text,
+            _normalize_for_problem_tracking,
+        )
+        if hidden_count:
+            print(
+                "[SAME_PROBLEM_VISUAL_REPLACED]",
+                {
+                    "same_problem_images_hidden": hidden_count,
+                    "free_mode": free_mode_visual_turn,
+                },
+                flush=True,
+            )
 
     # Deterministic visuals are rendered only when the chat history is displayed.
     # Keep the timing key for existing latency logs, but do not pre-render here.
