@@ -365,6 +365,9 @@ Return ONLY valid JSON:
         "reason": selector_reason,
         "disclosure_policy": disclosure_policy,
         "safe_alternative": alternative,
+        # Echo the prior style so the deterministic candidate gate can enforce
+        # the redraw constraint. The selector's prompt alone is not a gate.
+        "previous_visual_representation": str(avoid_representation or "").strip(),
     }
 
 

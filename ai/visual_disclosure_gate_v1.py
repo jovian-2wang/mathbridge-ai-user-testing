@@ -50,6 +50,11 @@ def choose_disclosure_safe_candidate(
 
     disclosure = selector_result.get("disclosure_policy")
     disclosure = disclosure if isinstance(disclosure, Mapping) else {}
+    previous_representation = str(
+        selector_result.get("previous_visual_representation")
+        or selector_result.get("avoid_representation")
+        or ""
+    ).strip().casefold()
     answer_status = str(disclosure.get("answer_status") or "withheld").casefold()
     protected = {
         str(value).strip()
@@ -72,6 +77,11 @@ def choose_disclosure_safe_candidate(
 
     def is_safe(candidate: Mapping[str, Any] | None) -> bool:
         if not candidate:
+            return False
+        if previous_representation and previous_representation in {
+            str(candidate.get("representation_id") or "").strip().casefold(),
+            str(candidate.get("renderer_name") or "").strip().casefold(),
+        }:
             return False
         if answer_status not in {"withheld", "not_yet_revealed"}:
             return True
