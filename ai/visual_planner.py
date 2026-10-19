@@ -1,13 +1,15 @@
 import json
 import os
 import re
-from typing import Any
+from typing import Any, Mapping
+from xml.etree import ElementTree
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from config import LLM_MODEL
 from ai.visual_quality_gate_v1_1 import evaluate_visual_quality
+from ai.visual_color_palette import colorize_svg_if_monochrome
 
 
 DEBUG_VISUAL = os.getenv("DEBUG_VISUAL", "0") == "1"
@@ -103,6 +105,11 @@ Core teaching rules:
 - Do not reveal the final numeric answer unless the student has already attempted an answer
   or the tutor is clearly reviewing the answer.
 - If a visual would not help, return show_visual=false.
+- When the tutor says to shade or color a supplied fraction, fill exactly the
+  numerator's number of equal parts. Never leave those cells blank or ask the
+  student to color them; the platform has no drawing input.
+- Do not write the comparison result, a greater-than/less-than conclusion, or
+  a completed answer. Show the given quantities so the student can reason.
 
 SVG quality rules:
 - Use simple, valid, self-contained SVG only.
@@ -253,8 +260,14 @@ Return ONLY valid JSON in this exact shape:
   "svg": "",
   "caption": "short visual caption",
   "reason": "brief reason",
-  "reveals_answer": false
+  "reveals_answer": false,
+  "representation_type": "brief name of the mathematical visual",
+  "visual_summary": "brief description of its layout and what is shown",
+  "visible_relations": []
 }
+For visible_relations, use only relation IDs supplied in the request. Report
+relations directly labeled or marked in the image, not conclusions the learner
+is asked to infer. Do not omit a relation that the image explicitly marks.
 """
 VISUAL_SELECTION_RULES = """
 Choose the visual form based on the math situation.
@@ -507,6 +520,63 @@ def _svg_quality_issues(svg: str) -> list[str]:
     return list(result.violations)
 
 
+def _repair_svg_locally(
+    svg: str,
+    issues: list[str],
+) -> tuple[str, list[str]]:
+    """Apply one bounded, presentation-only repair pass without an LLM.
+
+    Repairs are intentionally narrow: apply the shared palette to a wholly
+    monochrome SVG, and raise explicitly undersized text to the quality gate's
+    configured minimum when small text is the only reported defect. The SVG
+    must still pass the complete quality gate after these changes.
+    """
+    repaired = _clean_svg(svg)
+    if not repaired:
+        return "", []
+
+    actions: list[str] = []
+    try:
+        colored = colorize_svg_if_monochrome(repaired)
+    except Exception:
+        colored = repaired
+    if colored and colored != repaired:
+        repaired = colored
+        actions.append("applied_shared_color_palette")
+
+    issue_codes = {str(issue).split(":", 1)[0] for issue in issues}
+    if issue_codes and issue_codes <= {"font_too_small"}:
+        try:
+            root = ElementTree.fromstring(repaired)
+            minimum_font_size = float(
+                FREE_LLM_VISUAL_QUALITY_CONTRACT["quality_gate"].get(
+                    "min_font_size", 13.0
+                )
+            )
+            changed_text = False
+            for node in root.iter():
+                if str(node.tag).rsplit("}", 1)[-1].casefold() != "text":
+                    continue
+                raw_size = str(node.attrib.get("font-size", "")).strip()
+                try:
+                    current_size = float(raw_size.removesuffix("px"))
+                except (TypeError, ValueError):
+                    continue
+                if current_size < minimum_font_size:
+                    node.attrib["font-size"] = f"{minimum_font_size:g}px"
+                    changed_text = True
+            if changed_text:
+                ElementTree.register_namespace("", "http://www.w3.org/2000/svg")
+                repaired = ElementTree.tostring(root, encoding="unicode")
+                actions.append("raised_small_text_to_quality_gate_minimum")
+        except Exception:
+            # A failed local transformation is not permission to publish the
+            # original candidate; the caller will reject it and use fallback.
+            return "", actions
+
+    return _clean_svg(repaired), actions
+
+
 def _repair_svg_with_llm(
     llm: ChatOpenAI,
     user_payload: dict[str, Any],
@@ -589,7 +659,76 @@ def _normalize_visual_payload(
         },
         "reason": reason,
         "reveals_answer": reveals_answer,
+        "representation_type": str(payload.get("representation_type") or "llm_generated_visual").strip()[:80],
+        "visual_variant_id": str(payload.get("visual_variant_id") or "").strip()[:120],
+        "visual_summary": str(payload.get("visual_summary") or caption or "").strip()[:240],
+        "visible_relations": [
+            str(value).strip()
+            for value in payload.get("visible_relations", [])
+            if str(value).strip()
+        ][:16] if isinstance(payload.get("visible_relations"), list) else [],
+        "generated_by": "LLM Visual Drawing Agent",
     }
+
+
+def validate_visual_candidate(
+    payload: dict[str, Any],
+    hint_level: int = 0,
+) -> dict[str, Any]:
+    """Normalize and quality-check an SVG already returned by another call.
+
+    This deliberately does not construct a model client or invoke an LLM.
+    Free Mode can use it to validate an optional SVG included in the Tutor's
+    existing response. It gets one local presentation-only repair pass, then
+    the caller can use local renderers if the candidate is missing or still
+    fails the same quality gate used by :func:`plan_visual`.
+    """
+    try:
+        normalized = _normalize_visual_payload(payload, hint_level)
+        if not normalized.get("needs_visual"):
+            return normalized
+
+        original_svg = str(
+            (normalized.get("visual_data") or {}).get("svg") or ""
+        )
+        original_issues = _svg_quality_issues(original_svg)
+        svg, repair_actions = _repair_svg_locally(
+            original_svg,
+            original_issues,
+        )
+        repair_passes = 1 if repair_actions else 0
+        issues = _svg_quality_issues(svg) if svg else original_issues
+    except Exception as exc:
+        return _safe_no_visual(
+            f"Tutor SVG validation failed safely: {exc}"
+        )
+    if issues:
+        rejected = _safe_no_visual(
+            "Tutor SVG failed the shared visual quality gate."
+        )
+        rejected["quality_gate"] = {
+            "passed": False,
+            "violations": issues,
+            "original_violations": original_issues,
+            "source": "visual_quality_gate_v1_1",
+            "repair_passes": repair_passes,
+            "repair_attempted": bool(original_issues or repair_actions),
+            "repair_actions": repair_actions,
+        }
+        return rejected
+
+    normalized["visual_data"]["svg"] = svg
+    normalized["quality_gate"] = {
+        "passed": True,
+        "violations": [],
+        "source": "visual_quality_gate_v1_1",
+        "original_violations": original_issues,
+        "repair_passes": repair_passes,
+        "repair_attempted": bool(original_issues or repair_actions),
+        "repair_actions": repair_actions,
+    }
+    normalized["generated_by"] = "LLM Tutor SVG"
+    return normalized
 
 def _parse_number(value: str) -> float | None:
     try:
@@ -661,6 +800,11 @@ def plan_visual(
     tutor_reply: str,
     curriculum_context: str = "",
     hint_level: int = 0,
+    student_message: str = "",
+    previous_visual_summaries: list[str] | None = None,
+    disclosure_policy: Mapping[str, Any] | None = None,
+    max_repair_attempts: int = 1,
+    temperature: float = 0.0,
 ) -> dict[str, Any]:
     """
     LLM-generated visual planning.
@@ -678,7 +822,7 @@ def plan_visual(
 
     llm = ChatOpenAI(
         model=LLM_MODEL,
-        temperature=0,
+        temperature=max(0.0, min(float(temperature), 1.0)),
         api_key=os.getenv("OPENAI_API_KEY"),
         # A compact SVG often takes longer than a text-only tutor response.
         # Seven seconds was causing the visual call to silently fall back to a
@@ -687,11 +831,31 @@ def plan_visual(
         max_retries=0,
     )
 
+    previous_summaries = [
+        str(value or "").strip()[:240]
+        for value in (previous_visual_summaries or [])
+        if str(value or "").strip()
+    ][:6]
+    supplied_disclosure = (
+        dict(disclosure_policy)
+        if isinstance(disclosure_policy, Mapping)
+        else {}
+    )
     user_payload = {
         "student_text": user_text,
+        "student_message": str(student_message or ""),
         "tutor_reply": tutor_reply,
         "curriculum_context": curriculum_context[:3000],
         "hint_level": hint_level,
+        "previous_visual_summaries": previous_summaries,
+        "tutor_disclosure_policy": supplied_disclosure,
+        "available_disclosure_relations": [
+            "exact_count", "count_comparison", "fraction_magnitude",
+            "magnitude_order", "equivalence", "part_whole_relation",
+            "proportional_value", "missing_value_if_filled",
+            "paired_value_relation", "exact_position",
+            "quotient_if_final_multiple_is_shown", "division_progress",
+        ],
         "instruction": (
             "The curriculum context may contain a teacher-approved task "
             "contract. Use its quantities, labels, relationships, and current "
@@ -699,7 +863,13 @@ def plan_visual(
             "Generate a visual only if it helps the student reason. "
             "Do not use a fixed visual type. Choose the best diagram yourself and draw the SVG directly. "
             "Keep the figure clean and polished. Keep all shapes and labels fully inside the canvas. "
-            "Use short labels in the SVG and put longer explanation in the caption."
+            "Use short labels in the SVG and put longer explanation in the caption. "
+            + (
+                "Create a materially different composition from the previous visual summaries. "
+                "Do not merely recolor, rotate, relabel, or slightly resize the same layout. "
+                "Choose another mathematically valid way to show the same supplied information. "
+                if previous_summaries else ""
+            )
         ),
     }
 
@@ -741,7 +911,8 @@ def plan_visual(
             # At most one bounded repair pass. The model may repair presentation
             # only; the mathematical intent must stay the same.
             repair_pass = 0
-            while issues and repair_pass < 1:
+            allowed_repairs = max(0, min(int(max_repair_attempts), 1))
+            while issues and repair_pass < allowed_repairs:
                 repair_pass += 1
 
                 repaired_svg, repaired_caption = _repair_svg_with_llm(
