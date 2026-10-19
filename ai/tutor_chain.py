@@ -240,7 +240,7 @@ Important completion rule:
   Do not automatically start another question or problem.
 
 Return ONLY valid JSON:
-{{"answer": "student-facing response", "teaching_approach_used": "brief abstract approach summary for instructional responses; otherwise empty string", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math", "subject_domain": "math | platform_help | non_math", "grade_scope": {{"request_type": "new_math_request | current_problem_followup | non_math | unclear", "scope_status": "within_scope | above_scope | unclear | not_applicable", "confidence": "high | medium | low", "estimated_min_grade": null, "reason": "short routing reason"}}, "visual_support_recommended": true, "visual_representation_hint": "none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_comparison | fraction_operation | coordinate_plane | geometry_schematic | freeform", "visual_semantics": {{"ordered_colors": ["semantic color of the first compared quantity", "semantic color of the second compared quantity"]}}, "visual_disclosure_policy": {{"student_action": "next learner action without its result", "protected_relations": ["IDs from the supplied disclosure relation list"], "answer_status": "withheld | revealed | not_applicable"}}, "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown", "course_action_evidence": []}}
+{{"answer": "student-facing response", "teaching_approach_used": "brief abstract approach summary for instructional responses; otherwise empty string", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math", "subject_domain": "math | platform_help | non_math", "grade_scope": {{"request_type": "new_math_request | current_problem_followup | non_math | unclear", "scope_status": "within_scope | above_scope | unclear | not_applicable", "confidence": "high | medium | low", "estimated_min_grade": null, "reason": "short routing reason"}}, "visual_support_recommended": true, "visual_representation_hint": "none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_comparison | fraction_operation | coordinate_plane | geometry_schematic | freeform", "visual_semantics": {{"ordered_colors": ["semantic color of the first compared quantity", "semantic color of the second compared quantity"]}}, "visual_disclosure_policy": {{"student_action": "next learner action without its result", "protected_relations": ["IDs from the supplied disclosure relation list"], "answer_status": "withheld | revealed | not_applicable"}}, "visual_output": {{"show_visual": false, "svg": "", "caption": "", "reason": "", "reveals_answer": false, "representation_type": "", "visual_summary": "", "visible_relations": []}}, "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown", "course_action_evidence": []}}
 
 Visual-support recommendation:
 - ``visual_support_recommended`` is a PEDAGOGICAL recommendation, not a copy of
@@ -284,8 +284,10 @@ Visual-support recommendation:
   Do not invent colors and do not copy colors from an unrelated earlier turn.
 - ``visual_disclosure_policy`` describes the current learning step. Use only the supplied relation IDs: {visual_disclosure_relation_ids}. Mark a relation withheld when the learner must determine it, and never put the result in ``student_action``.
 - This recommendation does not choose an unapproved curriculum visual and does
-  not bypass the visual quality/safety pipeline. It only helps existing local /
-  structured renderers get first chance before any free-form SVG model.
+  not bypass the visual quality/safety pipeline. In Free Mode, the Tutor may
+  include an optional SVG in this same response. The UI validates it and uses
+  existing local/structured SVG renderers if it is absent or fails validation.
+  Course Mode remains governed by its approved Visual Contract.
 
 Important intent rules:
 - A learner asking whether a proposed value is right or wrong is asking an
@@ -455,7 +457,7 @@ EVIDENCE:
 - This signal is never mastery or misconception confirmation.
 
 Return ONLY valid JSON:
-{{"answer":"student-facing response","teaching_approach_used":"brief abstract approach summary for instructional responses; otherwise empty string","student_intent":"answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math","subject_domain":"math | platform_help | non_math","grade_scope":{{"request_type":"new_math_request | current_problem_followup | non_math | unclear","scope_status":"within_scope | above_scope | unclear | not_applicable","confidence":"high | medium | low","estimated_min_grade":null,"reason":"short routing reason"}},"visual_support_recommended":true,"visual_representation_hint":"none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_comparison | fraction_operation | coordinate_plane | geometry_schematic | freeform","visual_semantics":{{"ordered_colors":[]}},"visual_disclosure_policy":{{"student_action":"next learner action without its result","protected_relations":["IDs from the supplied disclosure relation list"],"answer_status":"withheld | revealed | not_applicable"}},"selected_visual_id":"","selected_vocabulary_ids":[],"possible_misconception_id":"","curriculum_evidence_signal":"correct | incorrect | unknown"}}
+{{"answer":"student-facing response","teaching_approach_used":"brief abstract approach summary for instructional responses; otherwise empty string","student_intent":"answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math","subject_domain":"math | platform_help | non_math","grade_scope":{{"request_type":"new_math_request | current_problem_followup | non_math | unclear","scope_status":"within_scope | above_scope | unclear | not_applicable","confidence":"high | medium | low","estimated_min_grade":null,"reason":"short routing reason"}},"visual_support_recommended":true,"visual_representation_hint":"none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_comparison | fraction_operation | coordinate_plane | geometry_schematic | freeform","visual_semantics":{{"ordered_colors":[]}},"visual_disclosure_policy":{{"student_action":"next learner action without its result","protected_relations":["IDs from the supplied disclosure relation list"],"answer_status":"withheld | revealed | not_applicable"}},"visual_output":{{"show_visual":false,"svg":"","caption":"","reason":"","reveals_answer":false,"representation_type":"","visual_summary":"","visible_relations":[]}},"selected_visual_id":"","selected_vocabulary_ids":[],"possible_misconception_id":"","curriculum_evidence_signal":"correct | incorrect | unknown"}}
 """
 
 
@@ -1042,6 +1044,64 @@ def _build_messages(
             "do not treat this as an answer attempt or as permission to reveal "
             "the answer."
         )
+    if support_context.get("free_mode_visual_svg_enabled"):
+        visual_requested = bool(
+            support_context.get("free_mode_visual_svg_requested")
+        )
+        visual_redraw_requested = bool(
+            support_context.get("free_mode_visual_redraw_requested")
+        )
+        previous_visual_summaries = support_context.get(
+            "free_mode_visual_previous_summaries"
+        )
+        previous_visual_summaries = (
+            [str(value).strip()[:320] for value in previous_visual_summaries if str(value).strip()]
+            if isinstance(previous_visual_summaries, list)
+            else []
+        )
+        system += (
+            "\n\nFREE MODE SVG OUTPUT — SAME TUTOR REQUEST:\n"
+            "Use the visual_output object in the required JSON response. This is "
+            "part of this Tutor response; do not request another model call. "
+            "The UI will validate the SVG and use an existing local renderer if "
+            "the field is empty or the candidate fails validation.\n"
+            f"A visual is explicitly requested or automatically due now: {str(visual_requested).lower()}. "
+            "If that value is true, try to include one useful diagram for the "
+            "current math problem. If it is false, include a diagram only when "
+            "visual_support_recommended is true. If no safe, useful diagram fits, "
+            "set show_visual=false and leave svg empty.\n"
+            "Choose a mathematically suitable representation freely; do not "
+            "follow a fixed visual-type sequence. Use only the current problem "
+            "and supplied curriculum context for facts, labels and quantities. "
+            "Do not put the requested answer, final comparison, or a protected "
+            "relationship in the SVG or caption. Set reveals_answer=true if the "
+            "candidate would expose an answer; list only supplied relation IDs "
+            "that are actually visible in visible_relations.\n"
+            "Return a self-contained SVG with width=720, height=360 and "
+            "viewBox=\"0 0 720 360\". Use inline SVG shapes and readable text; "
+            "keep every label inside the canvas. Do not use scripts, event "
+            "handlers, foreignObject, embedded images, external URLs, or links. "
+            "Use visible fill or stroke colors to distinguish mathematical "
+            "quantities; use the learner's explicitly named semantic colors "
+            "when supplied, otherwise choose clear child-friendly colors. "
+            "For a comparison, show each compared quantity distinctly.\n"
+            "The visual_output object must contain exactly these fields: "
+            "show_visual (boolean), svg (string), caption (string), reason "
+            "(string), reveals_answer (boolean), representation_type (string), "
+            "visual_summary (string), and visible_relations (array of supplied IDs).\n"
+            f"An alternate visual is needed for this turn: {str(visual_redraw_requested).lower()}. "
+            "Previously shown diagrams for this same problem, newest first: "
+            + json.dumps(previous_visual_summaries, ensure_ascii=False)
+            + ("\nUse a materially different valid composition; do not merely recolor, rotate, relabel, or resize a prior diagram.\n"
+               if previous_visual_summaries and visual_redraw_requested
+               else "\n")
+        )
+    else:
+        system += (
+            "\nVISUAL OUTPUT FIELD: Keep visual_output.show_visual=false and "
+            "visual_output.svg empty. Course Mode visuals are owned by the "
+            "approved Visual Contract."
+        )
     if runtime_mode == "course_task":
         system += (
             "\n\nCOURSE TASK RESPONSE COMPOSITION (overrides the generic parallel-example advice):\n"
@@ -1220,6 +1280,38 @@ def _parse_json_response(raw_content: Any) -> dict[str, Any]:
         "answer_status": answer_status,
     }
 
+    raw_visual_output = parsed.get("visual_output")
+    raw_visual_output = (
+        raw_visual_output if isinstance(raw_visual_output, dict) else {}
+    )
+    raw_visible_relations = raw_visual_output.get("visible_relations")
+    visual_output = {
+        "show_visual": (
+            raw_visual_output.get("show_visual") is True
+            or str(raw_visual_output.get("show_visual") or "").strip().casefold()
+            in {"true", "1", "yes"}
+        ),
+        "svg": str(raw_visual_output.get("svg") or "").strip(),
+        "caption": str(raw_visual_output.get("caption") or "").strip()[:240],
+        "reason": str(raw_visual_output.get("reason") or "").strip()[:300],
+        "reveals_answer": (
+            raw_visual_output.get("reveals_answer") is True
+            or str(raw_visual_output.get("reveals_answer") or "").strip().casefold()
+            in {"true", "1", "yes"}
+        ),
+        "representation_type": str(
+            raw_visual_output.get("representation_type") or ""
+        ).strip()[:80],
+        "visual_summary": str(
+            raw_visual_output.get("visual_summary") or ""
+        ).strip()[:240],
+        "visible_relations": (
+            [str(value).strip() for value in raw_visible_relations if str(value).strip()][:16]
+            if isinstance(raw_visible_relations, list)
+            else []
+        ),
+    }
+
     return {
         "answer": answer,
         "course_action_evidence": parsed.get("course_action_evidence") if isinstance(parsed.get("course_action_evidence"), list) else [],
@@ -1230,6 +1322,7 @@ def _parse_json_response(raw_content: Any) -> dict[str, Any]:
         "visual_representation_hint": visual_representation_hint,
         "visual_semantics": visual_semantics,
         "visual_disclosure_policy": visual_disclosure_policy,
+        "tutor_visual_output": visual_output,
         "selected_visual_id": str(parsed.get("selected_visual_id") or "").strip(),
         "selected_vocabulary_ids": (
             [str(value).strip() for value in parsed.get("selected_vocabulary_ids") or [] if str(value).strip()]
@@ -1451,6 +1544,16 @@ def _call_tutor(
             "visual_support_recommended": False,
             "visual_representation_hint": "none",
             "visual_semantics": {"ordered_colors": []},
+            "tutor_visual_output": {
+                "show_visual": False,
+                "svg": "",
+                "caption": "",
+                "reason": "Tutor request failed.",
+                "reveals_answer": False,
+                "representation_type": "",
+                "visual_summary": "",
+                "visible_relations": [],
+            },
             "curriculum_evidence_signal": "unknown",
             "needs_visual": False,
             "visual_type": "none",
@@ -1489,6 +1592,16 @@ def _call_tutor(
         payload["visual_support_recommended"] = False
         payload["visual_representation_hint"] = "none"
         payload["visual_semantics"] = {"ordered_colors": []}
+        payload["tutor_visual_output"] = {
+            "show_visual": False,
+            "svg": "",
+            "caption": "",
+            "reason": "Visuals are limited to math support.",
+            "reveals_answer": False,
+            "representation_type": "",
+            "visual_summary": "",
+            "visible_relations": [],
+        }
         payload["requested_visual_id"] = ""
         payload["selected_visual_id"] = ""
         payload["selected_vocabulary_ids"] = []
@@ -1733,6 +1846,11 @@ def get_tutor_response_payload_with_context(
             if isinstance(support_request_context, dict)
             else {}
         ),
+    )
+    tutor_visual_output = (
+        dict(payload.get("tutor_visual_output") or {})
+        if isinstance(payload.get("tutor_visual_output"), dict)
+        else {}
     )
     if has_task:
         payload = _validate_llm_curriculum_choices(payload, source_task)
@@ -2168,6 +2286,11 @@ def get_tutor_response_payload_with_context(
             "confidence": bridge.get("confidence"),
         }
         retrieval["curriculum_learning_state"] = bridge_state
+
+    # Preserve the optional same-call SVG across answer-validation/workflow
+    # payload overlays. Free Mode consumes it; Course Mode remains contract-led.
+    if not has_task and payload.get("subject_domain") == "math":
+        payload["tutor_visual_output"] = tutor_visual_output
 
     payload["_timings"] = {
         "validation_contract": validator_seconds,

@@ -50,11 +50,20 @@ def choose_disclosure_safe_candidate(
 
     disclosure = selector_result.get("disclosure_policy")
     disclosure = disclosure if isinstance(disclosure, Mapping) else {}
+    previous_representations = {
+        str(value).strip().casefold()
+        for value in (
+            selector_result.get("previous_visual_representations") or []
+        )
+        if str(value).strip()
+    } if isinstance(selector_result.get("previous_visual_representations"), list) else set()
     previous_representation = str(
         selector_result.get("previous_visual_representation")
         or selector_result.get("avoid_representation")
         or ""
     ).strip().casefold()
+    if previous_representation:
+        previous_representations.add(previous_representation)
     answer_status = str(disclosure.get("answer_status") or "withheld").casefold()
     protected = {
         str(value).strip()
@@ -78,7 +87,7 @@ def choose_disclosure_safe_candidate(
     def is_safe(candidate: Mapping[str, Any] | None) -> bool:
         if not candidate:
             return False
-        if previous_representation and previous_representation in {
+        if previous_representations & {
             str(candidate.get("representation_id") or "").strip().casefold(),
             str(candidate.get("renderer_name") or "").strip().casefold(),
         }:
@@ -239,7 +248,28 @@ def enforce_free_mode_disclosure(
             None,
         )
 
-    if spec is None:
+    is_llm_generated = generated_by in {
+        "LLM Visual Drawing Agent",
+        "LLM Tutor SVG",
+    }
+    dynamic_relations_valid = False
+    if is_llm_generated:
+        relation_catalog = {
+            str(value).strip()
+            for value in representation_policy.get("disclosure_relation_types", [])
+            if str(value).strip()
+        } if isinstance(representation_policy.get("disclosure_relation_types"), list) else set()
+        raw_relations = result.get("visible_relations")
+        dynamic_relations_valid = bool(
+            isinstance(raw_relations, list)
+            and all(str(value).strip() in relation_catalog for value in raw_relations)
+        )
+        visible_relations = [
+            str(value).strip()
+            for value in raw_relations
+            if str(value).strip()
+        ] if isinstance(raw_relations, list) else ["unknown_visual_semantics"]
+    elif spec is None:
         visible_relations = ["unknown_visual_semantics"]
     else:
         visible_relations = list(spec.get("reveals_relations") or [])
@@ -256,9 +286,11 @@ def enforce_free_mode_disclosure(
         result.get("needs_visual")
         and answer_status in {"withheld", "not_yet_revealed"}
         and (
-            spec is None
+            (spec is None and not (is_llm_generated and dynamic_relations_valid))
+            or (is_llm_generated and not dynamic_relations_valid)
             or (not protected and bool(visible_relations))
             or bool(set(protected) & {str(x) for x in visible_relations})
+            or (is_llm_generated and bool(result.get("reveals_answer")))
         )
     )
     if result.get("needs_visual") and image_is_valid and not unsafe:
