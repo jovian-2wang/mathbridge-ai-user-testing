@@ -34,6 +34,8 @@ Important behavior:
 """
 
 import math
+import hashlib
+import json
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, asdict
@@ -85,6 +87,80 @@ class QualityResult:
 
 def _local(tag: str) -> str:
     return str(tag).split("}")[-1]
+
+
+def visual_layout_fingerprint(svg: str) -> str:
+    """Hash SVG geometry while ignoring color, IDs, and text content.
+
+    This catches a redraw that changes its labels or self-reported layout name
+    while leaving the actual drawing unchanged. It is a structural comparison,
+    not a vision model; unsupported drawing primitives are omitted safely.
+    """
+    try:
+        root = ET.fromstring(str(svg or ""))
+        if _local(root.tag).casefold() != "svg":
+            return ""
+    except Exception:
+        return ""
+
+    geometry_attributes = {
+        "svg": {"viewbox"},
+        "g": {"transform"},
+        "rect": {"x", "y", "width", "height", "rx", "ry", "transform"},
+        "circle": {"cx", "cy", "r", "transform"},
+        "ellipse": {"cx", "cy", "rx", "ry", "transform"},
+        "line": {"x1", "y1", "x2", "y2", "transform"},
+        "polygon": {"points", "transform"},
+        "polyline": {"points", "transform"},
+        "path": {"d", "transform"},
+        "text": {"x", "y", "dx", "dy", "text-anchor", "transform"},
+        "tspan": {"x", "y", "dx", "dy", "text-anchor", "transform"},
+    }
+    drawable_tags = {
+        "rect", "circle", "ellipse", "line", "polygon", "polyline", "path"
+    }
+    drawable_count = 0
+
+    def normalize_value(value: str) -> str:
+        value = " ".join(str(value or "").split())
+        if not value:
+            return ""
+        token_pattern = re.compile(
+            r"[A-Za-z]+|[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?|[^A-Za-z0-9\s]"
+        )
+        normalized = []
+        for token in token_pattern.findall(value):
+            if re.fullmatch(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?", token):
+                try:
+                    number = round(float(token), 4)
+                    token = f"{number:.4f}".rstrip("0").rstrip(".")
+                except ValueError:
+                    pass
+            normalized.append(token)
+        return "".join(normalized)
+
+    def signature(node):
+        nonlocal drawable_count
+        tag = _local(node.tag).casefold()
+        if tag not in geometry_attributes:
+            return None
+        if tag in drawable_tags:
+            drawable_count += 1
+        allowed = geometry_attributes[tag]
+        attrs = tuple(sorted(
+            (key.casefold(), normalize_value(value))
+            for key, value in node.attrib.items()
+            if key.casefold() in allowed
+        ))
+        children = [item for child in list(node) if (item := signature(child)) is not None]
+        children.sort(key=repr)
+        return tag, attrs, tuple(children)
+
+    layout = signature(root)
+    if drawable_count == 0 or layout is None:
+        return ""
+    payload = json.dumps(layout, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
 
 
 def _parse(svg: str):
