@@ -23,7 +23,7 @@ from ai.prerequisite_support_adapter_v1_3 import (
     remediation_support_payload,
 )
 from ai.problem_relationship import classify_problem_relationship
-from ai.visual_planner import plan_visual
+from ai.visual_planner import plan_visual, validate_visual_candidate
 from ai.visual_renderer import create_visual
 from ai.student_visual_bridge_v1_1 import (
     build_visual_runtime_state,
@@ -32,6 +32,7 @@ from ai.student_visual_bridge_v1_1 import (
 from ai.approved_visual_runtime_v1_1 import execute_task_asset_only_v1_1
 from ai.visual_disclosure_gate_v1 import enforce_free_mode_disclosure
 from ai.visual_representation_selector import _load_policy as _load_visual_representation_policy
+from ai.visual_color_palette import shade_fraction_bars_from_labels
 from ai.deterministic_visuals import plan_deterministic_visual
 from ai.visual_followup_routing import is_visual_only_followup_request
 from ai.free_mode_curriculum_bridge_v1 import (
@@ -427,6 +428,9 @@ def _is_change_visual_request(text: str) -> bool:
         r"换(?:一张|张|个|一个|一种|种)?\s*(?:图|图片|图示|图形|画法|表示)",
         r"换(?:一种|种|个)?(?:图|图形|画法|表示方式)",
         r"再画(?:一张|一个)?(?:不同的)?(?:图|图形)",
+        r"(?:画|生成|换成|改成|再画|重新画).{0,10}(?:别的|其他|不同|另一张|另一种).{0,10}(?:图|图形|图示|画法|表示)",
+        r"(?:别的|其他|不同|另一张|另一种).{0,10}(?:图|图形|图示|画法|表示)",
+        r"(?:图|图形|图示|画法|表示方式).{0,10}(?:别的|其他|不同)",
         r"\b(?:cambia|cambie|cambiar|cambiame)\b.{0,30}\b(?:el |la )?(?:gr[aá]fic[oa]|diagrama|dibujo|imagen|representaci[oó]n)\b",
         r"\b(?:otro|otra|diferente|distinto|distinta|nuevo|nueva)\b.{0,20}\b(?:gr[aá]fic[oa]|diagrama|dibujo|imagen|representaci[oó]n)\b",
     )
@@ -3458,6 +3462,8 @@ def latest_visual_for_problem(history, problem_text, normalize):
 
     seen_representations = []
     seen_representation_keys = set()
+    seen_visual_summaries = []
+    seen_visual_summary_keys = set()
     latest_visible = None
     for index in range(len(history) - 1, -1, -1):
         message = history[index]
@@ -3470,6 +3476,30 @@ def latest_visual_for_problem(history, problem_text, normalize):
             continue
 
         representation = str(message.get("representation_type") or "").strip()
+        visual_data = message.get("visual_data")
+        visual_data = visual_data if isinstance(visual_data, dict) else {}
+        visual_summary = str(
+            message.get("visual_summary")
+            or visual_data.get("caption")
+            or ""
+        ).strip()
+        representation_label = (
+            representation
+            or str(message.get("template") or "").strip()
+            or str(message.get("visual_type") or "").strip()
+        )
+        if representation_label.casefold() in {"none", "llm_svg", "svg", "image"}:
+            representation_label = ""
+        summary = "; ".join(
+            value for value in (
+                f"Representation: {representation_label}" if representation_label else "",
+                f"Layout/content: {visual_summary}" if visual_summary else "",
+            ) if value
+        )
+        summary_key = summary.casefold()
+        if summary and summary_key not in seen_visual_summary_keys:
+            seen_visual_summaries.append(summary[:320])
+            seen_visual_summary_keys.add(summary_key)
         for value in (representation, str(message.get("template") or "").strip()):
             representation_key = value.casefold()
             if not representation_key or representation_key in {
@@ -3500,10 +3530,11 @@ def latest_visual_for_problem(history, problem_text, normalize):
                 or message.get("visual_type", "none")
             ),
             "template": message.get("template"),
+            "visual_summary": visual_summary,
             "history_index": index,
         }
 
-    if not seen_representations:
+    if not seen_representations and not seen_visual_summaries:
         return {}
     if latest_visible is None:
         latest_visible = {
@@ -3514,6 +3545,7 @@ def latest_visual_for_problem(history, problem_text, normalize):
             "history_index": None,
         }
     latest_visible["seen_representations"] = seen_representations
+    latest_visible["seen_visual_summaries"] = seen_visual_summaries[:6]
     return latest_visible
 
 
@@ -5422,6 +5454,23 @@ def _reply(user_text: str, student_record: dict | None = None):
             and not is_new_problem_turn
             and not post_solve_deepen_turn
         )
+        free_mode_svg_enabled = bool(
+            not active_source_task
+            and not st.session_state.get("course_mode", False)
+        )
+        tutor_visual_problem_text = (
+            current_problem_text or previous_problem_text or user_text
+        )
+        tutor_prior_problem_visual = (
+            _latest_visual_for_problem(tutor_visual_problem_text)
+            if free_mode_svg_enabled and not is_new_problem_turn
+            else {}
+        )
+        automatic_free_visual_request = bool(
+            free_mode_svg_enabled
+            and is_new_problem_turn
+            and not is_support_only_turn
+        )
         if "support_request_context" in tutor_params:
             support_request_context = _teaching_approach_history(
                 new_problem_turn=is_new_problem_turn,
@@ -5433,6 +5482,20 @@ def _reply(user_text: str, student_record: dict | None = None):
                 "free_hint_guidance": not st.session_state.get("course_mode", False),
                 "visual_change_requested": bool(
                     change_visual_request and previous_problem_text
+                ),
+                "free_mode_visual_svg_enabled": free_mode_svg_enabled,
+                "free_mode_visual_svg_requested": bool(
+                    explicit_visual_request
+                    or change_visual_request
+                    or automatic_free_visual_request
+                ),
+                "free_mode_visual_redraw_requested": bool(
+                    change_visual_request
+                    or explicit_visual_request
+                    or tutor_prior_problem_visual
+                ),
+                "free_mode_visual_previous_summaries": list(
+                    tutor_prior_problem_visual.get("seen_visual_summaries") or []
                 ),
             })
             kwargs["support_request_context"] = support_request_context
@@ -5778,8 +5841,9 @@ def _reply(user_text: str, student_record: dict | None = None):
         not active_source_task
         and not st.session_state.get("course_mode", False)
     )
-    # A Free Mode redraw uses prior representation labels only; old SVG
-    # payloads remain in their original chat messages and are never re-rendered.
+    # A Free Mode redraw may pass prior visual summaries to the Tutor's
+    # optional SVG output; old SVG payloads remain in chat history and are
+    # never passed back as drawing input.
     force_new_free_visual = bool(
         free_mode_visual_turn
         and (
@@ -5846,7 +5910,9 @@ def _reply(user_text: str, student_record: dict | None = None):
         matched_free_task
     )
     free_mode_disclosure_policy = dict(tutor_visual_disclosure)
-    if free_mode_visual_turn and visual_support_needed:
+    if free_mode_visual_turn and (
+        visual_support_needed or change_visual_request
+    ):
         # A visual must not disclose a relation the student is expected to
         # determine, even when the Tutor did not independently recommend one.
         free_mode_disclosure_policy["answer_status"] = "withheld"
@@ -5882,7 +5948,8 @@ def _reply(user_text: str, student_record: dict | None = None):
             flush=True,
         )
     elif answer_is_correct and not (
-        free_mode_visual_turn and explicit_visual_request
+        (free_mode_visual_turn and explicit_visual_request)
+        or change_visual_request
     ):
         visual_plan = {
             "needs_visual": False,
@@ -5989,11 +6056,60 @@ def _reply(user_text: str, student_record: dict | None = None):
         def _audit_free_mode_candidate(candidate):
             if not isinstance(candidate, dict) or not candidate.get("needs_visual"):
                 return candidate
-            return enforce_free_mode_disclosure(
+            audited = enforce_free_mode_disclosure(
                 candidate,
                 free_mode_disclosure_policy,
                 free_mode_visual_policy,
                 fallback_to_scaffold=False,
+            )
+            if (
+                audited.get("needs_visual")
+                and str(audited.get("representation_type") or "")
+                .strip()
+                .casefold()
+                == "reasoning_frame"
+            ):
+                return {
+                    **audited,
+                    "needs_visual": False,
+                    "visual_type": "none",
+                    "visual_data": {},
+                    "reason": (
+                        "A generic reasoning frame is not a diagram of the "
+                        "current math problem."
+                    ),
+                }
+            return audited
+
+        seen_free_mode_representations = {
+            str(value or "").strip().casefold()
+            for value in (current_problem_visual.get("seen_representations") or [])
+            if str(value or "").strip()
+        }
+        current_representation = str(
+            current_problem_visual.get("representation_type")
+            or current_problem_visual.get("template")
+            or ""
+        ).strip().casefold()
+        if current_representation:
+            seen_free_mode_representations.add(current_representation)
+
+        def _local_fallback_is_new_representation(candidate):
+            if not (force_new_free_visual or change_visual_request):
+                return True
+            if not isinstance(candidate, dict):
+                return False
+            candidate_representations = {
+                str(candidate.get(key) or "").strip().casefold()
+                for key in ("representation_type", "template")
+                if str(candidate.get(key) or "").strip()
+            }
+            return bool(
+                candidate_representations
+                and not (
+                    candidate_representations
+                    & seen_free_mode_representations
+                )
             )
 
         def _freeform_visual_fallback():
@@ -6032,10 +6148,13 @@ def _reply(user_text: str, student_record: dict | None = None):
 
             if deterministic.get("needs_visual"):
                 deterministic = _audit_free_mode_candidate(deterministic)
-                if deterministic.get("needs_visual"):
+                if (
+                    deterministic.get("needs_visual")
+                    and _local_fallback_is_new_representation(deterministic)
+                ):
                     return deterministic
 
-            # 3) If the remaining case is a simple fraction-bar representation,
+            # 2) If the remaining case is a simple fraction-bar representation,
             #    use a deterministic equal-part renderer and run the same
             #    disclosure check used for other Free Mode candidates.
             fraction_bar_plan = plan_structured_fraction_bar(
@@ -6047,18 +6166,31 @@ def _reply(user_text: str, student_record: dict | None = None):
                 fraction_bar_plan.get("needs_visual")
                 or fraction_bar_plan.get("fraction_bar_applicable")
             ):
-                return _audit_free_mode_candidate(fraction_bar_plan)
+                fraction_bar_plan = _audit_free_mode_candidate(fraction_bar_plan)
+                if (
+                    fraction_bar_plan.get("needs_visual")
+                    and _local_fallback_is_new_representation(fraction_bar_plan)
+                ):
+                    return fraction_bar_plan
+                return {
+                    **fraction_bar_plan,
+                    "needs_visual": False,
+                    "visual_type": "none",
+                    "visual_data": {},
+                    "reason": (
+                        "The local fraction SVG was unsafe or repeated a "
+                        "representation already shown for this problem."
+                    ),
+                }
 
-            # 4) Stop the deterministic stack here. The bridge may make one
-            #    representation-selection call and render its structured
-            #    contract. It does not make a second free-form SVG LLM call.
+            # The primary Free Mode route calls this only after its LLM attempt
+            # and does not re-enter the Selector bridge afterward.
             return {
                 "needs_visual": False,
                 "visual_type": "none",
                 "visual_data": {},
                 "reason": (
-                    "No approved task asset, deterministic renderer, or safe "
-                    "structured representation was available for this turn."
+                    "No safe local SVG fallback was available for this turn."
                 ),
                 "reveals_answer": False,
                 "generated_by": "Free Mode Visual Router",
@@ -6124,13 +6256,67 @@ def _reply(user_text: str, student_record: dict | None = None):
                 flush=True,
             )
 
-        if visual_plan is None:
+        if (
+            visual_plan is None
+            and free_mode_visual_turn
+            and (visual_support_needed or change_visual_request)
+        ):
+            # The Tutor may return an SVG inside the Tutor response already
+            # generated above. This validator is local-only and never calls an
+            # LLM; an empty/unsafe SVG proceeds to the existing local fallback.
+            tutor_visual_output = response_payload.get(
+                "tutor_visual_output"
+            )
+            llm_visual_plan = validate_visual_candidate(
+                tutor_visual_output
+                if isinstance(tutor_visual_output, dict)
+                else {},
+                hint_level=current_hint_level,
+            )
+            llm_visual_plan = _audit_free_mode_candidate(llm_visual_plan)
+            llm_visual_passed = bool(
+                isinstance(llm_visual_plan, dict)
+                and llm_visual_plan.get("needs_visual")
+            )
+            if llm_visual_passed:
+                visual_plan = llm_visual_plan
+            else:
+                visual_plan = _freeform_visual_fallback()
+            print(
+                "[FREE_MODE_TUTOR_SVG_ROUTE]",
+                {
+                    "tutor_response_svg_passed": llm_visual_passed,
+                    "local_svg_fallback_attempted": not llm_visual_passed,
+                    "final_needs_visual": bool(
+                        visual_plan.get("needs_visual")
+                    ),
+                    "fallback_representation": (
+                        visual_plan.get("representation_type")
+                        or visual_plan.get("template")
+                    ),
+                    "quality_gate": llm_visual_plan.get("quality_gate"),
+                    "additional_visual_llm_requests": 0,
+                },
+                flush=True,
+            )
+        elif visual_plan is None and change_visual_request:
+            # Preserve Course Mode's explicit redraw behavior. The approved
+            # task route remains contract-owned; Free Mode is handled above.
+            visual_plan = plan_visual(
+                user_text=visual_user_text,
+                student_message=user_text,
+                tutor_reply=answer,
+                curriculum_context=retrieval.get("context", ""),
+                hint_level=current_hint_level,
+                max_repair_attempts=0,
+                temperature=0.55,
+            )
+        elif visual_plan is None:
             visual_plan = resolve_student_visual(
                 task=active_source_task,
                 runtime_state=visual_runtime_state,
-                # Course Mode remains contract-owned. Free Mode reaches this
-                # stack only when an eligible exact-task asset was not safe or
-                # available; it then uses deterministic and structured fallbacks.
+                # Active Course tasks remain contract-owned. This bridge is
+                # retained for turns outside the Free Mode Tutor-SVG route.
                 freeform_fallback=(
                     None
                     if active_source_task
@@ -6149,39 +6335,32 @@ def _reply(user_text: str, student_record: dict | None = None):
                 or structured_visual_selection
             )
             and not visual_plan.get("visual_contract_attached")
+            and not change_visual_request
         ):
             contextualization_context_for_visual = kwargs.get(
                 "contextualization_context",
                 "",
             )
 
-            if change_visual_request:
-                explicit_visual_fallback = plan_visual(
-                    user_text=visual_user_text,
-                    tutor_reply=answer,
-                    curriculum_context=free_visual_curriculum_context,
-                    hint_level=current_hint_level,
-                )
-            else:
-                explicit_visual_fallback = plan_deterministic_visual(
-                    problem_text=visual_user_text,
-                    representation_hint=tutor_visual_representation,
-                    tutor_reply=answer,
-                    visual_semantics=tutor_visual_semantics,
-                    concept=(
-                        response_payload.get("concept")
-                        or retrieval.get("concept")
-                        or retrieval.get("detected_concept")
-                        or st.session_state.get(
-                            "signals",
-                            {},
-                        ).get("concept", "")
-                    ),
-                    hint_level=current_hint_level,
-                    contextualization_context=(
-                        contextualization_context_for_visual
-                    ),
-                )
+            explicit_visual_fallback = plan_deterministic_visual(
+                problem_text=visual_user_text,
+                representation_hint=tutor_visual_representation,
+                tutor_reply=answer,
+                visual_semantics=tutor_visual_semantics,
+                concept=(
+                    response_payload.get("concept")
+                    or retrieval.get("concept")
+                    or retrieval.get("detected_concept")
+                    or st.session_state.get(
+                        "signals",
+                        {},
+                    ).get("concept", "")
+                ),
+                hint_level=current_hint_level,
+                contextualization_context=(
+                    contextualization_context_for_visual
+                ),
+            )
 
             if (
                 not change_visual_request
@@ -6210,6 +6389,22 @@ def _reply(user_text: str, student_record: dict | None = None):
 
             visual_plan = explicit_visual_fallback
             visual_plan["course_missing_contract_fallback"] = True
+
+        if visual_plan.get("needs_visual"):
+            visual_data = visual_plan.get("visual_data")
+            if isinstance(visual_data, dict) and visual_data.get("svg"):
+                corrected_svg, shading = shade_fraction_bars_from_labels(
+                    str(visual_data.get("svg") or ""),
+                    "\n".join([visual_user_text, answer, free_visual_curriculum_context]),
+                )
+                if shading:
+                    visual_data["svg"] = corrected_svg
+                    visual_plan["fraction_shading"] = shading
+                    print(
+                        "[FRACTION_BAR_SHADING]",
+                        shading,
+                        flush=True,
+                    )
 
         if free_mode_visual_turn and (
             visual_support_needed or visual_plan.get("needs_visual")
@@ -6264,8 +6459,8 @@ def _reply(user_text: str, student_record: dict | None = None):
                 "quality_gate": visual_plan.get("quality_gate"),
                 "disclosure_gate": visual_plan.get("disclosure_gate"),
                 "free_mode_route": (
-                    "course_asset_then_deterministic_then_fraction_then_selector_contract"
-                    if not active_source_task
+                    "course_asset_then_llm_svg_then_local_svg_fallback"
+                    if free_mode_visual_turn
                     else "approved_visual_contract"
                 ),
             },
@@ -6386,12 +6581,12 @@ def _reply(user_text: str, student_record: dict | None = None):
 
     elif visual_plan.get("visual_type") == "llm_svg":
         context_used["visual_context"] = (
-            "Free-form LLM visual fallback used for a problem without "
+            "Free-form LLM visual used for a problem without "
             "a structured visual contract."
         )
         context_used["personalization_decision"] = (
-            f"{base_context_decision} The free-form LLM visual path was "
-            "available only because no structured visual contract owned the turn."
+            f"{base_context_decision} The free-form LLM drawing path was "
+            "tried before local SVG fallbacks because no course asset was selected."
         )
 
     else:
@@ -6436,6 +6631,12 @@ def _reply(user_text: str, student_record: dict | None = None):
             "representation_type",
             "none",
         ),
+        "visual_summary": str(
+            visual_plan.get("visual_summary") or ""
+        ).strip()[:240],
+        "visible_relations": list(
+            visual_plan.get("visible_relations") or []
+        ) if isinstance(visual_plan.get("visible_relations"), list) else [],
         "template": visual_plan.get("template"),
         "source_resolver": visual_plan.get(
             "source_resolver",
