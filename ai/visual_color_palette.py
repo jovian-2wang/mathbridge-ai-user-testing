@@ -267,3 +267,159 @@ def colorize_svg_if_monochrome(svg: str) -> str:
             _set_svg_paint(node, "stroke", palette["stroke"])
 
     return ET.tostring(root, encoding="unicode")
+
+
+def shade_fraction_bars_from_labels(
+    svg: str,
+    math_context: str,
+) -> tuple[str, list[dict[str, int | str]]]:
+    """Fill labeled fraction-bar cells from their stated numerator/denominator.
+
+    This is a semantic correction for an SVG that already contains separate,
+    equal-sized rectangle cells and matching fraction labels. It does not add
+    geometry or choose a diagram type. If the SVG cannot be mapped
+    unambiguously, it is returned unchanged.
+    """
+    source = str(svg or "").strip()
+    context = str(math_context or "")
+    if not source or not context:
+        return source, []
+
+    fraction_matches = []
+    seen_fractions = set()
+    for match in re.finditer(r"(?<!\d)(\d{1,2})\s*/\s*(\d{1,2})(?!\d)", context):
+        numerator, denominator = int(match.group(1)), int(match.group(2))
+        key = (numerator, denominator)
+        if (
+            denominator < 2
+            or denominator > 20
+            or numerator < 0
+            or numerator > denominator
+            or key in seen_fractions
+        ):
+            continue
+        seen_fractions.add(key)
+        fraction_matches.append((numerator, denominator, f"{numerator}/{denominator}"))
+    if len(fraction_matches) < 2:
+        return source, []
+
+    try:
+        root = ET.fromstring(source)
+    except Exception:
+        return source, []
+
+    labels: dict[str, list[tuple[float, float]]] = {}
+    for node in root.iter():
+        if _svg_local_name(node.tag) != "text":
+            continue
+        value = "".join(node.itertext()).strip()
+        match = re.fullmatch(r"(\d{1,2})\s*/\s*(\d{1,2})", value)
+        if not match:
+            continue
+        label = f"{int(match.group(1))}/{int(match.group(2))}"
+        try:
+            x = float(node.attrib.get("x", "0"))
+            y = float(node.attrib.get("y", "0"))
+        except (TypeError, ValueError):
+            continue
+        labels.setdefault(label, []).append((x, y))
+
+    if any(label not in labels for _, _, label in fraction_matches[:2]):
+        return source, []
+
+    # A candidate row is a horizontal run of denominator equal-sized cells.
+    rows: dict[tuple[float, float], list[tuple[float, ET.Element]]] = {}
+    for node in root.iter():
+        if _svg_local_name(node.tag) != "rect" or _is_svg_canvas_background(node, root):
+            continue
+        try:
+            x = float(node.attrib.get("x", "0"))
+            y = float(node.attrib.get("y", "0"))
+            width = float(str(node.attrib.get("width", "0")).replace("px", ""))
+            height = float(str(node.attrib.get("height", "0")).replace("px", ""))
+        except (TypeError, ValueError):
+            continue
+        if width < 8 or height < 12:
+            continue
+        rows.setdefault((round(y, 1), round(height, 1)), []).append((x, node))
+
+    candidate_rows = []
+    expected_denominators = {den for _, den, _ in fraction_matches[:2]}
+    for (y, height), entries in rows.items():
+        entries.sort(key=lambda item: item[0])
+        widths = []
+        for _, node in entries:
+            try:
+                widths.append(float(str(node.attrib.get("width", "0")).replace("px", "")))
+            except (TypeError, ValueError):
+                widths.append(0.0)
+        if not widths or not all(width > 0 for width in widths):
+            continue
+        if len(entries) not in expected_denominators:
+            continue
+        if max(widths) - min(widths) > max(widths) * 0.04:
+            continue
+        if any(
+            entries[index + 1][0] - (entries[index][0] + widths[index]) > max(widths) * 0.12
+            for index in range(len(entries) - 1)
+        ):
+            continue
+        candidate_rows.append({
+            "y": y,
+            "height": height,
+            "entries": entries,
+            "denominator": len(entries),
+        })
+
+    used_row_ids: set[int] = set()
+    assignments = []
+    for numerator, denominator, label in fraction_matches[:2]:
+        label_x, label_y = labels[label][0]
+        choices = []
+        for row_index, row in enumerate(candidate_rows):
+            if row_index in used_row_ids or row["denominator"] != denominator:
+                continue
+            cell_center_y = row["y"] + row["height"] / 2
+            # The fraction label must sit beside its own row, not another bar.
+            distance = abs(label_y - cell_center_y)
+            if distance <= max(2 * row["height"], 72):
+                row_left = row["entries"][0][0]
+                try:
+                    first_cell_width = float(
+                        str(row["entries"][0][1].attrib.get("width", "0")).replace("px", "")
+                    )
+                except (TypeError, ValueError):
+                    first_cell_width = 0.0
+                if label_x <= row_left + first_cell_width:
+                    choices.append((distance, row_index, row))
+        if not choices:
+            return source, []
+        _, row_index, row = min(choices, key=lambda choice: choice[0])
+        used_row_ids.add(row_index)
+        assignments.append((numerator, denominator, label, row))
+
+    if len(assignments) != 2:
+        return source, []
+
+    ET.register_namespace("", "http://www.w3.org/2000/svg")
+    metadata = []
+    for visual_row, (numerator, denominator, label, row) in enumerate(
+        sorted(assignments, key=lambda item: item[3]["y"])
+    ):
+        palette = resolve_visual_color(fallback_index=visual_row)
+        for index, (_, cell) in enumerate(row["entries"]):
+            shaded = index < numerator
+            _set_svg_paint(cell, "fill", palette["fill"] if shaded else "#FFFFFF")
+            _set_svg_paint(cell, "stroke", palette["stroke"])
+            cell.attrib["fill-opacity"] = "1"
+            cell.attrib["data-fraction"] = label
+            cell.attrib["data-part-index"] = str(index + 1)
+            cell.attrib["data-shaded"] = "true" if shaded else "false"
+        metadata.append({
+            "fraction": label,
+            "numerator": numerator,
+            "denominator": denominator,
+            "shaded_count": numerator,
+        })
+
+    return ET.tostring(root, encoding="unicode"), metadata
