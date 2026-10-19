@@ -58,6 +58,7 @@ _BASELINE_LAYOUT_CHECKS = {
 # with quality_gate.disable_representation_semantics = true.
 _REPRESENTATION_SEMANTIC_RENDERERS = {
     "fraction_bar",
+    "fraction_comparison_scaffold",
     "ratio_table",
     "double_number_line",
     "named_count_model",
@@ -297,6 +298,47 @@ def _geometry_nodes(root):
             items.append({
                 "tag": "rect",
                 "bbox": (x, y, x + w, y + h),
+            })
+
+        elif tag == "circle":
+            cx = _float_attr(el, "cx")
+            cy = _float_attr(el, "cy")
+            radius = _float_attr(el, "r")
+
+            if None in {cx, cy, radius} or radius < 0:
+                continue
+
+            stroke = _float_attr(el, "stroke-width", 2.0) or 2.0
+            pad = max(stroke / 2, 1.5)
+            items.append({
+                "tag": "circle",
+                "bbox": (
+                    cx - radius - pad,
+                    cy - radius - pad,
+                    cx + radius + pad,
+                    cy + radius + pad,
+                ),
+            })
+
+        elif tag == "ellipse":
+            cx = _float_attr(el, "cx")
+            cy = _float_attr(el, "cy")
+            rx = _float_attr(el, "rx")
+            ry = _float_attr(el, "ry")
+
+            if None in {cx, cy, rx, ry} or rx < 0 or ry < 0:
+                continue
+
+            stroke = _float_attr(el, "stroke-width", 2.0) or 2.0
+            pad = max(stroke / 2, 1.5)
+            items.append({
+                "tag": "ellipse",
+                "bbox": (
+                    cx - rx - pad,
+                    cy - ry - pad,
+                    cx + rx + pad,
+                    cy + ry + pad,
+                ),
             })
 
         elif tag == "line":
@@ -687,6 +729,9 @@ def _fraction_comparison_scaffold_checks(root, contract, violations, metrics):
         violations.append("fraction_comparison_scaffold_requires_two_expressions")
         return
 
+    a, b = map(int, expressions[0].split("/"))
+    c, d = map(int, expressions[1].split("/"))
+
     nodes = list(root.iter())
     scaffold = next(
         (
@@ -706,21 +751,92 @@ def _fraction_comparison_scaffold_checks(root, contract, violations, metrics):
     ):
         violations.append("fraction_comparison_scaffold_expression_metadata_mismatch")
 
+    rows = {
+        node.attrib.get("data-comparison-row", ""): node
+        for node in nodes
+        if _local(node.tag) == "g"
+        and node.attrib.get("data-comparison-row") in {"left", "right"}
+    }
+    metrics["fraction_comparison_row_count"] = len(rows)
+    if len(rows) != 2:
+        violations.append("fraction_comparison_scaffold_requires_two_rows")
+
+    expected_row_data = {
+        "left": (expressions[0], f"{a} × {d} ="),
+        "right": (expressions[1], f"{c} × {b} ="),
+    }
+    row_backgrounds = [
+        node for node in nodes
+        if _local(node.tag) == "rect"
+        and node.attrib.get("data-row-background") == "true"
+    ]
+    metrics["fraction_comparison_colored_rows"] = len(row_backgrounds)
+    if len(row_backgrounds) != 2:
+        violations.append("fraction_comparison_scaffold_requires_two_row_backgrounds")
+    else:
+        try:
+            row_y = [float(node.attrib.get("y", "nan")) for node in row_backgrounds]
+        except (TypeError, ValueError):
+            row_y = []
+        if len(row_y) != 2 or abs(row_y[0] - row_y[1]) < 32:
+            violations.append("fraction_comparison_scaffold_rows_not_separate")
+        fills = [str(node.attrib.get("fill") or "").casefold() for node in row_backgrounds]
+        strokes = [str(node.attrib.get("stroke") or "").casefold() for node in row_backgrounds]
+        if (
+            len(set(fills)) != 2
+            or len(set(strokes)) != 2
+            or any(fill in {"", "#fff", "#ffffff", "white"} for fill in fills)
+        ):
+            violations.append("fraction_comparison_scaffold_rows_not_color_coded")
+
     text_values = {"".join(node.itertext()).strip() for node in nodes if _local(node.tag) == "text"}
     for expression in expressions:
         if expression not in text_values:
             violations.append(f"fraction_comparison_scaffold_label_missing:{expression}")
 
-    a, b = map(int, expressions[0].split("/"))
-    c, d = map(int, expressions[1].split("/"))
     expected_products = {f"{a} × {d} =", f"{c} × {b} ="}
     if not expected_products.issubset(text_values):
         violations.append("fraction_comparison_scaffold_cross_products_mismatch")
+
+    for row_id, (expected_expression, expected_product) in expected_row_data.items():
+        row = rows.get(row_id)
+        if row is None:
+            continue
+        row_text = {
+            "".join(node.itertext()).strip()
+            for node in row.iter()
+            if _local(node.tag) == "text"
+        }
+        if expected_expression not in row_text or expected_product not in row_text:
+            violations.append(f"fraction_comparison_scaffold_row_mapping_mismatch:{row_id}")
 
     slots = [node for node in nodes if node.attrib.get("data-answer-slot") in {"left", "right"}]
     metrics["fraction_comparison_blank_answer_slots"] = len(slots)
     if len(slots) != 2 or any("".join(node.itertext()).strip() for node in slots):
         violations.append("fraction_comparison_scaffold_answer_slots_not_blank")
+
+    # The SVG must not contain computed products or the final ordering. Check
+    # text nodes semantically rather than relying on the renderer's metadata.
+    left_result, right_result = a * d, c * b
+    normalized_texts = [" ".join(value.split()).casefold() for value in text_values]
+    computed_values = {str(left_result), str(right_result)}
+    if any(value in computed_values for value in normalized_texts):
+        violations.append("fraction_comparison_scaffold_answer_product_visible")
+
+    relation_words = r"(?:>|<|=|greater\s+than|less\s+than|larger\s+than|smaller\s+than)"
+    fraction_relation = re.compile(
+        rf"(?<![\w/]){re.escape(expressions[0])}\s*{relation_words}\s*{re.escape(expressions[1])}(?![\w/])",
+        re.IGNORECASE,
+    )
+    product_relation = re.compile(
+        rf"(?<!\d){left_result}\s*{relation_words}\s*{right_result}(?!\d)",
+        re.IGNORECASE,
+    )
+    if any(
+        fraction_relation.search(value) or product_relation.search(value)
+        for value in normalized_texts
+    ):
+        violations.append("fraction_comparison_scaffold_answer_order_visible")
 
 
 def _paired_numeric_values(params: Mapping[str, Any]):
