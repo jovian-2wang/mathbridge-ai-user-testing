@@ -6112,16 +6112,60 @@ def _reply(user_text: str, student_record: dict | None = None):
                 )
             )
 
+        free_mode_fallback_trace = []
+
+        def _record_free_mode_fallback_stage(
+            stage,
+            candidate,
+            representation_accepted=None,
+        ):
+            candidate = candidate if isinstance(candidate, dict) else {}
+            disclosure_gate = candidate.get("disclosure_gate")
+            disclosure_gate = (
+                disclosure_gate if isinstance(disclosure_gate, dict) else {}
+            )
+            quality_gate = candidate.get("quality_gate")
+            quality_gate = (
+                quality_gate if isinstance(quality_gate, dict) else {}
+            )
+            free_mode_fallback_trace.append(
+                {
+                    "stage": str(stage),
+                    "needs_visual": bool(candidate.get("needs_visual")),
+                    "representation_type": str(
+                        candidate.get("representation_type")
+                        or candidate.get("template")
+                        or ""
+                    ),
+                    "reason": str(candidate.get("reason") or "")[:240],
+                    "quality_gate_passed": quality_gate.get("passed"),
+                    "quality_gate_violations": list(
+                        quality_gate.get("violations") or []
+                    )[:12],
+                    "disclosure_gate_passed": disclosure_gate.get("passed"),
+                    "representation_accepted": representation_accepted,
+                    "fraction_bar_applicable": candidate.get(
+                        "fraction_bar_applicable"
+                    ),
+                }
+            )
+
         def _freeform_visual_fallback():
             contextualization_context_for_visual = kwargs.get(
                 "contextualization_context",
                 "",
             )
+            fallback_problem_text = str(visual_user_text or "").strip()
+            if free_mode_math_constraints:
+                fallback_problem_text += (
+                    "\n\nMath-only constraints from the active problem:\n"
+                    + free_mode_math_constraints
+                )
             # An exact matched task's original image was checked in the
             # asset-only route above. This callback uses only its math facts;
             # it never re-enters the full Course Mode task contract.
             deterministic = plan_deterministic_visual(
-                problem_text=visual_user_text,
+                problem_text=fallback_problem_text,
                 representation_hint=tutor_visual_representation,
                 tutor_reply=answer,
                 visual_semantics=tutor_visual_semantics,
@@ -6135,31 +6179,43 @@ def _reply(user_text: str, student_record: dict | None = None):
                     ).get("concept", "")
                 ),
                 hint_level=current_hint_level,
-                contextualization_context=(
-                    str(contextualization_context_for_visual or "")
-                    + (
-                        "\n\nMath constraints: "
-                        + free_mode_math_constraints
-                        if free_mode_math_constraints
-                        else ""
-                    )
+                contextualization_context=str(
+                    contextualization_context_for_visual or ""
                 ),
+            )
+            _record_free_mode_fallback_stage(
+                "deterministic_renderer_before_disclosure",
+                deterministic,
             )
 
             if deterministic.get("needs_visual"):
                 deterministic = _audit_free_mode_candidate(deterministic)
-                if (
-                    deterministic.get("needs_visual")
-                    and _local_fallback_is_new_representation(deterministic)
-                ):
-                    return deterministic
+                _record_free_mode_fallback_stage(
+                    "deterministic_renderer_after_disclosure",
+                    deterministic,
+                )
+                if deterministic.get("needs_visual"):
+                    representation_accepted = (
+                        _local_fallback_is_new_representation(deterministic)
+                    )
+                    _record_free_mode_fallback_stage(
+                        "deterministic_renderer_representation_check",
+                        deterministic,
+                        representation_accepted=representation_accepted,
+                    )
+                    if representation_accepted:
+                        return deterministic
 
             # 2) If the remaining case is a simple fraction-bar representation,
             #    use a deterministic equal-part renderer and run the same
             #    disclosure check used for other Free Mode candidates.
             fraction_bar_plan = plan_structured_fraction_bar(
-                problem_text=visual_user_text,
+                problem_text=fallback_problem_text,
                 tutor_reply=answer,
+            )
+            _record_free_mode_fallback_stage(
+                "fraction_bar_renderer_before_disclosure",
+                fraction_bar_plan,
             )
 
             if (
@@ -6167,11 +6223,23 @@ def _reply(user_text: str, student_record: dict | None = None):
                 or fraction_bar_plan.get("fraction_bar_applicable")
             ):
                 fraction_bar_plan = _audit_free_mode_candidate(fraction_bar_plan)
-                if (
-                    fraction_bar_plan.get("needs_visual")
-                    and _local_fallback_is_new_representation(fraction_bar_plan)
-                ):
-                    return fraction_bar_plan
+                _record_free_mode_fallback_stage(
+                    "fraction_bar_renderer_after_disclosure",
+                    fraction_bar_plan,
+                )
+                if fraction_bar_plan.get("needs_visual"):
+                    representation_accepted = (
+                        _local_fallback_is_new_representation(
+                            fraction_bar_plan
+                        )
+                    )
+                    _record_free_mode_fallback_stage(
+                        "fraction_bar_representation_check",
+                        fraction_bar_plan,
+                        representation_accepted=representation_accepted,
+                    )
+                    if representation_accepted:
+                        return fraction_bar_plan
                 return {
                     **fraction_bar_plan,
                     "needs_visual": False,
@@ -6181,6 +6249,7 @@ def _reply(user_text: str, student_record: dict | None = None):
                         "The local fraction SVG was unsafe or repeated a "
                         "representation already shown for this problem."
                     ),
+                    "fallback_diagnostics": list(free_mode_fallback_trace),
                 }
 
             # The primary Free Mode route calls this only after its LLM attempt
@@ -6194,6 +6263,7 @@ def _reply(user_text: str, student_record: dict | None = None):
                 ),
                 "reveals_answer": False,
                 "generated_by": "Free Mode Visual Router",
+                "fallback_diagnostics": list(free_mode_fallback_trace),
             }
 
         visual_plan = None
@@ -6261,9 +6331,10 @@ def _reply(user_text: str, student_record: dict | None = None):
             and free_mode_visual_turn
             and (visual_support_needed or change_visual_request)
         ):
-            # The Tutor may return an SVG inside the Tutor response already
-            # generated above. This validator is local-only and never calls an
-            # LLM; an empty/unsafe SVG proceeds to the existing local fallback.
+            # The Tutor may return an SVG inside the response already generated
+            # above. Validation may make one bounded local presentation repair
+            # but never calls an LLM; an empty/unsafe SVG proceeds to the
+            # existing local fallback.
             tutor_visual_output = response_payload.get(
                 "tutor_visual_output"
             )
@@ -6286,6 +6357,13 @@ def _reply(user_text: str, student_record: dict | None = None):
                 "[FREE_MODE_TUTOR_SVG_ROUTE]",
                 {
                     "tutor_response_svg_passed": llm_visual_passed,
+                    "tutor_response_svg_present": bool(
+                        isinstance(tutor_visual_output, dict)
+                        and str(tutor_visual_output.get("svg") or "").strip()
+                    ),
+                    "tutor_svg_validation_reason": str(
+                        llm_visual_plan.get("reason") or ""
+                    )[:240],
                     "local_svg_fallback_attempted": not llm_visual_passed,
                     "final_needs_visual": bool(
                         visual_plan.get("needs_visual")
@@ -6295,6 +6373,9 @@ def _reply(user_text: str, student_record: dict | None = None):
                         or visual_plan.get("template")
                     ),
                     "quality_gate": llm_visual_plan.get("quality_gate"),
+                    "local_fallback_stages": list(
+                        free_mode_fallback_trace
+                    ),
                     "additional_visual_llm_requests": 0,
                 },
                 flush=True,
