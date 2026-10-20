@@ -36,37 +36,37 @@ def plan_deterministic_visual(
     problem = str(problem_text or "").strip()
     concept_text = str(concept or "").strip()
     tutor_text = str(tutor_reply or "").strip()
-    contextual_text = str(contextualization_context or "").strip()
-    combined = " ".join(
-        part
-        for part in (problem, concept_text, tutor_text, contextual_text)
-        if part
-    ).lower()
+    # Only the active problem establishes the mathematical task. Tutor prose,
+    # retrieval context, and concept labels may describe a different operation.
+    # Keep that supporting context for presentation, not template eligibility.
+    problem_math = problem.lower()
     representation_hint = str(representation_hint or "").strip().casefold()
 
     if not problem:
         return _none("No problem text available for deterministic visual.")
 
-    # Fraction comparison must win before a broad Tutor/context hint such as
-    # "division" can route a comparison problem to the one-bar division model.
-    if _looks_like_fraction_comparison(combined):
+    if _looks_like_fraction_comparison(problem_math):
         visual = _fraction_comparison_visual(problem)
         if visual:
             return visual
 
     hinted_planners = {
-        "division_reasoning": _division_reasoning_visual,
-        "ratio_structure": _ratio_visual,
-        "equivalent_ratio_scale": _equivalent_ratio_visual,
-        "unit_rate": _unit_rate_visual,
-        "coordinate_plane": _coordinate_visual,
-        "geometry_schematic": _triangle_area_visual,
-        "fraction_comparison": _fraction_comparison_visual,
-        "fraction_operation": _fraction_division_visual,
+        "division_reasoning": (_looks_like_division_reasoning, _division_reasoning_visual),
+        "ratio_structure": (_looks_like_ratio, _ratio_visual),
+        "equivalent_ratio_scale": (_looks_like_equivalent_ratio, _equivalent_ratio_visual),
+        "unit_rate": (_looks_like_unit_rate, _unit_rate_visual),
+        "coordinate_plane": (_looks_like_coordinate_problem, _coordinate_visual),
+        "geometry_schematic": (_looks_like_triangle_area, _triangle_area_visual),
+        "fraction_comparison": (_looks_like_fraction_comparison, _fraction_comparison_visual),
+        "fraction_operation": (_looks_like_fraction_division, _fraction_division_visual),
     }
-    hinted = hinted_planners.get(representation_hint)
-    # Context and Tutor hints cannot establish a ratio for an unrelated problem.
-    ratio_evidence = _looks_like_ratio(problem)
+    hint_entry = hinted_planners.get(representation_hint)
+    hinted = (
+        hint_entry[1]
+        if hint_entry is not None and hint_entry[0](problem_math)
+        else None
+    )
+    ratio_evidence = _looks_like_ratio(problem_math)
     if representation_hint in {"ratio_structure", "equivalent_ratio_scale"} and not ratio_evidence:
         hinted = None
     if hinted is not None:
@@ -88,22 +88,22 @@ def plan_deterministic_visual(
             visual["representation_hint_used"] = representation_hint
             return visual
 
-    if _looks_like_fraction_addition(combined):
+    if _looks_like_fraction_addition(problem_math):
         visual = _fraction_addition_visual(problem)
         if visual:
             return visual
 
-    if _looks_like_fraction_division(combined):
+    if _looks_like_fraction_division(problem_math):
         visual = _fraction_division_visual(problem)
         if visual:
             return visual
 
-    if _looks_like_unit_rate(combined):
+    if _looks_like_unit_rate(problem_math):
         visual = _unit_rate_visual(problem)
         if visual:
             return visual
 
-    if ratio_evidence and _looks_like_equivalent_ratio(combined):
+    if ratio_evidence and _looks_like_equivalent_ratio(problem_math):
         visual = _equivalent_ratio_visual(
             problem,
             semantic_context=" ".join(
@@ -122,17 +122,17 @@ def plan_deterministic_visual(
         if visual:
             return visual
 
-    if _looks_like_triangle_area(combined):
+    if _looks_like_triangle_area(problem_math):
         visual = _triangle_area_visual(problem)
         if visual:
             return visual
 
-    if _looks_like_coordinate_problem(combined):
+    if _looks_like_coordinate_problem(problem_math):
         visual = _coordinate_visual(problem)
         if visual:
             return visual
 
-    if _looks_like_division_reasoning(combined):
+    if _looks_like_division_reasoning(problem_math):
         visual = _division_reasoning_visual(problem)
         if visual:
             return visual
