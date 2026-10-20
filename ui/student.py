@@ -5781,17 +5781,7 @@ def _reply(user_text: str, student_record: dict | None = None):
     # A Free Mode redraw uses prior representation labels only; old SVG
     # payloads remain in their original chat messages and are never re-rendered.
     force_new_free_visual = bool(
-        free_mode_visual_turn
-        and (
-            explicit_visual_request
-            or (
-                current_problem_visual
-                and (
-                    tutor_visual_recommended
-                    or student_intent == "visual_support"
-                )
-            )
-        )
+        free_mode_visual_turn and change_visual_request
     )
     reusable_visual_plan = (
         current_problem_visual
@@ -5870,7 +5860,7 @@ def _reply(user_text: str, student_record: dict | None = None):
 
     if reusable_visual_plan:
         # Course Mode retains its existing approved-task behavior. Free Mode
-        # never reaches this branch: its old visual is hidden and redrawn.
+        # never reaches this branch: each new visual belongs to its own message.
         visual_plan = reusable_visual_plan
         print(
             "[VISUAL_REUSE]",
@@ -5995,6 +5985,31 @@ def _reply(user_text: str, student_record: dict | None = None):
                 free_mode_visual_policy,
                 fallback_to_scaffold=False,
             )
+
+        def _freeform_visual_primary():
+            # Preserve the active math separately from the learner's drawing
+            # instructions (objects, colors, or a different representation).
+            candidate = plan_visual(
+                user_text=visual_user_text,
+                tutor_reply=answer,
+                curriculum_context=free_visual_curriculum_context,
+                hint_level=current_hint_level,
+                student_message=user_text,
+                previous_visual_summaries=(
+                    list(current_problem_visual.get("seen_representations") or [])
+                    if change_visual_request else []
+                ),
+                disclosure_policy=free_mode_disclosure_policy,
+            )
+            candidate = _audit_free_mode_candidate(candidate)
+            print(
+                "[FREE_MODE_LLM_PRIMARY]",
+                {key: candidate.get(key) for key in (
+                    "needs_visual", "reason", "quality_gate", "disclosure_gate"
+                )},
+                flush=True,
+            )
+            return candidate
 
         def _freeform_visual_fallback():
             contextualization_context_for_visual = kwargs.get(
@@ -6135,6 +6150,9 @@ def _reply(user_text: str, student_record: dict | None = None):
                     None
                     if active_source_task
                     else _freeform_visual_fallback
+                ),
+                freeform_primary=(
+                    _freeform_visual_primary if free_mode_visual_turn else None
                 ),
             )
 
