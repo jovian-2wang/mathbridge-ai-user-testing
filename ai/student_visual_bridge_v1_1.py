@@ -269,6 +269,7 @@ def resolve_student_visual(
         [],
         dict[str, Any],
     ] | None = None,
+    freeform_primary: Callable[[], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     # Course Mode / exact approved task keeps full Visual Contract ownership.
     # This preserves approved renderer -> constrained LLM renderer -> repair
@@ -326,6 +327,18 @@ def resolve_student_visual(
             "generated_by": "Student Visual Bridge V1.1",
             "visual_contract_attached": False,
         }
+
+    # Free Mode owns one direct SVG attempt before template recovery. Course
+    # contracts return above and never invoke this callback.
+    if freeform_primary is not None:
+        primary_plan = freeform_primary()
+        if (
+            isinstance(primary_plan, Mapping)
+            and primary_plan.get("needs_visual")
+            and isinstance(primary_plan.get("visual_data"), Mapping)
+            and primary_plan["visual_data"].get("svg")
+        ):
+            return dict(primary_plan)
 
     # On a redraw, first build a fresh deterministic visual. If it already
     # uses a different concrete representation from the previous diagram,
