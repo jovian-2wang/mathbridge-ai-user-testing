@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import tempfile
 from typing import Any, Mapping
 from xml.etree import ElementTree
 
@@ -671,6 +672,35 @@ def _normalize_visual_payload(
     }
 
 
+def _save_failed_tutor_svg(payload: Any, quality_gate: Mapping[str, Any]) -> None:
+    """Record a rejected raw SVG without affecting validation or calling a model."""
+    if not isinstance(payload, Mapping):
+        return
+    raw_svg = payload.get("svg")
+    if not isinstance(raw_svg, str) or not raw_svg.strip():
+        return
+    record = {"original_svg": raw_svg, "quality_gate": dict(quality_gate)}
+    saved_path = None
+    try:
+        fd, saved_path = tempfile.mkstemp(prefix="mathbridge-failed-svg-", suffix=".json")
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(record, handle, ensure_ascii=False, indent=2)
+    except Exception as exc:
+        # Diagnostics must never change the tutoring outcome.
+        try:
+            print("[FAILED_TUTOR_SVG_SAVE_ERROR]", type(exc).__name__, flush=True)
+        except Exception:
+            pass
+    try:
+        # Keep the record retrievable from Streamlit's management logs even
+        # when the deployment's temporary filesystem is not accessible.
+        print("[FAILED_TUTOR_SVG_DIAGNOSTIC]", json.dumps(
+            {"saved_path": saved_path, **record}, ensure_ascii=False,
+        ), flush=True)
+    except Exception:
+        pass
+
+
 def validate_visual_candidate(
     payload: dict[str, Any],
     hint_level: int = 0,
@@ -699,6 +729,11 @@ def validate_visual_candidate(
         repair_passes = 1 if repair_actions else 0
         issues = _svg_quality_issues(svg) if svg else original_issues
     except Exception as exc:
+        _save_failed_tutor_svg(payload, {
+            "passed": False,
+            "violations": [f"validation_exception:{type(exc).__name__}:{exc}"],
+            "source": "visual_quality_gate_v1_1",
+        })
         return _safe_no_visual(
             f"Tutor SVG validation failed safely: {exc}"
         )
@@ -715,6 +750,7 @@ def validate_visual_candidate(
             "repair_attempted": bool(original_issues or repair_actions),
             "repair_actions": repair_actions,
         }
+        _save_failed_tutor_svg(payload, rejected["quality_gate"])
         return rejected
 
     normalized["visual_data"]["svg"] = svg
