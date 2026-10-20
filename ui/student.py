@@ -23,7 +23,7 @@ from ai.prerequisite_support_adapter_v1_3 import (
     remediation_support_payload,
 )
 from ai.problem_relationship import classify_problem_relationship
-from ai.visual_planner import plan_visual
+from ai.visual_planner import plan_visual, validate_visual_candidate
 from ai.visual_renderer import create_visual
 from ai.student_visual_bridge_v1_1 import (
     build_visual_runtime_state,
@@ -421,6 +421,7 @@ def _is_change_visual_request(text: str) -> bool:
     if not value:
         return False
     patterns = (
+        r"\b(?:plot|draw|show|render|visualize)\b.{0,30}\b(?:another|different)\s+way\b",
         r"\b(?:change|replace|swap)\b.{0,35}\b(?:picture|diagram|drawing|graph|visual|model)\b",
         r"\b(?:another|different|new)\b.{0,20}\b(?:picture|diagram|drawing|graph|visual|model)\b",
         r"\b(?:picture|diagram|drawing|graph|visual|model)\b.{0,25}\b(?:change|different|another|new)\b",
@@ -5164,6 +5165,21 @@ def _reply(user_text: str, student_record: dict | None = None):
     else:
         agent_user_text = user_text
 
+    if (
+        not active_source_task
+        and not st.session_state.get("course_mode", False)
+        and explicit_visual_request
+        and previous_problem_text
+    ):
+        agent_user_text += (
+            "\n\nVISUAL-ONLY FOLLOW-UP: Preserve the original problem, quantities, "
+            "operation, and the last unanswered learning step. Change only its "
+            "visual presentation. Do not turn a total-count question into ratio "
+            "scaling or ask for the next equivalent pair. Do not ask the learner "
+            "to draw, upload, or wait for a picture. The system renders separately; "
+            "do not claim a diagram has already been displayed."
+        )
+
     st.session_state.session_saved = False
 
     _append_user_turn_once(user_text)
@@ -5435,6 +5451,14 @@ def _reply(user_text: str, student_record: dict | None = None):
                     change_visual_request and previous_problem_text
                 ),
             })
+            if not active_source_task and not st.session_state.get("course_mode", False):
+                prior_visual = _latest_visual_for_problem(current_problem_text or previous_problem_text)
+                support_request_context.update({
+                    "free_mode_visual_svg_enabled": True,
+                    "free_mode_visual_svg_requested": bool(explicit_visual_request or is_new_problem_turn),
+                    "free_mode_visual_redraw_requested": change_visual_request,
+                    "free_mode_visual_previous_summaries": list(prior_visual.get("seen_representations") or []),
+                })
             kwargs["support_request_context"] = support_request_context
 
         if same_problem_followup and not active_source_task:
@@ -5986,30 +6010,31 @@ def _reply(user_text: str, student_record: dict | None = None):
                 fallback_to_scaffold=False,
             )
 
-        def _freeform_visual_primary():
-            # Preserve the active math separately from the learner's drawing
-            # instructions (objects, colors, or a different representation).
-            candidate = plan_visual(
-                user_text=visual_user_text,
-                tutor_reply=answer,
-                curriculum_context=free_visual_curriculum_context,
-                hint_level=current_hint_level,
-                student_message=user_text,
-                previous_visual_summaries=(
-                    list(current_problem_visual.get("seen_representations") or [])
-                    if change_visual_request else []
-                ),
-                disclosure_policy=free_mode_disclosure_policy,
-            )
-            candidate = _audit_free_mode_candidate(candidate)
-            print(
-                "[FREE_MODE_LLM_PRIMARY]",
-                {key: candidate.get(key) for key in (
+        def _tutor_visual_plan():
+            # Consume the existing Tutor response; validation is entirely local.
+            output = response_payload.get("tutor_visual_output")
+            output = output if isinstance(output, dict) else {}
+            alternatives = output.get("alternatives")
+            candidates = [output] + (alternatives if isinstance(alternatives, list) else [])
+            seen = set(current_problem_visual.get("seen_representations") or [])
+            result = {"needs_visual": False, "visual_type": "none", "visual_data": {},
+                      "reason": "The Tutor response contained no usable SVG."}
+            for raw in candidates:
+                if not isinstance(raw, dict):
+                    continue
+                if change_visual_request and str(raw.get("representation_type") or "") in seen:
+                    continue
+                result = _audit_free_mode_candidate(
+                    validate_visual_candidate(raw, hint_level=current_hint_level)
+                )
+                if result.get("needs_visual"):
+                    break
+            print("[FREE_MODE_TUTOR_SVG]", {
+                key: result.get(key) for key in (
                     "needs_visual", "reason", "quality_gate", "disclosure_gate"
-                )},
-                flush=True,
-            )
-            return candidate
+                )
+            }, flush=True)
+            return result
 
         def _freeform_visual_fallback():
             contextualization_context_for_visual = kwargs.get(
@@ -6064,9 +6089,7 @@ def _reply(user_text: str, student_record: dict | None = None):
             ):
                 return _audit_free_mode_candidate(fraction_bar_plan)
 
-            # 4) Stop the deterministic stack here. The bridge may make one
-            #    representation-selection call and render its structured
-            #    contract. It does not make a second free-form SVG LLM call.
+            # Stop after local recovery; Free Mode does not call another model.
             return {
                 "needs_visual": False,
                 "visual_type": "none",
@@ -6080,7 +6103,13 @@ def _reply(user_text: str, student_record: dict | None = None):
             }
 
         visual_plan = None
+        if free_mode_visual_turn and visual_support_needed:
+            tutor_plan = _tutor_visual_plan()
+            if tutor_plan.get("needs_visual"):
+                visual_plan = tutor_plan
         use_course_original = bool(
+            visual_plan is None
+            and
             free_mode_visual_turn
             and matched_free_task
             and visual_support_needed
@@ -6139,6 +6168,12 @@ def _reply(user_text: str, student_record: dict | None = None):
                 flush=True,
             )
 
+        if visual_plan is None and free_mode_visual_turn:
+            # No separate drawing/selection model call after the Tutor request.
+            visual_plan = _freeform_visual_fallback() if visual_support_needed else {
+                "needs_visual": False, "visual_type": "none", "visual_data": {},
+                "reason": "No visual was requested or recommended."
+            }
         if visual_plan is None:
             visual_plan = resolve_student_visual(
                 task=active_source_task,
@@ -6150,9 +6185,6 @@ def _reply(user_text: str, student_record: dict | None = None):
                     None
                     if active_source_task
                     else _freeform_visual_fallback
-                ),
-                freeform_primary=(
-                    _freeform_visual_primary if free_mode_visual_turn else None
                 ),
             )
 
@@ -6296,6 +6328,14 @@ def _reply(user_text: str, student_record: dict | None = None):
     visual_type = visual_plan.get("visual_type", "none")
     visual_data = visual_plan.get("visual_data", {})
     needs_visual = bool(visual_plan.get("needs_visual", False))
+
+    if free_mode_visual_turn and explicit_visual_request and not needs_visual:
+        answer += (
+            "\n\nEnglish: I couldn't generate a diagram that passed validation "
+            "this time. The earlier diagrams belong to earlier messages."
+            "\n\nEspañol: Esta vez no pude generar un diagrama que superara "
+            "la validación. Los diagramas anteriores pertenecen a mensajes anteriores."
+        )
 
     if not isinstance(visual_data, dict):
         visual_data = {}
