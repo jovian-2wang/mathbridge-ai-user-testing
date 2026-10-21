@@ -421,7 +421,6 @@ def _is_change_visual_request(text: str) -> bool:
     if not value:
         return False
     patterns = (
-        r"\b(?:plot|draw|show|render|visualize)\b.{0,30}\b(?:another|different)\s+way\b",
         r"\b(?:change|replace|swap)\b.{0,35}\b(?:picture|diagram|drawing|graph|visual|model)\b",
         r"\b(?:another|different|new)\b.{0,20}\b(?:picture|diagram|drawing|graph|visual|model)\b",
         r"\b(?:picture|diagram|drawing|graph|visual|model)\b.{0,25}\b(?:change|different|another|new)\b",
@@ -3518,6 +3517,61 @@ def latest_visual_for_problem(history, problem_text, normalize):
     return latest_visible
 
 
+def _reference_visual_history(history, problem_text):
+    """Only displayed SVGs from the current problem occurrence, oldest first."""
+    target = _normalize_for_problem_tracking(problem_text)
+    boundary = 0
+    for index, message in enumerate(history):
+        if isinstance(message, dict) and message.get("role") == "user" and (message.get("turn_type") == "new_problem" or message.get("voice_kind") == "problem"):
+            boundary = index
+    visuals = []
+    for index in range(boundary, len(history)):
+        message = history[index]
+        if not isinstance(message, dict) or message.get("role") != "assistant":
+            continue
+        if not message.get("needs_visual") or message.get("visual_hidden"):
+            continue
+        owner = _visual_history_owner_problem_text(history, index, target, _normalize_for_problem_tracking)
+        if _normalize_for_problem_tracking(owner) != target:
+            continue
+        data = message.get("visual_data") or {}
+        svg = data.get("svg") if isinstance(data, dict) else None
+        if not isinstance(svg, str) or not svg.strip():
+            continue
+        visuals.append({
+            "svg": svg,
+            "representation_type": message.get("representation_type") or message.get("template") or "",
+            "visual_variant_id": message.get("visual_variant_id") or "",
+            "visual_summary": message.get("visual_summary") or data.get("caption") or message.get("representation_type") or "",
+        })
+    return visuals
+
+
+def _reference_visual_context(visuals):
+    """Bound prompt size without truncating SVG into invalid XML."""
+    def reference(item):
+        return {key: value for key, value in item.items()
+                if key != "svg" or len(value) <= 24000}
+    return {
+        "base": reference(visuals[0]) if visuals else {},
+        "current": reference(visuals[-1]) if len(visuals) > 1 else {},
+        "shown": [{key: str(value)[:320] for key, value in item.items() if key != "svg"}
+                  for item in visuals[-8:]],
+    }
+
+
+def _same_svg_content(left, right):
+    from xml.etree import ElementTree as ET
+    def signature(svg):
+        root = ET.fromstring(svg)
+        return tuple((node.tag, tuple(sorted(node.attrib.items())), (node.text or "").strip())
+                     for node in root.iter())
+    try:
+        return signature(left) == signature(right)
+    except (TypeError, ValueError, ET.ParseError):
+        return str(left).strip() == str(right).strip()
+
+
 def append_problem_start(history, message):
     """Append a course task prompt without deleting earlier problem turns."""
     task_id = str(message.get("source_task_id") or "")
@@ -5165,21 +5219,6 @@ def _reply(user_text: str, student_record: dict | None = None):
     else:
         agent_user_text = user_text
 
-    if (
-        not active_source_task
-        and not st.session_state.get("course_mode", False)
-        and explicit_visual_request
-        and previous_problem_text
-    ):
-        agent_user_text += (
-            "\n\nVISUAL-ONLY FOLLOW-UP: Preserve the original problem, quantities, "
-            "operation, and the last unanswered learning step. Change only its "
-            "visual presentation. Do not turn a total-count question into ratio "
-            "scaling or ask for the next equivalent pair. Do not ask the learner "
-            "to draw, upload, or wait for a picture. The system renders separately; "
-            "do not claim a diagram has already been displayed."
-        )
-
     st.session_state.session_saved = False
 
     _append_user_turn_once(user_text)
@@ -5438,6 +5477,27 @@ def _reply(user_text: str, student_record: dict | None = None):
             and not is_new_problem_turn
             and not post_solve_deepen_turn
         )
+        reference_free_mode = bool(not active_source_task and not st.session_state.get("course_mode", False))
+        reference_problem = current_problem_text or previous_problem_text or user_text
+        reference_history = (
+            _reference_visual_history(st.session_state.get("chat_history", []), reference_problem)
+            if reference_free_mode and not is_new_problem_turn else []
+        )
+        reference_original_plan = {}
+        reference_task = random_curriculum_bridge.get("task") if (
+            reference_free_mode and random_curriculum_bridge.get("matched")
+            and random_curriculum_bridge.get("match_type") == "exact_task"
+        ) else None
+        if reference_task and not reference_history:
+            reference_original_plan = execute_task_asset_only_v1_1(
+                task=reference_task,
+                runtime_state=build_visual_runtime_state(
+                    user_text=user_text, problem_text=reference_problem, tutor_reply="",
+                    language=language_preference, support_level=current_hint_level,
+                    turn_type=turn_type, student_requests_visual=True,
+                ),
+            )
+        reference_context = _reference_visual_context(reference_history)
         if "support_request_context" in tutor_params:
             support_request_context = _teaching_approach_history(
                 new_problem_turn=is_new_problem_turn,
@@ -5447,18 +5507,17 @@ def _reply(user_text: str, student_record: dict | None = None):
                 # including the first response and turns without a Hint tag.
                 "same_problem_followup": same_problem_followup,
                 "free_hint_guidance": not st.session_state.get("course_mode", False),
+                "free_mode_visual_svg_enabled": reference_free_mode,
+                "free_mode_visual_svg_requested": bool(explicit_visual_request or change_visual_request or is_new_problem_turn),
+                "free_mode_visual_redraw_requested": bool(reference_history),
+                "free_mode_visual_reference": reference_context,
+                "free_mode_course_original_available": bool(reference_original_plan.get("needs_visual") and not change_visual_request),
+                "free_mode_visual_previous_summaries": [item["visual_summary"] for item in reference_context["shown"]],
+                "free_mode_visual_previous_variant_ids": [item["visual_variant_id"] for item in reference_context["shown"]],
                 "visual_change_requested": bool(
                     change_visual_request and previous_problem_text
                 ),
             })
-            if not active_source_task and not st.session_state.get("course_mode", False):
-                prior_visual = _latest_visual_for_problem(current_problem_text or previous_problem_text)
-                support_request_context.update({
-                    "free_mode_visual_svg_enabled": True,
-                    "free_mode_visual_svg_requested": bool(explicit_visual_request or is_new_problem_turn),
-                    "free_mode_visual_redraw_requested": change_visual_request,
-                    "free_mode_visual_previous_summaries": list(prior_visual.get("seen_representations") or []),
-                })
             kwargs["support_request_context"] = support_request_context
 
         if same_problem_followup and not active_source_task:
@@ -5802,10 +5861,22 @@ def _reply(user_text: str, student_record: dict | None = None):
         not active_source_task
         and not st.session_state.get("course_mode", False)
     )
-    # A Free Mode redraw uses prior representation labels only; old SVG
-    # payloads remain in their original chat messages and are never re-rendered.
+    # Displayed SVGs remain in history and serve as same-problem references.
+    if free_mode_visual_turn and (response_payload.get("tutor_visual_output") or {}).get("show_visual"):
+        tutor_visual_recommended = True
+        visual_support_needed = True
     force_new_free_visual = bool(
-        free_mode_visual_turn and change_visual_request
+        free_mode_visual_turn
+        and (
+            explicit_visual_request
+            or (
+                current_problem_visual
+                and (
+                    tutor_visual_recommended
+                    or student_intent == "visual_support"
+                )
+            )
+        )
     )
     reusable_visual_plan = (
         current_problem_visual
@@ -5884,7 +5955,7 @@ def _reply(user_text: str, student_record: dict | None = None):
 
     if reusable_visual_plan:
         # Course Mode retains its existing approved-task behavior. Free Mode
-        # never reaches this branch: each new visual belongs to its own message.
+        # never reaches this branch: its old visual is hidden and redrawn.
         visual_plan = reusable_visual_plan
         print(
             "[VISUAL_REUSE]",
@@ -6010,32 +6081,6 @@ def _reply(user_text: str, student_record: dict | None = None):
                 fallback_to_scaffold=False,
             )
 
-        def _tutor_visual_plan():
-            # Consume the existing Tutor response; validation is entirely local.
-            output = response_payload.get("tutor_visual_output")
-            output = output if isinstance(output, dict) else {}
-            alternatives = output.get("alternatives")
-            candidates = [output] + (alternatives if isinstance(alternatives, list) else [])
-            seen = set(current_problem_visual.get("seen_representations") or [])
-            result = {"needs_visual": False, "visual_type": "none", "visual_data": {},
-                      "reason": "The Tutor response contained no usable SVG."}
-            for raw in candidates:
-                if not isinstance(raw, dict):
-                    continue
-                if change_visual_request and str(raw.get("representation_type") or "") in seen:
-                    continue
-                result = _audit_free_mode_candidate(
-                    validate_visual_candidate(raw, hint_level=current_hint_level)
-                )
-                if result.get("needs_visual"):
-                    break
-            print("[FREE_MODE_TUTOR_SVG]", {
-                key: result.get(key) for key in (
-                    "needs_visual", "reason", "quality_gate", "disclosure_gate"
-                )
-            }, flush=True)
-            return result
-
         def _freeform_visual_fallback():
             contextualization_context_for_visual = kwargs.get(
                 "contextualization_context",
@@ -6089,7 +6134,8 @@ def _reply(user_text: str, student_record: dict | None = None):
             ):
                 return _audit_free_mode_candidate(fraction_bar_plan)
 
-            # Stop after local recovery; Free Mode does not call another model.
+            # Stop here: reference redraw fallback is local-only. Do not invoke
+            # a representation selector, SVG generator, or model repair.
             return {
                 "needs_visual": False,
                 "visual_type": "none",
@@ -6103,21 +6149,15 @@ def _reply(user_text: str, student_record: dict | None = None):
             }
 
         visual_plan = None
-        if free_mode_visual_turn and visual_support_needed:
-            tutor_plan = _tutor_visual_plan()
-            if tutor_plan.get("needs_visual"):
-                visual_plan = tutor_plan
         use_course_original = bool(
-            visual_plan is None
-            and
             free_mode_visual_turn
             and matched_free_task
             and visual_support_needed
             and not change_visual_request
-            and not current_problem_visual
+            and not reference_history
         )
         if use_course_original:
-            course_asset_plan = execute_task_asset_only_v1_1(
+            course_asset_plan = reference_original_plan or execute_task_asset_only_v1_1(
                 task=matched_free_task,
                 runtime_state=visual_runtime_state,
             )
@@ -6168,24 +6208,45 @@ def _reply(user_text: str, student_record: dict | None = None):
                 flush=True,
             )
 
+        if visual_plan is None and free_mode_visual_turn and not visual_support_needed:
+            visual_plan = {"needs_visual": False, "visual_type": "none", "visual_data": {},
+                           "reason": "No visual requested or recommended."}
         if visual_plan is None and free_mode_visual_turn:
-            # No separate drawing/selection model call after the Tutor request.
-            visual_plan = _freeform_visual_fallback() if visual_support_needed else {
-                "needs_visual": False, "visual_type": "none", "visual_data": {},
-                "reason": "No visual was requested or recommended."
-            }
-        if visual_plan is None:
+            raw_candidate = response_payload.get("tutor_visual_output") or {}
+            candidate = validate_visual_candidate(raw_candidate, hint_level=current_hint_level)
+            if candidate.get("needs_visual"):
+                svg = (candidate.get("visual_data") or {}).get("svg", "")
+                repeated = any(_same_svg_content(svg, item["svg"]) for item in reference_history)
+                if not repeated:
+                    candidate = _audit_free_mode_candidate(candidate)
+                    if candidate.get("needs_visual"):
+                        candidate["representation_type"] = raw_candidate.get("representation_type") or "freeform"
+                        candidate["visual_variant_id"] = raw_candidate.get("visual_variant_id") or ""
+                        candidate["visual_summary"] = raw_candidate.get("visual_summary") or ""
+                        visual_plan = candidate
+                else:
+                    candidate = {"needs_visual": False, "reason": "Tutor returned an already displayed SVG."}
+            print("[REFERENCE_TUTOR_SVG]", {
+                "accepted": visual_plan is not None,
+                "reason": candidate.get("reason"),
+                "quality_gate": candidate.get("quality_gate"),
+                "disclosure_gate": candidate.get("disclosure_gate"),
+                "shown_count": len(reference_history),
+            }, flush=True)
+            if visual_plan is None:
+                # Local only: do not enter the representation selector or SVG LLM again.
+                visual_plan = _freeform_visual_fallback()
+                fallback_svg = (visual_plan.get("visual_data") or {}).get("svg", "")
+                if visual_plan.get("needs_visual") and any(
+                    _same_svg_content(fallback_svg, item["svg"]) for item in reference_history
+                ):
+                    visual_plan = {"needs_visual": False, "visual_type": "none", "visual_data": {},
+                                   "reason": "No new valid visual; previous diagram remains in history."}
+        elif visual_plan is None:
             visual_plan = resolve_student_visual(
                 task=active_source_task,
                 runtime_state=visual_runtime_state,
-                # Course Mode remains contract-owned. Free Mode reaches this
-                # stack only when an eligible exact-task asset was not safe or
-                # available; it then uses deterministic and structured fallbacks.
-                freeform_fallback=(
-                    None
-                    if active_source_task
-                    else _freeform_visual_fallback
-                ),
+                freeform_fallback=None if active_source_task else _freeform_visual_fallback,
             )
 
         # If an approved task owns a Visual Contract, keep that contract fully
@@ -6314,7 +6375,7 @@ def _reply(user_text: str, student_record: dict | None = None):
                 "quality_gate": visual_plan.get("quality_gate"),
                 "disclosure_gate": visual_plan.get("disclosure_gate"),
                 "free_mode_route": (
-                    "course_asset_then_deterministic_then_fraction_then_selector_contract"
+                    "course_asset_then_same_tutor_svg_then_local_fallback"
                     if not active_source_task
                     else "approved_visual_contract"
                 ),
@@ -6328,14 +6389,6 @@ def _reply(user_text: str, student_record: dict | None = None):
     visual_type = visual_plan.get("visual_type", "none")
     visual_data = visual_plan.get("visual_data", {})
     needs_visual = bool(visual_plan.get("needs_visual", False))
-
-    if free_mode_visual_turn and explicit_visual_request and not needs_visual:
-        answer += (
-            "\n\nEnglish: I couldn't generate a diagram that passed validation "
-            "this time. The earlier diagrams belong to earlier messages."
-            "\n\nEspañol: Esta vez no pude generar un diagrama que superara "
-            "la validación. Los diagramas anteriores pertenecen a mensajes anteriores."
-        )
 
     if not isinstance(visual_data, dict):
         visual_data = {}
@@ -6479,6 +6532,8 @@ def _reply(user_text: str, student_record: dict | None = None):
         "needs_visual": needs_visual,
         "visual_type": visual_type,
         "visual_data": visual_data,
+        "visual_variant_id": visual_plan.get("visual_variant_id", ""),
+        "visual_summary": visual_plan.get("visual_summary", ""),
         "visual_problem_text": visual_user_text,
         "reason": visual_plan.get("reason", ""),
         "reveals_answer": visual_plan.get("reveals_answer", False),
