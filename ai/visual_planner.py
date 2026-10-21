@@ -705,64 +705,39 @@ def validate_visual_candidate(
     payload: dict[str, Any],
     hint_level: int = 0,
 ) -> dict[str, Any]:
-    """Normalize and quality-check an SVG already returned by another call.
+    """Preview Tutor SVG with presentation quality checks in report-only mode.
 
-    This deliberately does not construct a model client or invoke an LLM.
-    Free Mode can use it to validate an optional SVG included in the Tutor's
-    existing response. It gets one local presentation-only repair pass, then
-    the caller can use local renderers if the candidate is missing or still
-    fails the same quality gate used by :func:`plan_visual`.
+    Temporary diagnostic mode: retain normalization and SVG safety cleaning,
+    but neither repair nor reject a candidate for presentation violations.
+    No model call is made here.
     """
     try:
         normalized = _normalize_visual_payload(payload, hint_level)
-        if not normalized.get("needs_visual"):
-            return normalized
-
-        original_svg = str(
-            (normalized.get("visual_data") or {}).get("svg") or ""
-        )
-        original_issues = _svg_quality_issues(original_svg)
-        svg, repair_actions = _repair_svg_locally(
-            original_svg,
-            original_issues,
-        )
-        repair_passes = 1 if repair_actions else 0
-        issues = _svg_quality_issues(svg) if svg else original_issues
     except Exception as exc:
-        _save_failed_tutor_svg(payload, {
-            "passed": False,
-            "violations": [f"validation_exception:{type(exc).__name__}:{exc}"],
-            "source": "visual_quality_gate_v1_1",
-        })
-        return _safe_no_visual(
-            f"Tutor SVG validation failed safely: {exc}"
-        )
-    if issues:
-        rejected = _safe_no_visual(
-            "Tutor SVG failed the shared visual quality gate."
-        )
-        rejected["quality_gate"] = {
-            "passed": False,
-            "violations": issues,
-            "original_violations": original_issues,
-            "source": "visual_quality_gate_v1_1",
-            "repair_passes": repair_passes,
-            "repair_attempted": bool(original_issues or repair_actions),
-            "repair_actions": repair_actions,
-        }
-        _save_failed_tutor_svg(payload, rejected["quality_gate"])
-        return rejected
+        return _safe_no_visual(f"Tutor SVG normalization failed safely: {exc}")
+    if not normalized.get("needs_visual"):
+        return normalized
 
-    normalized["visual_data"]["svg"] = svg
+    svg = str((normalized.get("visual_data") or {}).get("svg") or "")
+    try:
+        issues = _svg_quality_issues(svg)
+    except Exception as exc:
+        issues = [f"validation_exception:{type(exc).__name__}:{exc}"]
+
     normalized["quality_gate"] = {
-        "passed": True,
-        "violations": [],
+        "passed": not bool(issues),
+        "enforced": False,
+        "mode": "report_only",
+        "violations": issues,
+        "original_violations": issues,
         "source": "visual_quality_gate_v1_1",
-        "original_violations": original_issues,
-        "repair_passes": repair_passes,
-        "repair_attempted": bool(original_issues or repair_actions),
-        "repair_actions": repair_actions,
+        "repair_passes": 0,
+        "repair_attempted": False,
+        "repair_actions": [],
     }
+    if issues:
+        _save_failed_tutor_svg(payload, normalized["quality_gate"])
+    print("[TUTOR_SVG_QUALITY_REPORT_ONLY]", normalized["quality_gate"], flush=True)
     normalized["generated_by"] = "LLM Tutor SVG"
     return normalized
 
