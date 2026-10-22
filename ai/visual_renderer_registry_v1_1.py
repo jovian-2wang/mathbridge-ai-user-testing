@@ -3,6 +3,7 @@ from __future__ import annotations
 """Renderer capability registry. Knows HOW to render, never WHEN/WHY to render."""
 
 import html
+import math
 import re
 from typing import Any, Callable, Mapping
 
@@ -54,6 +55,16 @@ def _line(params: Mapping[str, Any], yoff: int = 0, title: str = "") -> str:
     bottom += [""] * (n - len(bottom))
     x0, x1 = 180, 640
     step = (x1-x0) / max(n-1, 1)
+    positions = None
+    # Use an available complete numeric series; never infer missing values.
+    for values in (top, bottom):
+        try:
+            numbers = [float(v) for v in values]
+            if all(math.isfinite(v) for v in numbers) and max(numbers) > min(numbers):
+                positions = [x0 + (v-min(numbers))/(max(numbers)-min(numbers))*(x1-x0) for v in numbers]
+                break
+        except (TypeError, ValueError):
+            pass
     ty, by = 105+yoff, 190+yoff
     p = []
     if title:
@@ -65,7 +76,7 @@ def _line(params: Mapping[str, Any], yoff: int = 0, title: str = "") -> str:
         f'<line x1="{x0}" y1="{by}" x2="{x1}" y2="{by}" stroke="#c05621" stroke-width="4"/>',
     ]
     for i in range(n):
-        x = x0 + i*step
+        x = positions[i] if positions is not None else x0 + i*step
         p += [
             f'<line x1="{x}" y1="{ty-10}" x2="{x}" y2="{ty+10}" stroke="#2d3748" stroke-width="2"/>',
             f'<line x1="{x}" y1="{by-10}" x2="{x}" y2="{by+10}" stroke="#2d3748" stroke-width="2"/>',
@@ -440,12 +451,13 @@ def _fraction_bars(params: Mapping[str, Any]) -> list[dict[str, Any]]:
             if not isinstance(item, Mapping):
                 continue
             try:
-                num = int(item.get("numerator"))
-                den = int(item.get("denominator"))
+                num = float(item.get("numerator"))
+                den = float(item.get("denominator"))
             except (TypeError, ValueError):
-                continue
-            if den <= 0 or den > 24 or num < 0 or num > den:
-                continue
+                return []
+            if not num.is_integer() or not den.is_integer() or den <= 0 or den > 24 or num < 0 or num > 24*den:
+                return []
+            num, den = int(num), int(den)
             bars.append({
                 "numerator": num,
                 "denominator": den,
@@ -455,14 +467,15 @@ def _fraction_bars(params: Mapping[str, Any]) -> list[dict[str, Any]]:
             return bars
 
     try:
-        num = int(params.get("numerator"))
-        den = int(params.get("denominator"))
+        num = float(params.get("numerator"))
+        den = float(params.get("denominator"))
     except (TypeError, ValueError):
         return []
 
-    if den <= 0 or den > 24 or num < 0 or num > den:
+    if not num.is_integer() or not den.is_integer() or den <= 0 or den > 24 or num < 0 or num > 24*den:
         return []
 
+    num, den = int(num), int(den)
     return [{
         "numerator": num,
         "denominator": den,
@@ -478,7 +491,8 @@ def render_fraction_bar(params: Mapping[str, Any]) -> str:
 
     width = 720
     whole_x = 110
-    whole_w = 500
+    whole_count = max(1, max((bar["numerator"] + bar["denominator"] - 1)//bar["denominator"] for bar in bars))
+    whole_w = (500 - (whole_count-1)*12) / whole_count
     bar_h = 62
     row_gap = 112
     top = 86
@@ -497,9 +511,10 @@ def render_fraction_bar(params: Mapping[str, Any]) -> str:
         den = int(bar["denominator"])
         cell_w = whole_w / den
 
-        for i in range(den):
+        row_wholes = max(1, (num+den-1)//den)
+        for i in range(den * row_wholes):
             fill = "#8EC5FF" if i < num else "#FFFFFF"
-            x = whole_x + i * cell_w
+            x = whole_x + (i//den)*(whole_w+12) + (i%den)*cell_w
             parts.append(
                 f'<rect x="{x:.2f}" y="{y}" width="{cell_w:.2f}" height="{bar_h}" '
                 f'fill="{fill}" stroke="#2D3748" stroke-width="2"/>'
@@ -785,6 +800,9 @@ def render_fraction_number_line(params: Mapping[str, Any]) -> str:
         f'<line x1="{left}" y1="{line_y}" x2="{right}" y2="{line_y}" stroke="#2D3748" stroke-width="3"/>',
     ]
 
+    labels = [_format_number_line_value(start + (end-start)*i/partition_count) for i in range(partition_count+1)]
+    label_width = max(len(label) for label in labels) * 8 + 12
+    label_stride = max(1, math.ceil(label_width / step_px))
     for i in range(partition_count + 1):
         x = left + i * step_px
         numeric_value = start + (end - start) * (i / partition_count)
@@ -794,7 +812,7 @@ def render_fraction_number_line(params: Mapping[str, Any]) -> str:
             f'stroke="#2D3748" stroke-width="2"/>'
         )
 
-        if show_tick_labels:
+        if show_tick_labels and (i in (0, partition_count) or (i % label_stride == 0 and (partition_count-i)*step_px >= label_width)):
             parts.append(
                 f'<text x="{x:.2f}" y="{line_y + 36}" text-anchor="middle" '
                 f'font-size="14">{_e(_format_number_line_value(numeric_value))}</text>'

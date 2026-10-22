@@ -261,7 +261,8 @@ def _create_counted_objects(spec: dict[str, Any], task_spec: dict[str, Any]) -> 
             return None
         rows.append((item, raw_count, " ".join(label_parts)))
 
-    height = 210 + 140 * len(rows)
+    capacity = (1200 - 410 - 40) // 82
+    height = 210 + sum(((count+capacity-1)//capacity)*90+50 for _, count, _ in rows)
     image, draw, _title_font, body_font, small_font = _course_canvas(
         str(spec.get("title") or "Approved quantity model"), height=max(500, height)
     )
@@ -284,12 +285,13 @@ def _create_counted_objects(spec: dict[str, Any], task_spec: dict[str, Any]) -> 
             fallback_hex=fallback_hex,
         )
         for number in range(1, count + 1):
-            x = start_x + (number - 1) * 82
+            x = start_x + ((number - 1) % capacity) * 82
+            item_y = y + ((number - 1) // capacity) * 90
             if use_cups:
                 _draw_paint_cup(
                     draw,
                     x=x,
-                    y=y,
+                    y=item_y,
                     fill=color["fill"],
                     outline=color["stroke"],
                     text_fill=color["text"],
@@ -298,18 +300,18 @@ def _create_counted_objects(spec: dict[str, Any], task_spec: dict[str, Any]) -> 
                 )
             else:
                 draw.ellipse(
-                    [x, y + 8, x + 56, y + 64],
+                    [x, item_y + 8, x + 56, item_y + 64],
                     fill=color["fill"],
                     outline=color["stroke"],
                     width=3,
                 )
                 draw.text(
-                    (x + 18, y + 23),
+                    (x + 18, item_y + 23),
                     str(number),
                     fill=color["text"],
                     font=small_font,
                 )
-        y += 140
+        y += ((count+capacity-1)//capacity)*90+50
     return image
 
 
@@ -356,11 +358,13 @@ def _create_paired_groups(spec: dict[str, Any], task_spec: dict[str, Any]) -> Im
     left_value, right_value = left.get("value"), right.get("value")
     if not isinstance(left_value, int) or not isinstance(right_value, int) or left_value < 1 or right_value < 1 or max(left_value, right_value) > 12:
         return None
-    image, draw, _title_font, body_font, small_font = _course_canvas(str(spec.get("title") or "Approved equal-group model"), 510)
+    capacity = (1200 - 480 - 40) // 80
+    group_heights = [((v+capacity-1)//capacity)*80+65 for v in (left_value, right_value)]
+    image, draw, _title_font, body_font, small_font = _course_canvas(str(spec.get("title") or "Approved equal-group model"), max(510, 170+sum(group_heights)))
     _draw_centered(draw, str(spec.get("instruction") or "Match each quantity in one equal group."), 95, image_width=1200, font=small_font, fill="#475569")
     rows = [(left, left_value), (right, right_value)]
     for row_index, (item, value) in enumerate(rows):
-        y = 170 + row_index * 145
+        y = 170 + sum(group_heights[:row_index])
         label = f"{_display_number(value)} {str(item.get('name') or '')}".strip()
         color = resolve_visual_color(
             str(item.get("name") or label),
@@ -368,16 +372,17 @@ def _create_paired_groups(spec: dict[str, Any], task_spec: dict[str, Any]) -> Im
         )
         draw.text((110, y + 25), label, fill="#172033", font=body_font)
         for number in range(value):
-            x = 480 + number * 80
+            x = 480 + (number % capacity) * 80
+            item_y = y + (number // capacity)*80
             draw.rounded_rectangle(
-                [x, y, x + 54, y + 54],
+                [x, item_y, x + 54, item_y + 54],
                 radius=12,
                 fill=color["fill"],
                 outline=color["stroke"],
                 width=2,
             )
             draw.text(
-                (x + 19, y + 16),
+                (x + 19, item_y + 16),
                 str(number + 1),
                 fill=color["text"],
                 font=small_font,

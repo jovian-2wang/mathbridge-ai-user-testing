@@ -699,15 +699,158 @@ def _save_failed_tutor_svg(payload: Any, quality_gate: Mapping[str, Any]) -> Non
         pass
 
 
+def _complete_local_geometry(svg: str, specs: Any) -> tuple[str, list[str]]:
+    """Complete explicitly identified geometry only; never infer meaning from paths.
+
+    Invalid/missing metadata leaves the original image intact. Bounds here apply
+    only to a proposed replacement, not to the rest of the SVG or its display.
+    """
+    import math
+    if not isinstance(specs, list) or not specs:
+        return svg, []
+    try:
+        root = ElementTree.fromstring(svg)
+        vx, vy, vw, vh = [float(v) for v in root.attrib['viewBox'].replace(',', ' ').split()]
+        if not all(math.isfinite(v) for v in (vx, vy, vw, vh)) or min(vw, vh) <= 0:
+            return svg, []
+    except (ValueError, KeyError, ElementTree.ParseError):
+        return svg, []
+    ns = '{http://www.w3.org/2000/svg}'
+    by_id = {}
+    unsafe_ids = set()
+    def index(node, transformed=False):
+        transformed = transformed or bool(node.get('transform'))
+        ident = node.get('id')
+        if ident:
+            by_id.setdefault(ident, []).append(node)
+            if transformed:
+                unsafe_ids.add(ident)
+        for child in node:
+            index(child, transformed)
+    index(root)
+    def number(d, key):
+        value = d[key]
+        if isinstance(value, bool):
+            raise ValueError('boolean geometry')
+        value = float(value)
+        if not math.isfinite(value):
+            raise ValueError('nonfinite geometry')
+        return value
+    def integer(d, key, minimum=0, maximum=200):
+        value = number(d, key)
+        if not value.is_integer() or not minimum <= value <= maximum:
+            raise ValueError('unsupported discrete value')
+        return int(value)
+    def color(d):
+        value = str(d.get('fill', '#4C78A8'))
+        if not re.fullmatch(r'#[0-9a-fA-F]{6}', value):
+            raise ValueError('unsupported color')
+        return value
+    def bounds(x, y, w, h):
+        if w <= 0 or h <= 0 or x < vx or y < vy or x+w > vx+vw or y+h > vy+vh:
+            raise ValueError('replacement outside canvas')
+    actions = []
+    used = set()
+    for spec in specs[:12]:
+        if not isinstance(spec, dict):
+            continue
+        ident = spec.get('target_id')
+        if not isinstance(ident, str) or ident in used or ident in unsafe_ids:
+            continue
+        nodes = by_id.get(ident, [])
+        if len(nodes) != 1 or nodes[0].tag.rsplit('}', 1)[-1] != 'g':
+            continue
+        target = nodes[0]
+        # Preserve labels and unsupported styled groups rather than deleting them.
+        if any(n.tag.rsplit('}', 1)[-1] in {'text', 'use', 'image'} for n in target.iter()):
+            continue
+        if any(k not in {'id'} for k in target.attrib):
+            continue
+        children = []
+        def add(tag, **attrs):
+            el = ElementTree.Element(ns+tag, {k.replace('_','-'):str(v) for k,v in attrs.items()})
+            children.append(el)
+            return el
+        try:
+            kind = spec.get('kind')
+            if kind == 'fraction_circle':
+                n = integer(spec, 'numerator'); d = integer(spec, 'denominator', 1, 24)
+                if n > d:
+                    continue
+                cx, cy, radius = (number(spec,k) for k in ('cx','cy','r'))
+                bounds(cx-radius-2, cy-radius-2, 2*radius+4, 2*radius+4)
+                fill = color(spec)
+                if d == 1:
+                    add('circle', cx=cx, cy=cy, r=radius, fill=fill if n else '#FFFFFF', stroke='#2D3748', stroke_width=2)
+                else:
+                    for i in range(d):
+                        a = -math.pi/2 + i*2*math.pi/d; b = a+2*math.pi/d
+                        x1,y1 = cx+radius*math.cos(a),cy+radius*math.sin(a)
+                        x2,y2 = cx+radius*math.cos(b),cy+radius*math.sin(b)
+                        path=f'M {cx:g} {cy:g} L {x1:g} {y1:g} A {radius:g} {radius:g} 0 0 1 {x2:g} {y2:g} Z'
+                        add('path', d=path, fill=fill if i<n else '#FFFFFF', stroke='#2D3748', stroke_width=2)
+            elif kind == 'ratio_tape':
+                x,y,u,h,gap=(number(spec,k) for k in ('x','y','unit_width','height','gap'))
+                if min(u,h) <= 0 or gap < 0:
+                    continue
+                rows=spec['rows']
+                if not isinstance(rows,list) or not 1 <= len(rows) <= 4:
+                    continue
+                for row, data in enumerate(rows):
+                    count=integer(data,'count',1,100);fill=color(data);yy=y+row*(h+gap)
+                    bounds(x-2,yy-2,count*u+4,h+4)
+                    for i in range(count):
+                        add('rect',x=x+i*u,y=yy,width=u,height=h,fill=fill,stroke='#2D3748',stroke_width=2)
+            elif kind == 'count_circles':
+                x,y,r,gap=(number(spec,k) for k in ('x','y','r','gap'))
+                count=integer(spec,'count'); cols=integer(spec,'columns',1,100);fill=color(spec)
+                if r <= 0 or gap < 0:
+                    continue
+                for i in range(count):
+                    cx=x+(i%cols)*(2*r+gap);cy=y+(i//cols)*(2*r+gap)
+                    bounds(cx-r-2,cy-r-2,2*r+4,2*r+4)
+                    add('circle',cx=cx,cy=cy,r=r,fill=fill,stroke='#2D3748',stroke_width=2)
+            elif kind == 'coordinate_points':
+                left,top,w,h,xmin,xmax,ymin,ymax=(number(spec,k) for k in ('left','top','width','height','xmin','xmax','ymin','ymax'))
+                bounds(left-8,top-8,w+16,h+16)
+                if xmax <= xmin or ymax <= ymin:
+                    continue
+                points=spec['points']
+                if not isinstance(points,list) or len(points)>100:
+                    continue
+                px=lambda x:left+(x-xmin)/(xmax-xmin)*w
+                py=lambda y:top+h-(y-ymin)/(ymax-ymin)*h
+                if ymin <= 0 <= ymax:
+                    add('line',x1=left,y1=py(0),x2=left+w,y2=py(0),stroke='#2D3748',stroke_width=2)
+                if xmin <= 0 <= xmax:
+                    add('line',x1=px(0),y1=top,x2=px(0),y2=top+h,stroke='#2D3748',stroke_width=2)
+                for point in points:
+                    x=number(point,'x');y=number(point,'y')
+                    if not xmin<=x<=xmax or not ymin<=y<=ymax:
+                        raise ValueError('point outside explicit range')
+                    add('circle',cx=px(x),cy=py(y),r=5,fill='#4C78A8')
+                    # Labels belong outside the geometry group in the tutor SVG.
+            else:
+                continue
+        except (TypeError, ValueError, KeyError, OverflowError):
+            continue
+        target[:] = children
+        used.add(ident)
+        actions.append(f'{kind}:{ident}')
+    if not actions:
+        return svg, []
+    ElementTree.register_namespace('', 'http://www.w3.org/2000/svg')
+    return ElementTree.tostring(root, encoding='unicode'), actions
+
+
 def validate_visual_candidate(
     payload: dict[str, Any],
     hint_level: int = 0,
 ) -> dict[str, Any]:
-    """Preview Tutor SVG with presentation quality checks in report-only mode.
+    """Normalize Tutor SVG and complete only explicitly supplied local geometry.
 
-    Temporary diagnostic mode: retain normalization and SVG safety cleaning,
-    but neither repair nor reject a candidate for presentation violations.
-    No model call is made here.
+    No quality/disclosure gate, broad scan, or extra model call runs here.
+    Unsupported or insufficient geometry metadata preserves the original SVG.
     """
     try:
         normalized = _normalize_visual_payload(payload, hint_level)
@@ -717,27 +860,12 @@ def validate_visual_candidate(
         return normalized
 
     svg = str((normalized.get("visual_data") or {}).get("svg") or "")
-    try:
-        issues = _svg_quality_issues(svg)
-    except Exception as exc:
-        issues = [f"validation_exception:{type(exc).__name__}:{exc}"]
-
-    normalized["quality_gate"] = {
-        "passed": not bool(issues),
-        "enforced": False,
-        "mode": "report_only",
-        "violations": issues,
-        "original_violations": issues,
-        "source": "visual_quality_gate_v1_1",
-        "repair_passes": 0,
-        "repair_attempted": False,
-        "repair_actions": [],
-    }
-    if issues:
-        _save_failed_tutor_svg(payload, normalized["quality_gate"])
-    print("[TUTOR_SVG_QUALITY_REPORT_ONLY]", normalized["quality_gate"], flush=True)
+    repaired, actions = _complete_local_geometry(svg, payload.get("local_geometry"))
+    normalized["visual_data"]["svg"] = _clean_svg(repaired)
+    normalized["local_repair_actions"] = actions
     normalized["generated_by"] = "LLM Tutor SVG"
     return normalized
+
 
 def _parse_number(value: str) -> float | None:
     try:
