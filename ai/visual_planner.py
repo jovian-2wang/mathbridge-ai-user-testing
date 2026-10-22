@@ -646,10 +646,8 @@ def _normalize_visual_payload(
             "Visual agent did not return a valid SVG."
         )
 
-    if hint_level < 3 and reveals_answer:
-        return _safe_no_visual(
-            "Answer-revealing visual was suppressed during early Socratic scaffolding."
-        )
+    # Temporary preview: preserve answer-revealing SVG for visual inspection.
+    # The disclosure gate records the finding without suppressing the image.
 
     return {
         "needs_visual": True,

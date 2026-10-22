@@ -186,8 +186,8 @@ def enforce_free_mode_disclosure(
     """Audit a Free Mode SVG; never replace a math diagram with a blank frame.
 
     ``fallback_to_scaffold`` remains accepted for older callers, but is
-    intentionally ignored. A failed candidate is returned as unavailable so
-    the router can try another math-specific representation.
+    intentionally ignored. In temporary preview mode findings are recorded
+    without hiding or replacing the candidate.
     """
     result = dict(plan)
     if not result.get("needs_visual"):
@@ -293,33 +293,21 @@ def enforce_free_mode_disclosure(
             or (is_llm_generated and bool(result.get("reveals_answer")))
         )
     )
-    if result.get("needs_visual") and image_is_valid and not unsafe:
-        result["disclosure_gate"] = {
-            "passed": True,
-            "protected_relations": protected,
-            "declared_visible_relations": visible_relations,
-            "representation": actual_rep,
-            "method": "rendered_svg_plus_representation_policy",
-        }
-        return result
-
-    result.update({
-        "needs_visual": False,
-        "visual_type": "none",
-        "visual_data": {},
-        "generated_by": "Free Mode Visual Gate",
-        "visual_contract_attached": False,
-        "disclosure_gate": {
-            "passed": False,
-            "candidate_representation": actual_rep,
-            "candidate_image_valid": image_is_valid,
-            "candidate_was_unsafe": unsafe,
-            "protected_relations": protected,
-            "declared_visible_relations": visible_relations,
-            "method": "rendered_svg_plus_representation_policy",
-        },
-    })
+    # Temporary preview mode: report disclosure findings without hiding SVG.
+    result["disclosure_gate"] = {
+        "passed": bool(image_is_valid and not unsafe),
+        "enforced": False,
+        "mode": "report_only",
+        "candidate_representation": actual_rep,
+        "candidate_image_valid": image_is_valid,
+        "candidate_was_unsafe": unsafe,
+        "protected_relations": protected,
+        "declared_visible_relations": visible_relations,
+        "method": "rendered_svg_plus_representation_policy",
+    }
+    print("[FREE_MODE_DISCLOSURE_REPORT_ONLY]", result["disclosure_gate"], flush=True)
     return result
+
 
 
 __all__ = [
