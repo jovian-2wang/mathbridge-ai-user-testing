@@ -821,6 +821,72 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
             except (TypeError, ValueError, KeyError, OverflowError) as exc:
                 record['reason'] = str(exc)
             continue
+        if kind == 'number_line_ticks':
+            try:
+                def plain_node(node_id, tag):
+                    matches = by_id.get(node_id, [])
+                    if node_id in unsafe_ids or len(matches) != 1:
+                        raise ValueError('missing_duplicate_or_transformed_scale_element')
+                    node = matches[0]
+                    if node.tag.rsplit('}', 1)[-1] != tag or any(
+                        key in node.attrib for key in ('style', 'class', 'transform', 'dx', 'dy', 'rotate')
+                    ) or len(node):
+                        raise ValueError('unsupported_scale_element')
+                    return node
+                baseline = plain_node(ident, 'line')
+                left, right = number(baseline.attrib, 'x1'), number(baseline.attrib, 'x2')
+                yy = number(baseline.attrib, 'y1')
+                lo, hi = number(spec, 'minimum'), number(spec, 'maximum')
+                if right <= left or hi <= lo or yy != number(baseline.attrib, 'y2'):
+                    raise ValueError('invalid_horizontal_scale')
+                if not (vx <= left < right <= vx+vw and vy <= yy <= vy+vh):
+                    raise ValueError('scale_outside_canvas')
+                ticks = spec['ticks']
+                if not isinstance(ticks, list) or not 2 <= len(ticks) <= 100:
+                    raise ValueError('invalid_scale_ticks')
+                changes = []
+                seen = {ident}
+                for tick in ticks:
+                    value = number(tick, 'value')
+                    if not lo <= value <= hi:
+                        raise ValueError('tick_outside_declared_scale')
+                    xx = left + (value-lo)/(hi-lo)*(right-left)
+                    label = plain_node(tick['label_id'], 'text')
+                    if label.get('text-anchor') != 'middle' or number({'v': label.text}, 'v') != value:
+                        raise ValueError('label_value_or_alignment_mismatch')
+                    number(label.attrib, 'x'); number(label.attrib, 'y')
+                    connectors = tick.get('connector_ids', [])
+                    if not isinstance(connectors, list) or len(connectors) > 12:
+                        raise ValueError('invalid_scale_connectors')
+                    ids = [tick['tick_id'], tick['label_id']] + connectors
+                    if any(not isinstance(key, str) or key in seen for key in ids) or len(set(ids)) != len(ids):
+                        raise ValueError('duplicate_scale_element')
+                    seen.update(ids)
+                    for line_id in [tick['tick_id']] + connectors:
+                        line = plain_node(line_id, 'line')
+                        x1, x2 = number(line.attrib, 'x1'), number(line.attrib, 'x2')
+                        y1, y2 = number(line.attrib, 'y1'), number(line.attrib, 'y2')
+                        if x1 != x2 or y1 == y2:
+                            raise ValueError('nonvertical_tick_or_connector')
+                        if line_id == tick['tick_id'] and not min(y1,y2) <= yy <= max(y1,y2):
+                            raise ValueError('tick_does_not_cross_baseline')
+                        changes.extend([(line, 'x1', xx), (line, 'x2', xx)])
+                    changes.append((label, 'x', xx))
+                # Validate the entire descriptor before changing any elements.
+                changed = False
+                for node, attr, value in changes:
+                    if not math.isclose(float(node.get(attr)), value, abs_tol=1e-6):
+                        node.set(attr, f'{value:.12g}')
+                        changed = True
+                used.add(ident)
+                if changed:
+                    actions.append(f'{kind}:{ident}')
+                    record.update(status='applied', reason='numeric_tick_positions_aligned')
+                else:
+                    record.update(status='unchanged', reason='tick_positions_already_correct')
+            except (TypeError, ValueError, KeyError, OverflowError) as exc:
+                record['reason'] = str(exc)
+            continue
         if len(nodes) != 1 or nodes[0].tag.rsplit('}', 1)[-1] != 'g':
             record['reason'] = 'target_not_unique_group'
             continue
