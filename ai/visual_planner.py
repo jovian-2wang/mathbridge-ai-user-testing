@@ -699,13 +699,14 @@ def _save_failed_tutor_svg(payload: Any, quality_gate: Mapping[str, Any]) -> Non
         pass
 
 
-def _complete_local_geometry(svg: str, specs: Any) -> tuple[str, list[str]]:
+def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[str, list[str]]:
     """Complete explicitly identified geometry only; never infer meaning from paths.
 
     Invalid/missing metadata leaves the original image intact. Bounds here apply
     only to a proposed replacement, not to the rest of the SVG or its display.
     """
     import math
+    diagnostics = diagnostics if diagnostics is not None else []
     if not isinstance(specs, list) or not specs:
         return svg, []
     try:
@@ -753,18 +754,84 @@ def _complete_local_geometry(svg: str, specs: Any) -> tuple[str, list[str]]:
     used = set()
     for spec in specs[:12]:
         if not isinstance(spec, dict):
+            diagnostics.append({"status": "skipped", "reason": "metadata_not_object"})
             continue
         ident = spec.get('target_id')
+        kind = spec.get('kind')
+        record = {"kind": kind, "target_id": ident, "status": "skipped", "reason": "unsupported_or_invalid_metadata"}
+        diagnostics.append(record)
         if not isinstance(ident, str) or ident in used or ident in unsafe_ids:
+            record['reason'] = 'missing_duplicate_or_transformed_target'
             continue
         nodes = by_id.get(ident, [])
+        # A conservative layout box is supplied in SVG user units. We do not infer
+        # text bounds from character counts or move unrelated labels.
+        if kind == 'label_circle_clearance':
+            try:
+                if len(nodes) != 1 or nodes[0].tag.rsplit('}', 1)[-1] != 'text':
+                    raise ValueError('label_target_not_unique_text')
+                label = nodes[0]
+                if len(label) or any(k in label.attrib for k in ('style', 'transform', 'rotate', 'dx', 'dy')):
+                    raise ValueError('unsupported_text_positioning')
+                box = json.loads(label.get('data-local-label-box')) if label.get('data-local-label-box') else spec['label_box']
+                x, y, w, h = (number(box, k) for k in ('x', 'y', 'width', 'height'))
+                bounds(x, y, w, h)
+                region=spec['move_region']
+                rx,ry,rw,rh=(number(region,k) for k in ('x','y','width','height'))
+                bounds(rx,ry,rw,rh)
+                ox, oy = number(label.attrib, 'x'), number(label.attrib, 'y')
+                gap = number(spec, 'clearance')
+                if gap < 0:
+                    raise ValueError('negative_clearance')
+                circles = []
+                for circle_id in spec['circle_ids']:
+                    matches = by_id.get(circle_id, [])
+                    if circle_id in unsafe_ids or len(matches) != 1 or matches[0].tag.rsplit('}', 1)[-1] != 'circle':
+                        raise ValueError('circle_target_not_unique_or_transformed')
+                    node = matches[0]
+                    if node.get('style'):
+                        raise ValueError('unsupported_circle_style')
+                    cx, cy, r = (number(node.attrib, k) for k in ('cx', 'cy', 'r'))
+                    if r <= 0:
+                        raise ValueError('invalid_radius')
+                    stroke = float(node.get('stroke-width', '1'))
+                    if not math.isfinite(stroke) or stroke < 0:
+                        raise ValueError('invalid_stroke')
+                    circles.append((cx, cy, r + stroke / 2 + gap))
+                if not circles:
+                    raise ValueError('missing_circle_targets')
+                def hits(xx, yy):
+                    return any((cx-max(xx,min(cx,xx+w)))**2 + (cy-max(yy,min(cy,yy+h)))**2 < r*r for cx,cy,r in circles)
+                if not hits(x,y):
+                    record.update(status='unchanged', reason='no_label_circle_collision')
+                    continue
+                # Search the nearest axis-aligned displacement that clears all
+                # explicitly named circles and remains in the supplied canvas.
+                candidates = []
+                for cx,cy,r in circles:
+                    candidates.extend([(cx-r-w,y),(cx+r,y),(x,cy-r-h),(x,cy+r)])
+                candidates.sort(key=lambda p:(p[0]-x)**2+(p[1]-y)**2)
+                dest = next(((xx,yy) for xx,yy in candidates if rx<=xx and ry<=yy and xx+w<=rx+rw and yy+h<=ry+rh and not hits(xx,yy)),None)
+                if dest is None:
+                    raise ValueError('no_local_clearance_position')
+                label.set('x',str(ox+dest[0]-x)); label.set('y',str(oy+dest[1]-y))
+                label.set('data-local-label-box',json.dumps(dict(x=dest[0],y=dest[1],width=w,height=h)))
+                used.add(ident); actions.append(f'{kind}:{ident}')
+                record.update(status='applied',reason='label_moved')
+            except (TypeError, ValueError, KeyError, OverflowError) as exc:
+                record['reason'] = str(exc)
+            continue
         if len(nodes) != 1 or nodes[0].tag.rsplit('}', 1)[-1] != 'g':
+            record['reason'] = 'target_not_unique_group'
             continue
         target = nodes[0]
         # Preserve labels and unsupported styled groups rather than deleting them.
-        if any(n.tag.rsplit('}', 1)[-1] in {'text', 'use', 'image'} for n in target.iter()):
+        owns_frame = kind == 'coordinate_points' and spec.get('owns_frame') is True
+        if any(n.tag.rsplit('}', 1)[-1] in ({'use', 'image'} if owns_frame else {'text', 'use', 'image'}) for n in target.iter()):
+            record['reason'] = 'group_contains_unowned_content'
             continue
         if any(k not in {'id'} for k in target.attrib):
+            record['reason'] = 'group_has_style_or_other_attributes'
             continue
         children = []
         def add(tag, **attrs):
@@ -806,10 +873,35 @@ def _complete_local_geometry(svg: str, specs: Any) -> tuple[str, list[str]]:
                 count=integer(spec,'count'); cols=integer(spec,'columns',1,100);fill=color(spec)
                 if r <= 0 or gap < 0:
                     continue
+                circle_ids=spec.get('circle_ids')
+                if circle_ids is not None:
+                    if not isinstance(circle_ids,list) or len(circle_ids)!=count or any(not isinstance(k,str) or not k for k in circle_ids) or len(set(circle_ids))!=count:
+                        raise ValueError('invalid_circle_ids')
+                    owned={id(n) for n in target.iter()}
+                    if any(k==ident or any(id(n) not in owned for n in by_id.get(k,[])) for k in circle_ids):
+                        raise ValueError('circle_id_conflict')
                 for i in range(count):
                     cx=x+(i%cols)*(2*r+gap);cy=y+(i//cols)*(2*r+gap)
                     bounds(cx-r-2,cy-r-2,2*r+4,2*r+4)
-                    add('circle',cx=cx,cy=cy,r=r,fill=fill,stroke='#2D3748',stroke_width=2)
+                    node=add('circle',cx=cx,cy=cy,r=r,fill=fill,stroke='#2D3748',stroke_width=2)
+                    if circle_ids is not None:
+                        node.set('id',circle_ids[i])
+            elif kind == 'fraction_bars':
+                x,y,w,h,gap,whole_gap=(number(spec,k) for k in ('x','y','width','height','row_gap','whole_gap'))
+                bars=spec['bars']
+                if not isinstance(bars,list) or not bars or len(bars)>12 or min(w,h)<=0 or min(gap,whole_gap)<0:
+                    raise ValueError('invalid_fraction_rows')
+                values=[(integer(b,'numerator'),integer(b,'denominator',1,100),color(b)) for b in bars]
+                wholes=max(max(1,math.ceil(n/d)) for n,d,_ in values)
+                unit=(w-(wholes-1)*whole_gap)/wholes
+                if unit<=0:
+                    raise ValueError('insufficient_whole_width')
+                for row,(n,d,fill) in enumerate(values):
+                    count=max(1,math.ceil(n/d)); yy=y+row*(h+gap)
+                    bounds(x-2,yy-2,count*unit+(count-1)*whole_gap+4,h+4)
+                    for i in range(count*d):
+                        xx=x+(i//d)*(unit+whole_gap)+(i%d)*unit/d
+                        add('rect',x=xx,y=yy,width=unit/d,height=h,fill=fill if i<n else '#FFFFFF',stroke='#2D3748',stroke_width=2)
             elif kind == 'coordinate_points':
                 left,top,w,h,xmin,xmax,ymin,ymax=(number(spec,k) for k in ('left','top','width','height','xmin','xmax','ymin','ymax'))
                 bounds(left-8,top-8,w+16,h+16)
@@ -818,25 +910,60 @@ def _complete_local_geometry(svg: str, specs: Any) -> tuple[str, list[str]]:
                 points=spec['points']
                 if not isinstance(points,list) or len(points)>100:
                     continue
+                values=[(number(p,'x'),number(p,'y'),str(p.get('label',''))) for p in points]
+                if owns_frame:
+                    # Expanding a range also changes its grid and labels. Only
+                    # do this when the descriptor owns that entire plot group.
+                    xmin=math.floor(min([xmin,0]+[x for x,y,label in values]))
+                    xmax=math.ceil(max([xmax,0]+[x for x,y,label in values]))
+                    ymin=math.floor(min([ymin,0]+[y for x,y,label in values]))
+                    ymax=math.ceil(max([ymax,0]+[y for x,y,label in values]))
                 px=lambda x:left+(x-xmin)/(xmax-xmin)*w
                 py=lambda y:top+h-(y-ymin)/(ymax-ymin)*h
+                if owns_frame:
+                    font=number(spec,'font_size')
+                    if font<=0:
+                        raise ValueError('invalid_font_size')
+                    def ticks(lo,hi):
+                        raw=(hi-lo)/8
+                        power=10**math.floor(math.log10(raw))
+                        step=next(s*power for s in (1,2,5,10) if s*power>=raw)
+                        start=math.ceil(lo/step)
+                        return [(start+i)*step for i in range(12) if (start+i)*step<=hi]
+                    for value in ticks(xmin,xmax):
+                        xx=px(value)
+                        add('line',x1=xx,y1=top,x2=xx,y2=top+h,stroke='#E2E8F0',stroke_width=1)
+                        if value:
+                            add('text',x=xx,y=py(0)-font*.3,font_size=font,text_anchor='middle',fill='#2D3748').text=f'{value:g}'
+                    for value in ticks(ymin,ymax):
+                        yy=py(value)
+                        add('line',x1=left,y1=yy,x2=left+w,y2=yy,stroke='#E2E8F0',stroke_width=1)
+                        if value:
+                            add('text',x=px(0)+font*.4,y=max(top+font,yy),font_size=font,fill='#2D3748').text=f'{value:g}'
                 if ymin <= 0 <= ymax:
                     add('line',x1=left,y1=py(0),x2=left+w,y2=py(0),stroke='#2D3748',stroke_width=2)
                 if xmin <= 0 <= xmax:
                     add('line',x1=px(0),y1=top,x2=px(0),y2=top+h,stroke='#2D3748',stroke_width=2)
-                for point in points:
-                    x=number(point,'x');y=number(point,'y')
+                for x,y,label in values:
                     if not xmin<=x<=xmax or not ymin<=y<=ymax:
                         raise ValueError('point outside explicit range')
                     add('circle',cx=px(x),cy=py(y),r=5,fill='#4C78A8')
-                    # Labels belong outside the geometry group in the tutor SVG.
+                    if owns_frame and label:
+                        lx=px(x)+font*.6; ly=max(top+font,py(y)-font*.6)
+                        anchor='start'
+                        if lx+len(label)*font>left+w:
+                            lx=px(x)-font*.6; anchor='end'
+                        add('text',x=lx,y=ly,font_size=font,text_anchor=anchor,fill='#2D3748').text=label
             else:
                 continue
-        except (TypeError, ValueError, KeyError, OverflowError):
+        except (TypeError, ValueError, KeyError, OverflowError) as exc:
+            record['reason'] = str(exc)
             continue
         target[:] = children
+        by_id.clear(); unsafe_ids.clear(); index(root)
         used.add(ident)
         actions.append(f'{kind}:{ident}')
+        record.update(status='applied',reason='geometry_completed')
     if not actions:
         return svg, []
     ElementTree.register_namespace('', 'http://www.w3.org/2000/svg')
@@ -860,9 +987,15 @@ def validate_visual_candidate(
         return normalized
 
     svg = str((normalized.get("visual_data") or {}).get("svg") or "")
-    repaired, actions = _complete_local_geometry(svg, payload.get("local_geometry"))
+    diagnostics = []
+    repaired, actions = _complete_local_geometry(svg, payload.get("local_geometry"), diagnostics)
     normalized["visual_data"]["svg"] = _clean_svg(repaired)
     normalized["local_repair_actions"] = actions
+    normalized["local_repair_diagnostics"] = diagnostics
+    print('[TUTOR_LOCAL_REPAIR]', json.dumps({
+        'metadata_count': len(payload.get('local_geometry') or []) if isinstance(payload.get('local_geometry'), list) else 0,
+        'actions': actions, 'details': diagnostics,
+    }, ensure_ascii=False), flush=True)
     normalized["generated_by"] = "LLM Tutor SVG"
     return normalized
 
