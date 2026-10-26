@@ -764,6 +764,120 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
             record['reason'] = 'missing_duplicate_or_transformed_target'
             continue
         nodes = by_id.get(ident, [])
+        if kind == 'fraction_grid':
+            # Explicit ownership and exact arithmetic: change fills only, never
+            # guess a fraction from labels or rebuild the model's layout.
+            try:
+                n = integer(spec, 'numerator')
+                d = integer(spec, 'denominator', 1, 200)
+                rows = integer(spec, 'rows', 1, 100)
+                columns = integer(spec, 'columns', 1, 100)
+                total = rows * columns
+                if total > 1000 or n > d:
+                    raise ValueError('unsupported_grid_fraction')
+                shaded, remainder = divmod(total * n, d)
+                if remainder:
+                    raise ValueError('fraction_not_representable_by_whole_cells')
+                if len(nodes) != 1 or nodes[0].tag.rsplit('}', 1)[-1] != 'g':
+                    raise ValueError('missing_or_duplicate_grid_group')
+                ids = spec['cell_ids']
+                if (not isinstance(ids, list) or len(ids) != total
+                        or any(not isinstance(k, str) or not k for k in ids)
+                        or len(set(ids)) != total):
+                    raise ValueError('invalid_grid_cell_ids')
+                owned = {id(el) for el in nodes[0].iter()}
+                cells = []
+                sizes = []
+                positions = []
+                for key in ids:
+                    matches = by_id.get(key, [])
+                    if len(matches) != 1 or key in unsafe_ids:
+                        raise ValueError('missing_duplicate_or_transformed_cell')
+                    el = matches[0]
+                    if (id(el) not in owned or el.tag.rsplit('}', 1)[-1] != 'rect'
+                            or any(a in el.attrib for a in ('style', 'class', 'rx', 'ry'))):
+                        raise ValueError('unsupported_grid_cell')
+                    x, y, w, h = (number(el.attrib, k) for k in ('x', 'y', 'width', 'height'))
+                    if min(w, h) <= 0:
+                        raise ValueError('invalid_cell_size')
+                    cells.append(el); sizes.append((w, h)); positions.append((x, y))
+                w, h = sizes[0]
+                if any(not math.isclose(a, w) or not math.isclose(b, h) for a, b in sizes):
+                    raise ValueError('unequal_grid_cells')
+                xs = sorted(set(x for x, y in positions))
+                ys = sorted(set(y for x, y in positions))
+                if (len(xs) != columns or len(ys) != rows
+                        or positions != [(x, y) for y in ys for x in xs]
+                        or any(b-a < w-1e-6 for a, b in zip(xs, xs[1:]))
+                        or any(b-a < h-1e-6 for a, b in zip(ys, ys[1:]))):
+                    raise ValueError('invalid_grid_cell_order_or_overlap')
+                fill = color(spec)
+                empty = color({'fill': spec['empty_fill']})
+                if fill.lower() == empty.lower():
+                    raise ValueError('indistinguishable_grid_fills')
+                desired = [fill if i < shaded else empty for i in range(total)]
+                if all(el.get('fill', '').lower() == value.lower() for el, value in zip(cells, desired)):
+                    record.update(status='unchanged', reason='grid_fills_already_correct')
+                    continue
+                for el, value in zip(cells, desired):
+                    el.set('fill', value)
+                used.add(ident)
+                actions.append(f'fraction_grid:{ident}')
+                record.update(status='applied', reason='grid_fills_corrected', shaded_cells=shaded, total_cells=total)
+            except (TypeError, ValueError, KeyError, OverflowError) as exc:
+                record['reason'] = str(exc)
+            continue
+        if kind == 'label_box_fit':
+            # The model supplies measured/conservative bounds and reserved space;
+            # no character-count guesses or global layout changes.
+            try:
+                if len(nodes) != 1 or nodes[0].tag.rsplit('}', 1)[-1] != 'text':
+                    raise ValueError('label_target_not_unique_text')
+                label = nodes[0]
+                if len(label) or any(k in label.attrib for k in ('style', 'class', 'rotate', 'dx', 'dy')):
+                    raise ValueError('unsupported_text_positioning')
+                box = json.loads(label.get('data-local-label-box')) if label.get('data-local-label-box') else spec['label_box']
+                x,y,w,h = (number(box,k) for k in ('x','y','width','height'))
+                rx,ry,rw,rh = (number(spec['move_region'],k) for k in ('x','y','width','height'))
+                bounds(rx,ry,rw,rh)
+                if min(w,h) <= 0:
+                    raise ValueError('invalid_label_box')
+                ox,oy = number(label.attrib,'x'),number(label.attrib,'y')
+                if rx<=x and ry<=y and x+w<=rx+rw and y+h<=ry+rh:
+                    record.update(status='unchanged',reason='label_fits_reserved_region')
+                    continue
+                lines = None
+                if w>rw or h>rh:
+                    lines = spec['wrap_lines']
+                    line_height = number(spec,'line_height')
+                    if not isinstance(lines,list) or not 1<=len(lines)<=12 or line_height<=0:
+                        raise ValueError('invalid_wrap_lines')
+                    if ' '.join(' '.join(str(a['text']) for a in lines).split()) != ' '.join((label.text or '').split()):
+                        raise ValueError('wrap_changes_label_text')
+                    widths=[number(a,'width') for a in lines]
+                    if min(widths)<=0:
+                        raise ValueError('invalid_line_width')
+                    w=max(widths);h=h+(len(lines)-1)*line_height
+                    if w>rw or h>rh:
+                        raise ValueError('wrapped_label_does_not_fit')
+                xx=min(max(x,rx),rx+rw-w);yy=min(max(y,ry),ry+rh-h)
+                nx,ny=ox+xx-x,oy+yy-y
+                if lines is not None:
+                    anchor=label.get('text-anchor','start')
+                    if anchor not in ('start','middle','end'):
+                        raise ValueError('unsupported_text_anchor')
+                    nx=xx+({'start':0,'middle':w/2,'end':w}[anchor])
+                    label.text=None
+                    for i,line in enumerate(lines):
+                        child=ElementTree.SubElement(label,ns+'tspan',{'x':str(nx),'y':str(ny+i*line_height)})
+                        child.text=str(line['text'])
+                label.set('x',str(nx));label.set('y',str(ny))
+                label.set('data-local-label-box',json.dumps(dict(x=xx,y=yy,width=w,height=h)))
+                used.add(ident);actions.append(f'{kind}:{ident}')
+                record.update(status='applied',reason='label_wrapped' if lines else 'label_moved_inside_region')
+            except (TypeError, ValueError, KeyError, OverflowError) as exc:
+                record['reason']=str(exc)
+            continue
         # A conservative layout box is supplied in SVG user units. We do not infer
         # text bounds from character counts or move unrelated labels.
         if kind == 'label_circle_clearance':
@@ -775,7 +889,8 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                     raise ValueError('unsupported_text_positioning')
                 box = json.loads(label.get('data-local-label-box')) if label.get('data-local-label-box') else spec['label_box']
                 x, y, w, h = (number(box, k) for k in ('x', 'y', 'width', 'height'))
-                bounds(x, y, w, h)
+                if min(w,h)<=0:
+                    raise ValueError('invalid_label_box')
                 region=spec['move_region']
                 rx,ry,rw,rh=(number(region,k) for k in ('x','y','width','height'))
                 bounds(rx,ry,rw,rh)
@@ -802,12 +917,12 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                     raise ValueError('missing_circle_targets')
                 def hits(xx, yy):
                     return any((cx-max(xx,min(cx,xx+w)))**2 + (cy-max(yy,min(cy,yy+h)))**2 < r*r for cx,cy,r in circles)
-                if not hits(x,y):
+                if not hits(x,y) and rx<=x and ry<=y and x+w<=rx+rw and y+h<=ry+rh:
                     record.update(status='unchanged', reason='no_label_circle_collision')
                     continue
                 # Search the nearest axis-aligned displacement that clears all
                 # explicitly named circles and remains in the supplied canvas.
-                candidates = []
+                candidates = [(min(max(x,rx),rx+rw-w),min(max(y,ry),ry+rh-h))]
                 for cx,cy,r in circles:
                     candidates.extend([(cx-r-w,y),(cx+r,y),(x,cy-r-h),(x,cy+r)])
                 candidates.sort(key=lambda p:(p[0]-x)**2+(p[1]-y)**2)
@@ -939,6 +1054,13 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                 count=integer(spec,'count'); cols=integer(spec,'columns',1,100);fill=color(spec)
                 if r <= 0 or gap < 0:
                     continue
+                actual = [el for el in target.iter() if el.tag.rsplit('}',1)[-1]=='circle']
+                if len(actual)!=count:
+                    raise ValueError('circle_count_mismatch_requires_review')
+                if any(el.tag.rsplit('}',1)[-1]!='circle' for el in target) or any(el.get('transform') or el.get('style') for el in target.iter()):
+                    raise ValueError('unsupported_circle_group_content')
+                if any(not math.isclose(number(el.attrib,'r'),r) for el in actual):
+                    raise ValueError('circle_radius_metadata_mismatch')
                 circle_ids=spec.get('circle_ids')
                 if circle_ids is not None:
                     if not isinstance(circle_ids,list) or len(circle_ids)!=count or any(not isinstance(k,str) or not k for k in circle_ids) or len(set(circle_ids))!=count:
@@ -946,12 +1068,14 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                     owned={id(n) for n in target.iter()}
                     if any(k==ident or any(id(n) not in owned for n in by_id.get(k,[])) for k in circle_ids):
                         raise ValueError('circle_id_conflict')
+                    if [el.get('id') for el in actual]!=circle_ids:
+                        raise ValueError('circle_ids_do_not_match_actual_order')
                 for i in range(count):
                     cx=x+(i%cols)*(2*r+gap);cy=y+(i//cols)*(2*r+gap)
                     bounds(cx-r-2,cy-r-2,2*r+4,2*r+4)
-                    node=add('circle',cx=cx,cy=cy,r=r,fill=fill,stroke='#2D3748',stroke_width=2)
-                    if circle_ids is not None:
-                        node.set('id',circle_ids[i])
+                    node=ElementTree.fromstring(ElementTree.tostring(actual[i],encoding='unicode'))
+                    node.set('cx',str(cx));node.set('cy',str(cy))
+                    children.append(node)
             elif kind == 'fraction_bars':
                 x,y,w,h,gap,whole_gap=(number(spec,k) for k in ('x','y','width','height','row_gap','whole_gap'))
                 bars=spec['bars']
@@ -959,6 +1083,8 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                     raise ValueError('invalid_fraction_rows')
                 values=[(integer(b,'numerator'),integer(b,'denominator',1,100),color(b)) for b in bars]
                 wholes=max(max(1,math.ceil(n/d)) for n,d,_ in values)
+                if wholes>1 and whole_gap==0:
+                    whole_gap=min(h*.2,w/(wholes*10))
                 unit=(w-(wholes-1)*whole_gap)/wholes
                 if unit<=0:
                     raise ValueError('insufficient_whole_width')
@@ -973,6 +1099,20 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                 bounds(left-8,top-8,w+16,h+16)
                 if xmax <= xmin or ymax <= ymin:
                     continue
+                guides=[]
+                if owns_frame:
+                    for el in target.iter():
+                        tag=el.tag.rsplit('}',1)[-1]
+                        if tag in ('path','polyline','polygon') or el.get('transform') or el.get('style'):
+                            raise ValueError('unmapped_plot_annotation_preserved')
+                        if tag=='line' and el.get('stroke-dasharray') not in (None,'','none'):
+                            endpoints=[]
+                            for suffix in ('1','2'):
+                                gx=number(el.attrib,'x'+suffix);gy=number(el.attrib,'y'+suffix)
+                                if not left<=gx<=left+w or not top<=gy<=top+h:
+                                    raise ValueError('guide_outside_explicit_plot')
+                                endpoints.append((xmin+(gx-left)/w*(xmax-xmin),ymin+(top+h-gy)/h*(ymax-ymin)))
+                            guides.append((dict(el.attrib),endpoints))
                 points=spec['points']
                 if not isinstance(points,list) or len(points)>100:
                     continue
@@ -1010,6 +1150,9 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                     add('line',x1=left,y1=py(0),x2=left+w,y2=py(0),stroke='#2D3748',stroke_width=2)
                 if xmin <= 0 <= xmax:
                     add('line',x1=px(0),y1=top,x2=px(0),y2=top+h,stroke='#2D3748',stroke_width=2)
+                for attrs,endpoints in guides:
+                    attrs.update(x1=str(px(endpoints[0][0])),y1=str(py(endpoints[0][1])),x2=str(px(endpoints[1][0])),y2=str(py(endpoints[1][1])))
+                    children.append(ElementTree.Element(ns+'line',attrs))
                 for x,y,label in values:
                     if not xmin<=x<=xmax or not ymin<=y<=ymax:
                         raise ValueError('point outside explicit range')
