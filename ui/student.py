@@ -2774,6 +2774,7 @@ def render():
 
         st.write("")
 
+        _recover_submitted_chat_turn()
         _recover_pending_reply()
         interruption = st.session_state.get("_reply_interruption", {})
         if interruption.get("student_id") == student_id:
@@ -2910,9 +2911,11 @@ def render():
                 _start_new_session()
 
     if prompt := st.chat_input(
-        "Type your answer or question here..."
+        "Type your answer or question here...",
+        key="student_chat_submission",
+        on_submit=_capture_chat_submission,
     ):
-        _reply(prompt, student_record=student)
+        _reply(prompt, student_record=student, submitted=True)
 
 def get_allowed_student_ids():
     role = st.session_state.get("role")
@@ -3213,6 +3216,7 @@ def _on_student_change():
         return
 
 
+    _recover_submitted_chat_turn(force=True)
     _recover_pending_reply()
     _save_student_session_state(old_student_id)
 
@@ -3942,17 +3946,17 @@ def _free_mode_visual_constraints(task: dict | None) -> str:
 
 def _append_user_turn_once(content: str) -> None:
     history = st.session_state.setdefault("chat_history", [])
-    if (
-        history
-        and history[-1].get("role") == "user"
-        and history[-1].get("content") == content
-    ):
+    turn_id = (st.session_state.get("_reply_turn") or {}).get("id")
+    if turn_id:
+        if any(m.get("role") == "user" and m.get("_turn_id") == turn_id for m in history):
+            return
+    elif (history and history[-1].get("role") == "user"
+          and history[-1].get("content") == content):
         return
-
-    history.append({
-        "role": "user",
-        "content": content,
-    })
+    message = {"role": "user", "content": content}
+    if turn_id:
+        message["_turn_id"] = turn_id
+    history.append(message)
 
 
 def _teaching_approach_history(
@@ -4733,6 +4737,42 @@ def _evaluate_pending_scaffold_answer(user_text: str) -> dict:
     }
 
 
+def _recover_submitted_chat_turn(*, force=False):
+    pending = st.session_state.get("_submitted_chat_turn")
+    if not isinstance(pending, dict):
+        return
+    if pending["student_id"] != st.session_state.get("active_student_id", "alex"):
+        return
+    active = st.session_state.get("_reply_turn") or {}
+    if active.get("id") == pending["id"]:
+        # Ownership was transferred before an interruption. Existing reply
+        # recovery owns this turn; the submission must not be recovered twice.
+        st.session_state.pop("_submitted_chat_turn", None)
+        return
+    if not force and st.session_state.get("student_chat_submission"):
+        # The submit trigger is present only on its original run. Let the
+        # existing chat_input branch process it once at the bottom of render().
+        return
+    _preserve_interrupted_reply(pending)
+    st.session_state.pop("_submitted_chat_turn", None)
+
+
+def _capture_chat_submission():
+    """Capture the submit event before render/load work; no model calls."""
+    text = st.session_state.get("student_chat_submission")
+    if not isinstance(text, str) or not text.strip():
+        return
+    _recover_submitted_chat_turn(force=True)
+    _recover_pending_reply()
+    st.session_state["_submitted_chat_turn"] = {
+        "id": uuid.uuid4().hex,
+        "student_id": st.session_state.get("active_student_id", "alex"),
+        "user_text": text,
+        "history_start": len(st.session_state.get("chat_history", [])),
+        "started": time.perf_counter(), "stage": "submitted", "checkpoint": "",
+    }
+
+
 def _reply_turn_stage(stage: str, checkpoint: str | None = None):
     """Local checkpoints only: never retry or call a model from recovery."""
     turn = st.session_state.get("_reply_turn")
@@ -4753,9 +4793,11 @@ def _preserve_interrupted_reply(turn: dict):
         return
     history = st.session_state.setdefault("chat_history", [])
     tail = history[turn["history_start"]:]
-    if not any(m.get("role") == "user" and m.get("content") == turn["user_text"]
-               for m in tail):
-        history.append({"role": "user", "content": turn["user_text"]})
+    if not any(m.get("role") == "user" and (
+        m.get("_turn_id") == turn["id"] or
+        (not m.get("_turn_id") and m.get("content") == turn["user_text"])
+    ) for m in tail):
+        history.append({"role": "user", "content": turn["user_text"], "_turn_id": turn["id"]})
     # Final messages may already be committed before signal/memory work fails.
     # Do not append a second text-only copy in that case.
     has_reply = turn.get("committed", False) or any(
@@ -4810,15 +4852,23 @@ def _log_reply_interruption(turn: dict, exc: BaseException):
         }), flush=True)
 
 
-def _reply(user_text: str, student_record: dict | None = None):
+def _reply(user_text: str, student_record: dict | None = None, *, submitted=False):
     _recover_pending_reply()
     turn = {
         "id": uuid.uuid4().hex, "student_id": st.session_state.get("active_student_id", "alex"),
         "user_text": user_text, "history_start": len(st.session_state.get("chat_history", [])),
         "started": time.perf_counter(), "stage": "start", "checkpoint": "",
     }
-    # Store before the first operation that can yield to a Stop request.
+    pending = st.session_state.get("_submitted_chat_turn") if submitted else None
+    if (isinstance(pending, dict)
+            and pending["student_id"] == turn["student_id"]
+            and pending["user_text"] == user_text):
+        turn = pending
+    # Transfer before removing the submission, so interruption between the two
+    # writes always leaves at least one recoverable copy with the same ID.
     st.session_state["_reply_turn"] = turn
+    if pending is turn:
+        st.session_state.pop("_submitted_chat_turn", None)
     try:
         st.session_state.pop("_reply_interruption", None)
         _reply_turn_stage("start")
@@ -7110,6 +7160,7 @@ def _start_new_session():
     student_id = st.session_state.active_student_id
 
     # An explicit new session must not resurrect a stopped turn from the old one.
+    st.session_state.pop("_submitted_chat_turn", None)
     st.session_state.pop("_reply_turn", None)
     st.session_state.pop("_reply_interruption", None)
 
