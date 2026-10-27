@@ -3,6 +3,8 @@ import re
 import os
 import time
 import json
+import uuid
+import traceback
 from fractions import Fraction
 from datetime import datetime, timezone
 from ai.grounding_agent import generate_grounding_panel
@@ -2772,6 +2774,13 @@ def render():
 
         st.write("")
 
+        interruption = st.session_state.get("_reply_interruption", {})
+        if interruption.get("student_id") == student_id:
+            if interruption.get("has_reply"):
+                st.warning("This response was interrupted. The reply already received has been kept below.")
+            else:
+                st.warning("This response was interrupted before a reply arrived. Your question has been kept below; you can send it again.")
+
         for message_index, message in enumerate(st.session_state.chat_history):
             with st.chat_message(message["role"]):
                 st.markdown(_student_chat_markdown(message["content"]))
@@ -4722,7 +4731,84 @@ def _evaluate_pending_scaffold_answer(user_text: str) -> dict:
     }
 
 
+def _reply_turn_stage(stage: str, checkpoint: str | None = None):
+    """Local checkpoints only: never retry or call a model from recovery."""
+    turn = st.session_state.get("_reply_turn")
+    if not isinstance(turn, dict):
+        return
+    turn["stage"] = stage
+    if checkpoint is not None and str(checkpoint).strip():
+        turn["checkpoint"] = str(checkpoint)
+    print("[CHAT_TURN]", json.dumps({
+        "turn_id": turn["id"], "stage": stage,
+        "elapsed_seconds": round(time.perf_counter() - turn["started"], 3),
+    }), flush=True)
+
+
+def _preserve_interrupted_reply(turn: dict, exc: BaseException):
+    # A normal rerun at the end of a successful turn is not an interruption.
+    if turn.get("stage") == "complete":
+        return
+    history = st.session_state.setdefault("chat_history", [])
+    tail = history[turn["history_start"]:]
+    if not any(m.get("role") == "user" and m.get("content") == turn["user_text"]
+               for m in tail):
+        history.append({"role": "user", "content": turn["user_text"]})
+    # Final messages may already be committed before signal/memory work fails.
+    # Do not append a second text-only copy in that case.
+    has_reply = turn.get("committed", False) or any(
+        m.get("role") == "assistant"
+        and m.get("reason") != "Problem relationship bridge"
+        for m in tail
+    )
+    if not has_reply and turn.get("checkpoint"):
+        history.append({
+            "role": "assistant", "content": turn["checkpoint"],
+            "needs_visual": False, "visual_type": "none", "visual_data": {},
+            "_interrupted_turn_id": turn["id"],
+        })
+    st.session_state["_reply_interruption"] = {
+        "student_id": turn["student_id"], "turn_id": turn["id"],
+        "stage": turn["stage"], "has_reply": bool(has_reply or turn.get("checkpoint")),
+    }
+    # Save the transcript in the existing in-session student cache, without
+    # additional database writes or model calls. Other learning state stays as-is.
+    cache = st.session_state.setdefault("student_session_cache", {})
+    cache.setdefault(turn["student_id"], {})["chat_history"] = [dict(m) for m in history]
+    print("[CHAT_TURN_INTERRUPTED]", json.dumps({
+        "turn_id": turn["id"], "stage": turn["stage"],
+        "exception_type": type(exc).__name__,
+        "reply_preserved": bool(has_reply or turn.get("checkpoint")),
+        "frames": [{"file": f.filename, "line": f.lineno, "function": f.name}
+                   for f in traceback.extract_tb(exc.__traceback__)],
+    }), flush=True)
+
+
 def _reply(user_text: str, student_record: dict | None = None):
+    turn = {
+        "id": uuid.uuid4().hex, "student_id": st.session_state.get("active_student_id", "alex"),
+        "user_text": user_text, "history_start": len(st.session_state.get("chat_history", [])),
+        "started": time.perf_counter(), "stage": "start", "checkpoint": "",
+    }
+    st.session_state["_reply_turn"] = turn
+    st.session_state.pop("_reply_interruption", None)
+    _reply_turn_stage("start")
+    try:
+        _run_reply_turn(user_text, student_record=student_record)
+    except Exception as exc:
+        _preserve_interrupted_reply(turn, exc)
+        # Render the preserved transcript and interruption notice. Do not retry.
+        st.rerun()
+    except BaseException as exc:
+        # Streamlit Stop/Rerun exceptions are control flow, not ordinary errors.
+        # Keep the checkpoint but re-raise so cancellation remains effective.
+        _preserve_interrupted_reply(turn, exc)
+        raise
+    finally:
+        st.session_state.pop("_reply_turn", None)
+
+
+def _run_reply_turn(user_text: str, student_record: dict | None = None):
     # Show a prominent processing state while the Tutor response is being built.
     # Keep the placeholder so an explicit visual follow-up can reveal Tutor text
     # before a slower visual fallback finishes.
@@ -4741,6 +4827,7 @@ def _reply(user_text: str, student_record: dict | None = None):
         else load_student(turn_student_id)
     )
 
+    _reply_turn_stage("preprocess")
     scaffold_validation = _evaluate_pending_scaffold_answer(user_text)
 
     remediation_turn = _handle_prerequisite_remediation_turn(user_text)
@@ -4767,6 +4854,7 @@ def _reply(user_text: str, student_record: dict | None = None):
             ),
         })
         _save_student_session_state(st.session_state.active_student_id)
+        _reply_turn_stage("complete")
         st.rerun()
         return
 
@@ -4888,6 +4976,7 @@ def _reply(user_text: str, student_record: dict | None = None):
         st.session_state.last_timings = dict(timings)
         print("TIMINGS:", timings)
 
+        _reply_turn_stage("complete")
         st.rerun()
         return
 
@@ -4929,6 +5018,7 @@ def _reply(user_text: str, student_record: dict | None = None):
         st.session_state.last_timings = dict(timings)
         print("TIMINGS:", timings)
 
+        _reply_turn_stage("complete")
         st.rerun()
         return
 
@@ -4994,6 +5084,7 @@ def _reply(user_text: str, student_record: dict | None = None):
         previous_problem_text and visual_only_followup
     )
     if relationship_current_problem and not locally_known_visual_followup:
+        _reply_turn_stage("problem_relationship")
         relationship_result = classify_problem_relationship(
             current_problem=relationship_current_problem,
             latest_student_message=user_text,
@@ -5328,6 +5419,7 @@ def _reply(user_text: str, student_record: dict | None = None):
     # -----------------------------
     t0 = time.perf_counter()
 
+    _reply_turn_stage("tutor")
     with st.spinner("Thinking..."):
         tutor_params = inspect.signature(
             get_tutor_response_payload_with_context
@@ -5535,6 +5627,8 @@ def _reply(user_text: str, student_record: dict | None = None):
                 **kwargs,
             )
         )
+
+    _reply_turn_stage("tutor_returned", response_payload.get("answer", ""))
 
     scope_result = check_grade_scope(
         tutor_scope=response_payload.get("grade_scope"),
@@ -5827,6 +5921,7 @@ def _reply(user_text: str, student_record: dict | None = None):
     # timeout. The final persisted assistant_message below remains authoritative
     # after the normal Streamlit rerun.
     # -------------------------------------------------------------
+    _reply_turn_stage("visual", answer)
     if explicit_visual_request and str(answer or "").strip():
         try:
             processing_overlay.empty()
@@ -6384,6 +6479,7 @@ def _reply(user_text: str, student_record: dict | None = None):
         )
         print("=================================================\n", flush=True)
 
+    _reply_turn_stage("message_assembly")
     timings["visual_plan"] = time.perf_counter() - t0
 
     visual_type = visual_plan.get("visual_type", "none")
@@ -6577,6 +6673,8 @@ def _reply(user_text: str, student_record: dict | None = None):
     st.session_state.chat_history.append(
         assistant_message
     )
+    st.session_state["_reply_turn"]["committed"] = True
+    _reply_turn_stage("reply_committed")
 
     # The reviewed workflow owns scaffold progression. In
     # curriculum_grounding.apply_workflow_outcome(), a transition advances the
@@ -6660,6 +6758,7 @@ def _reply(user_text: str, student_record: dict | None = None):
     # -----------------------------
     t0 = time.perf_counter()
 
+    _reply_turn_stage("signals_and_learning_record")
     use_fast_signals = os.getenv(
         "MATHBRIDGE_FAST_SIGNALS",
         "1"
@@ -6775,6 +6874,7 @@ def _reply(user_text: str, student_record: dict | None = None):
     # -----------------------------
     t0 = time.perf_counter()
 
+    _reply_turn_stage("save_session")
     _save_student_session_state(student_id)
 
     timings["save_state"] = time.perf_counter() - t0
@@ -6797,6 +6897,7 @@ def _reply(user_text: str, student_record: dict | None = None):
     st.session_state.last_timings = dict(timings)
     print("TIMINGS:", timings)
 
+    _reply_turn_stage("complete")
     st.rerun()
 
 
