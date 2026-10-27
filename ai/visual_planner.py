@@ -750,9 +750,42 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
     def bounds(x, y, w, h):
         if w <= 0 or h <= 0 or x < vx or y < vy or x+w > vx+vw or y+h > vy+vh:
             raise ValueError('replacement outside canvas')
+    # Shared whole sizes apply only to an explicitly declared comparison.
+    # Do not infer relationships between unrelated figures on the same canvas.
+    specs = [dict(s) if isinstance(s,dict) else s for s in specs]
+    comparisons = {}
+    for item in specs[:12]:
+        if isinstance(item,dict) and isinstance(item.get('comparison_id'),str) and item['comparison_id']:
+            comparisons.setdefault((item.get('kind'),item['comparison_id']),[]).append(item)
+    for (kind,_), group in comparisons.items():
+        try:
+            if kind == 'fraction_bars':
+                units=[]; heights=[]
+                for item in group:
+                    counts=[max(1,math.ceil(integer(b,'numerator')/integer(b,'denominator',1,100))) for b in item['bars']]
+                    gap=number(item,'whole_gap'); width=number(item,'width'); height=number(item,'height')
+                    if min(width,height)<=0 or gap<0: raise ValueError('invalid_shared_whole')
+                    count=max(counts)
+                    if count>1 and gap==0: gap=min(height*.2,width/(count*10))
+                    units.append((width-(count-1)*gap)/count); heights.append(height)
+                unit=min(units); height=min(heights)
+                if any(item.get('whole_shape')=='square' for item in group): unit=min(unit,height)
+                if unit<=0: raise ValueError('invalid_shared_whole')
+                for item in group:
+                    item['_shared_unit']=unit; item['_shared_height']=height
+            elif kind == 'fraction_circle':
+                radius=min(number(item,'r') for item in group)
+                if radius<=0: raise ValueError('invalid_shared_radius')
+                for item in group: item['r']=radius
+        except (TypeError,ValueError,KeyError,OverflowError):
+            diagnostics.append({'status':'skipped','kind':kind,'reason':'invalid_shared_whole_metadata'})
+    # Run label placement after geometry; a moved ball must not invalidate
+    # an earlier label repair. Preserve order within each phase.
+    label_kinds={'label_box_fit','label_circle_clearance'}
+    specs=sorted(specs[:12],key=lambda item:isinstance(item,dict) and item.get('kind') in label_kinds)
     actions = []
     used = set()
-    for spec in specs[:12]:
+    for spec in specs:
         if not isinstance(spec, dict):
             diagnostics.append({"status": "skipped", "reason": "metadata_not_object"})
             continue
@@ -760,7 +793,7 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
         kind = spec.get('kind')
         record = {"kind": kind, "target_id": ident, "status": "skipped", "reason": "unsupported_or_invalid_metadata"}
         diagnostics.append(record)
-        if not isinstance(ident, str) or ident in used or ident in unsafe_ids:
+        if not isinstance(ident, str) or (ident in used and kind not in label_kinds) or ident in unsafe_ids:
             record['reason'] = 'missing_duplicate_or_transformed_target'
             continue
         nodes = by_id.get(ident, [])
@@ -780,50 +813,56 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                     raise ValueError('fraction_not_representable_by_whole_cells')
                 if len(nodes) != 1 or nodes[0].tag.rsplit('}', 1)[-1] != 'g':
                     raise ValueError('missing_or_duplicate_grid_group')
-                ids = spec['cell_ids']
-                if (not isinstance(ids, list) or len(ids) != total
-                        or any(not isinstance(k, str) or not k for k in ids)
-                        or len(set(ids)) != total):
-                    raise ValueError('invalid_grid_cell_ids')
-                owned = {id(el) for el in nodes[0].iter()}
-                cells = []
-                sizes = []
-                positions = []
-                for key in ids:
-                    matches = by_id.get(key, [])
-                    if len(matches) != 1 or key in unsafe_ids:
-                        raise ValueError('missing_duplicate_or_transformed_cell')
-                    el = matches[0]
-                    if (id(el) not in owned or el.tag.rsplit('}', 1)[-1] != 'rect'
-                            or any(a in el.attrib for a in ('style', 'class', 'rx', 'ry'))):
-                        raise ValueError('unsupported_grid_cell')
-                    x, y, w, h = (number(el.attrib, k) for k in ('x', 'y', 'width', 'height'))
-                    if min(w, h) <= 0:
-                        raise ValueError('invalid_cell_size')
-                    cells.append(el); sizes.append((w, h)); positions.append((x, y))
-                w, h = sizes[0]
-                if any(not math.isclose(a, w) or not math.isclose(b, h) for a, b in sizes):
-                    raise ValueError('unequal_grid_cells')
-                xs = sorted(set(x for x, y in positions))
-                ys = sorted(set(y for x, y in positions))
-                if (len(xs) != columns or len(ys) != rows
-                        or positions != [(x, y) for y in ys for x in xs]
-                        or any(b-a < w-1e-6 for a, b in zip(xs, xs[1:]))
-                        or any(b-a < h-1e-6 for a, b in zip(ys, ys[1:]))):
-                    raise ValueError('invalid_grid_cell_order_or_overlap')
-                fill = color(spec)
-                empty = color({'fill': spec['empty_fill']})
-                if fill.lower() == empty.lower():
+                target = nodes[0]
+                # Only a dedicated, plain cell group is owned by this repair.
+                # Derive its envelope from real cells, not model-generated IDs.
+                cells = list(target)
+                if (not cells or set(target.attrib) != {'id'} or any(
+                    el.tag.rsplit('}', 1)[-1] != 'rect' or len(el)
+                    or any(a in el.attrib for a in ('style','class','transform','rx','ry'))
+                    for el in cells)):
+                    raise ValueError('grid_contains_unowned_content')
+                boxes = [tuple(number(el.attrib,k) for k in ('x','y','width','height')) for el in cells]
+                if any(min(w,h)<=0 for x,y,w,h in boxes):
+                    raise ValueError('invalid_cell_size')
+                x=min(b[0] for b in boxes); y=min(b[1] for b in boxes)
+                right=max(a+c for a,b,c,d0 in boxes); bottom=max(b+d0 for a,b,c,d0 in boxes)
+                # Require a complete regular observed lattice before recovering
+                # from a missing/wrong ID list or a wrong row/column count.
+                xs=sorted(set(b[0] for b in boxes)); ys=sorted(set(b[1] for b in boxes))
+                cw,ch=boxes[0][2:]
+                if (len(boxes)!=len(xs)*len(ys) or len(set((b[0],b[1]) for b in boxes))!=len(boxes)
+                    or any(not math.isclose(b[2],cw) or not math.isclose(b[3],ch) for b in boxes)
+                    or any(not math.isclose(b-a,cw) for a,b in zip(xs,xs[1:]))
+                    or any(not math.isclose(b-a,ch) for a,b in zip(ys,ys[1:]))):
+                    raise ValueError('ambiguous_grid_geometry')
+                fill=color(spec); empty=color({'fill':spec['empty_fill']})
+                if fill.lower()==empty.lower():
                     raise ValueError('indistinguishable_grid_fills')
-                desired = [fill if i < shaded else empty for i in range(total)]
-                if all(el.get('fill', '').lower() == value.lower() for el, value in zip(cells, desired)):
-                    record.update(status='unchanged', reason='grid_fills_already_correct')
-                    continue
-                for el, value in zip(cells, desired):
-                    el.set('fill', value)
-                used.add(ident)
-                actions.append(f'fraction_grid:{ident}')
-                record.update(status='applied', reason='grid_fills_corrected', shaded_cells=shaded, total_cells=total)
+                # Preserve envelope and all labels outside this owned group.
+                w=(right-x)/columns; h=(bottom-y)/rows
+                rebuilt=[]
+                for i in range(total):
+                    attrs={'x':str(x+(i%columns)*w),'y':str(y+(i//columns)*h),
+                           'width':str(w),'height':str(h),'fill':fill if i<shaded else empty}
+                    for key in ('stroke','stroke-width','stroke-opacity'):
+                        if key in cells[0].attrib: attrs[key]=cells[0].get(key)
+                    rebuilt.append(ElementTree.Element(ns+'rect',attrs))
+                pad=number({'stroke':cells[0].get('stroke-width','1')},'stroke')
+                if pad<0: raise ValueError('invalid_grid_stroke')
+                target[:]=rebuilt
+                # Extend the SVG viewport only when the recovered grid extends
+                # outside it; never squeeze cells or remove a row to make it fit.
+                pad=max(pad,1.0)
+                nx=min(vx,x-pad); ny=min(vy,y-pad)
+                nr=max(vx+vw,right+pad); nb=max(vy+vh,bottom+pad)
+                if (nx,ny,nr-nx,nb-ny)!=(vx,vy,vw,vh):
+                    vx,vy,vw,vh=nx,ny,nr-nx,nb-ny
+                    root.set('viewBox',f'{vx:g} {vy:g} {vw:g} {vh:g}')
+                by_id.clear(); unsafe_ids.clear(); index(root)
+                used.add(ident); actions.append(f'fraction_grid:{ident}')
+                record.update(status='applied',reason='grid_structure_and_fills_reconciled',
+                              shaded_cells=shaded,total_cells=total)
             except (TypeError, ValueError, KeyError, OverflowError) as exc:
                 record['reason'] = str(exc)
             continue
@@ -839,6 +878,8 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                 box = json.loads(label.get('data-local-label-box')) if label.get('data-local-label-box') else spec['label_box']
                 x,y,w,h = (number(box,k) for k in ('x','y','width','height'))
                 rx,ry,rw,rh = (number(spec['move_region'],k) for k in ('x','y','width','height'))
+                rr=min(rx+rw,vx+vw); rb=min(ry+rh,vy+vh)
+                rx=max(rx,vx); ry=max(ry,vy); rw=rr-rx; rh=rb-ry
                 bounds(rx,ry,rw,rh)
                 if min(w,h) <= 0:
                     raise ValueError('invalid_label_box')
@@ -893,6 +934,8 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                     raise ValueError('invalid_label_box')
                 region=spec['move_region']
                 rx,ry,rw,rh=(number(region,k) for k in ('x','y','width','height'))
+                rr=min(rx+rw,vx+vw); rb=min(ry+rh,vy+vh)
+                rx=max(rx,vx); ry=max(ry,vy); rw=rr-rx; rh=rb-ry
                 bounds(rx,ry,rw,rh)
                 ox, oy = number(label.attrib, 'x'), number(label.attrib, 'y')
                 gap = number(spec, 'clearance')
@@ -925,6 +968,7 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                 candidates = [(min(max(x,rx),rx+rw-w),min(max(y,ry),ry+rh-h))]
                 for cx,cy,r in circles:
                     candidates.extend([(cx-r-w,y),(cx+r,y),(x,cy-r-h),(x,cy+r)])
+                candidates=[(min(max(xx,rx),rx+rw-w),min(max(yy,ry),ry+rh-h)) for xx,yy in candidates]
                 candidates.sort(key=lambda p:(p[0]-x)**2+(p[1]-y)**2)
                 dest = next(((xx,yy) for xx,yy in candidates if rx<=xx and ry<=yy and xx+w<=rx+rw and yy+h<=ry+rh and not hits(xx,yy)),None)
                 if dest is None:
@@ -1085,7 +1129,10 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                 wholes=max(max(1,math.ceil(n/d)) for n,d,_ in values)
                 if wholes>1 and whole_gap==0:
                     whole_gap=min(h*.2,w/(wholes*10))
-                unit=(w-(wholes-1)*whole_gap)/wholes
+                unit=spec.get('_shared_unit',(w-(wholes-1)*whole_gap)/wholes)
+                h=spec.get('_shared_height',h)
+                if spec.get('whole_shape') == 'square':
+                    unit=min(unit,h); h=unit
                 if unit<=0:
                     raise ValueError('insufficient_whole_width')
                 for row,(n,d,fill) in enumerate(values):
@@ -1153,6 +1200,17 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                 for attrs,endpoints in guides:
                     attrs.update(x1=str(px(endpoints[0][0])),y1=str(py(endpoints[0][1])),x2=str(px(endpoints[1][0])),y2=str(py(endpoints[1][1])))
                     children.append(ElementTree.Element(ns+'line',attrs))
+                if owns_frame and spec.get('projection_guides') == 'axes':
+                    # The same Tutor response explicitly requested projections;
+                    # compute their endpoints from the given points and scale.
+                    def has_guide(a,b):
+                        return any(all(math.isclose(u,v,abs_tol=1e-6) for p,q in zip((a,b),pair) for u,v in zip(p,q))
+                                   for _,ends in guides for pair in (ends,list(reversed(ends))))
+                    for gx,gy,_ in values:
+                        if gx != 0 and not has_guide((gx,gy),(0,gy)):
+                            add('line',x1=px(gx),y1=py(gy),x2=px(0),y2=py(gy),stroke='#718096',stroke_width=1,stroke_dasharray='4 4')
+                        if gy != 0 and not has_guide((gx,gy),(gx,0)):
+                            add('line',x1=px(gx),y1=py(gy),x2=px(gx),y2=py(0),stroke='#718096',stroke_width=1,stroke_dasharray='4 4')
                 for x,y,label in values:
                     if not xmin<=x<=xmax or not ymin<=y<=ymax:
                         raise ValueError('point outside explicit range')
