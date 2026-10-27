@@ -2774,6 +2774,7 @@ def render():
 
         st.write("")
 
+        _recover_pending_reply()
         interruption = st.session_state.get("_reply_interruption", {})
         if interruption.get("student_id") == student_id:
             if interruption.get("has_reply"):
@@ -3212,6 +3213,7 @@ def _on_student_change():
         return
 
 
+    _recover_pending_reply()
     _save_student_session_state(old_student_id)
 
 
@@ -4745,7 +4747,7 @@ def _reply_turn_stage(stage: str, checkpoint: str | None = None):
     }), flush=True)
 
 
-def _preserve_interrupted_reply(turn: dict, exc: BaseException):
+def _preserve_interrupted_reply(turn: dict):
     # A normal rerun at the end of a successful turn is not an interruption.
     if turn.get("stage") == "complete":
         return
@@ -4775,37 +4777,62 @@ def _preserve_interrupted_reply(turn: dict, exc: BaseException):
     # additional database writes or model calls. Other learning state stays as-is.
     cache = st.session_state.setdefault("student_session_cache", {})
     cache.setdefault(turn["student_id"], {})["chat_history"] = [dict(m) for m in history]
-    print("[CHAT_TURN_INTERRUPTED]", json.dumps({
+    print("[CHAT_TURN_RECOVERED]", json.dumps({
         "turn_id": turn["id"], "stage": turn["stage"],
-        "exception_type": type(exc).__name__,
         "reply_preserved": bool(has_reply or turn.get("checkpoint")),
-        "frames": [{"file": f.filename, "line": f.lineno, "function": f.name}
-                   for f in traceback.extract_tb(exc.__traceback__)],
     }), flush=True)
 
 
+def _recover_pending_reply():
+    """Called on a fresh run, when session-state access is safe again."""
+    turn = st.session_state.get("_reply_turn")
+    if not isinstance(turn, dict):
+        return
+    if turn.get("student_id") != st.session_state.get("active_student_id", "alex"):
+        return
+    if turn.get("stage") != "complete":
+        _preserve_interrupted_reply(turn)
+    # Clear only after recovery succeeded. If this run is also interrupted,
+    # the next run can finish recovery without duplicating transcript entries.
+    st.session_state.pop("_reply_turn", None)
+
+
+def _log_reply_interruption(turn: dict, exc: BaseException):
+    # Do not call ANY Streamlit API here, including session_state.get/pop.
+    # STOP remains pending and would interrupt that API access a second time.
+    if turn.get("stage") != "complete":
+        print("[CHAT_TURN_INTERRUPTED]", json.dumps({
+            "turn_id": turn["id"], "stage": turn["stage"],
+            "exception_type": type(exc).__name__,
+            "checkpoint_available": bool(turn.get("checkpoint")),
+            "frames": [{"file": f.filename, "line": f.lineno, "function": f.name}
+                       for f in traceback.extract_tb(exc.__traceback__)],
+        }), flush=True)
+
+
 def _reply(user_text: str, student_record: dict | None = None):
+    _recover_pending_reply()
     turn = {
         "id": uuid.uuid4().hex, "student_id": st.session_state.get("active_student_id", "alex"),
         "user_text": user_text, "history_start": len(st.session_state.get("chat_history", [])),
         "started": time.perf_counter(), "stage": "start", "checkpoint": "",
     }
+    # Store before the first operation that can yield to a Stop request.
     st.session_state["_reply_turn"] = turn
-    st.session_state.pop("_reply_interruption", None)
-    _reply_turn_stage("start")
     try:
+        st.session_state.pop("_reply_interruption", None)
+        _reply_turn_stage("start")
         _run_reply_turn(user_text, student_record=student_record)
     except Exception as exc:
-        _preserve_interrupted_reply(turn, exc)
-        # Render the preserved transcript and interruption notice. Do not retry.
+        _log_reply_interruption(turn, exc)
+        # Ordinary failure: request only a UI rerun, not a model retry.
+        # The next render recovers from the already stored turn.
         st.rerun()
     except BaseException as exc:
-        # Streamlit Stop/Rerun exceptions are control flow, not ordinary errors.
-        # Keep the checkpoint but re-raise so cancellation remains effective.
-        _preserve_interrupted_reply(turn, exc)
+        _log_reply_interruption(turn, exc)
         raise
-    finally:
-        st.session_state.pop("_reply_turn", None)
+    # No finally cleanup: Stop also interrupts session_state.pop(). A normal
+    # completion is marked complete and cleared on the next render instead.
 
 
 def _run_reply_turn(user_text: str, student_record: dict | None = None):
@@ -7081,6 +7108,10 @@ def _end_session():
 
 def _start_new_session():
     student_id = st.session_state.active_student_id
+
+    # An explicit new session must not resurrect a stopped turn from the old one.
+    st.session_state.pop("_reply_turn", None)
+    st.session_state.pop("_reply_interruption", None)
 
     st.session_state.chat_history = []
     st.session_state.signals = {}
