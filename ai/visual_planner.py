@@ -781,8 +781,9 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
             diagnostics.append({'status':'skipped','kind':kind,'reason':'invalid_shared_whole_metadata'})
     # Run label placement after geometry; a moved ball must not invalidate
     # an earlier label repair. Preserve order within each phase.
-    label_kinds={'label_box_fit','label_circle_clearance'}
-    specs=sorted(specs[:12],key=lambda item:isinstance(item,dict) and item.get('kind') in label_kinds)
+    label_kinds={'label_box_fit','label_circle_clearance','label_object_clearance'}
+    specs=sorted(specs[:12],key=lambda item: (2 if item.get('kind') in label_kinds else 1 if item.get('kind')=='object_frame_fit' else 0) if isinstance(item,dict) else 0)
+    object_boxes = {}
     actions = []
     used = set()
     for spec in specs:
@@ -865,6 +866,112 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                               shaded_cells=shaded,total_cells=total)
             except (TypeError, ValueError, KeyError, OverflowError) as exc:
                 record['reason'] = str(exc)
+            continue
+        if kind in {'object_slot_layout', 'object_frame_fit', 'label_object_clearance'}:
+            # Explicit ownership and conservative bounds come from the same Tutor
+            # response. Never classify a path or infer a mathematical unit here.
+            try:
+                def rect(data):
+                    values=tuple(number(data,k) for k in ('x','y','width','height'))
+                    if min(values[2:])<=0: raise ValueError('invalid_object_box')
+                    return values
+                def one(node_id, tag):
+                    matches=by_id.get(node_id,[])
+                    if len(matches)!=1 or node_id in unsafe_ids:
+                        raise ValueError('missing_duplicate_or_transformed_object')
+                    node=matches[0]
+                    if node.tag.rsplit('}',1)[-1]!=tag or any(k in node.attrib for k in ('style','class','transform')):
+                        raise ValueError('unsupported_object_positioning')
+                    return node
+                def inside(box,region):
+                    x,y,w,h=box; rx,ry,rw,rh=region
+                    return rx<=x and ry<=y and x+w<=rx+rw and y+h<=ry+rh
+                def overlap(a,b,gap=0):
+                    x,y,w,h=a; xx,yy,ww,hh=b
+                    return x<xx+ww+gap and xx<x+w+gap and y<yy+hh+gap and yy<y+h+gap
+                def objects(entries):
+                    if not isinstance(entries,list) or not 1<=len(entries)<=100:
+                        raise ValueError('missing_object_bounds')
+                    result=[]; ids=set()
+                    for entry in entries:
+                        oid=entry['id']
+                        if not isinstance(oid,str) or oid in ids: raise ValueError('duplicate_object_bounds')
+                        ids.add(oid)
+                        obj=one(oid,'g')
+                        if oid not in object_boxes and any(n.tag.rsplit('}',1)[-1] not in {'g','path','rect','circle','ellipse','line','polygon','polyline'} or any(k in n.attrib for k in ('transform','style','class','clip-path','mask','filter')) for n in obj.iter()):
+                            raise ValueError('unsupported_object_contents')
+                        result.append((obj,object_boxes.get(oid,rect(entry['box'])),entry))
+                    return result
+                if kind=='object_slot_layout':
+                    owner=one(ident,'g')
+                    if spec.get('meaning')!='counted_same_unit': raise ValueError('object_scale_not_count_semantics')
+                    entries=objects(spec['objects'])
+                    if len(entries)!=integer(spec,'count',1,100): raise ValueError('object_count_mismatch')
+                    if {id(n) for n in owner} != {id(n) for n,_,_ in entries}:
+                        raise ValueError('object_owner_mismatch')
+                    slots=[rect(e['slot']) for _,_,e in entries]
+                    gap=number(spec,'clearance')
+                    if gap<0: raise ValueError('negative_clearance')
+                    for i,slot in enumerate(slots):
+                        bounds(*slot)
+                        if any(overlap(slot,other,gap) for other in slots[:i]): raise ValueError('object_slots_overlap')
+                    # One common width; each silhouette retains its own aspect ratio.
+                    # Never enlarge an object simply to fill available space.
+                    width=min(min(b[2],s[2],s[3]*b[2]/b[3]) for (_,b,_),s in zip(entries,slots))
+                    pending=[]
+                    for (obj,box,entry),slot in zip(entries,slots):
+                        x,y,w,h=box; sx,sy,sw,sh=slot
+                        scale=width/w; nw,nh=w*scale,h*scale
+                        nx,ny=sx+(sw-nw)/2,sy+(sh-nh)/2
+                        pending.append((obj,box,(nx,ny,nw,nh),scale))
+                    for obj,box,new,scale in pending:
+                        if all(abs(a-b)<1e-6 for a,b in zip(box,new)): continue
+                        # Transform only the object's children; preserve identity and
+                        # artwork, never replace themed drawings with generic balls.
+                        wrapper=ElementTree.Element(ns+'g',{'transform':f'translate({new[0]:.12g} {new[1]:.12g}) scale({scale:.12g}) translate({-box[0]:.12g} {-box[1]:.12g})'})
+                        wrapper.extend(list(obj));obj[:]=[wrapper]
+                        object_boxes[obj.get('id')]=new
+                    changed=any(any(abs(a-b)>1e-6 for a,b in zip(box,new)) for _,box,new,_ in pending)
+                    record.update(status='applied' if changed else 'unchanged',reason='same_unit_objects_fitted_to_slots')
+                elif kind=='object_frame_fit':
+                    frame=one(ident,'rect')
+                    if spec.get('role')!='decorative_group_frame': raise ValueError('frame_is_not_decorative')
+                    entries=objects(spec['objects'])
+                    pad=number(spec,'padding'); region=rect(spec['reserved_region']);bounds(*region)
+                    if pad<0: raise ValueError('negative_padding')
+                    left=min(b[0] for _,b,_ in entries)-pad;top=min(b[1] for _,b,_ in entries)-pad
+                    right=max(b[0]+b[2] for _,b,_ in entries)+pad;bottom=max(b[1]+b[3] for _,b,_ in entries)+pad
+                    old=rect(frame.attrib)
+                    desired=(min(left,old[0]),min(top,old[1]),max(right,old[0]+old[2])-min(left,old[0]),max(bottom,old[1]+old[3])-min(top,old[1]))
+                    if not inside(desired,region): raise ValueError('frame_has_no_reserved_space')
+                    changed=desired!=old
+                    for key,value in zip(('x','y','width','height'),desired): frame.set(key,str(value))
+                    record.update(status='applied' if changed else 'unchanged',reason='decorative_frame_encloses_objects')
+                else:
+                    label=one(ident,'text')
+                    if len(label) or any(k in label.attrib for k in ('rotate','dx','dy')): raise ValueError('unsupported_text_positioning')
+                    box=rect(json.loads(label.get('data-local-label-box')) if label.get('data-local-label-box') else spec['label_box'])
+                    region=rect(spec['move_region']);bounds(*region)
+                    entries=objects(spec['objects']);gap=number(spec,'clearance')
+                    if gap<0: raise ValueError('negative_clearance')
+                    x,y,w,h=box;rx,ry,rw,rh=region
+                    if w>rw or h>rh: raise ValueError('label_requires_box_fit_first')
+                    xs=[x,rx,rx+rw-w];ys=[y,ry,ry+rh-h]
+                    for _,(bx,by,bw,bh),_ in entries:
+                        xs.extend([bx-gap-w,bx+bw+gap]);ys.extend([by-gap-h,by+bh+gap])
+                    candidates=[(xx,yy,w,h) for xx in xs for yy in ys]
+                    candidates.sort(key=lambda b:(b[0]-x)**2+(b[1]-y)**2)
+                    dest=next((b for b in candidates if inside(b,region) and not any(overlap(b,ob,gap) for _,ob,_ in entries)),None)
+                    if dest is None: raise ValueError('no_local_object_clearance_position')
+                    ox,oy=number(label.attrib,'x'),number(label.attrib,'y')
+                    changed=dest!=box
+                    label.set('x',str(ox+dest[0]-x));label.set('y',str(oy+dest[1]-y))
+                    label.set('data-local-label-box',json.dumps(dict(zip(('x','y','width','height'),dest))))
+                    record.update(status='applied' if changed else 'unchanged',reason='label_clears_complete_objects')
+                if changed:
+                    actions.append(f'{kind}:{ident}');used.add(ident)
+            except (TypeError,ValueError,KeyError,OverflowError) as exc:
+                record.update(status='skipped',reason=str(exc))
             continue
         if kind == 'label_box_fit':
             # The model supplies measured/conservative bounds and reserved space;
