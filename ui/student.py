@@ -3575,6 +3575,25 @@ def _reference_visual_context(visuals):
     }
 
 
+def _hint_for_selected_visual(answer, response_payload, visual_plan):
+    """Select same-call scene wording only for its accepted SVG.
+
+    Keep neutral/validated feedback for fallback, missing images and answer
+    attempts. No keyword substitution, inference from SVG, or model call.
+    """
+    if (not visual_plan.get("needs_visual")
+            or visual_plan.get("generated_by") != "LLM Tutor SVG"
+            or response_payload.get("is_answer_attempt")
+            or response_payload.get("should_stop_hinting")):
+        return answer
+    hint = visual_plan.get("matched_hint")
+    base = visual_plan.get("hint_base_answer")
+    if (isinstance(hint, str) and hint.strip()
+            and isinstance(base, str) and base.strip() and answer == base):
+        return hint.strip()
+    return answer
+
+
 def _same_svg_content(left, right):
     from xml.etree import ElementTree as ET
     def signature(svg):
@@ -6395,6 +6414,9 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
                         candidate["representation_type"] = raw_candidate.get("representation_type") or "freeform"
                         candidate["visual_variant_id"] = raw_candidate.get("visual_variant_id") or ""
                         candidate["visual_summary"] = raw_candidate.get("visual_summary") or ""
+                        # Only the selected Tutor candidate owns this paired hint.
+                        candidate["matched_hint"] = raw_candidate.get("matched_hint") or ""
+                        candidate["hint_base_answer"] = raw_candidate.get("hint_base_answer") or ""
                         visual_plan = candidate
                 else:
                     candidate = {"needs_visual": False, "reason": "Tutor returned an already displayed SVG."}
@@ -6555,6 +6577,9 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
             flush=True,
         )
         print("=================================================\n", flush=True)
+
+    if free_mode_visual_turn:
+        answer = _hint_for_selected_visual(answer, response_payload, visual_plan)
 
     _reply_turn_stage("message_assembly")
     timings["visual_plan"] = time.perf_counter() - t0
