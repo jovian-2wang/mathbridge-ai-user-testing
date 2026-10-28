@@ -377,10 +377,10 @@ def get_context_profile(student: dict | None) -> dict:
         },
         "interests": _as_list(
             profile.get("interests")
-        ) or ["basketball", "baking", "games"],
+        ) if profile.get("personalization_mode") != "original" else [],
         "real_world_contexts": _as_list(
             profile.get("real_world_contexts")
-        ) or ["shopping", "food", "sports", "classroom supplies"],
+        ) if profile.get("personalization_mode") != "original" else [],
         "learning_needs": _as_list(
             profile.get("learning_needs")
         ) or ["word problems", "fractions", "unit rates"],
@@ -443,8 +443,8 @@ def build_contextualization_context(
         f"- Language preference: {learner['language_preference']}",
         f"- Math confidence: {learner['math_confidence']}",
         f"- Learning style: {', '.join(learner['learning_style'])}",
-        f"- Interests: {', '.join(profile['interests'])}",
-        f"- Preferred real-life contexts: {', '.join(profile['real_world_contexts'])}",
+        f"- Interests: {', '.join(profile['interests']) or 'none supplied'}",
+        f"- Preferred real-life contexts: {', '.join(profile['real_world_contexts']) or 'none supplied'}",
         f"- Learning needs: {', '.join(profile['learning_needs'])}",
         f"- Curriculum scope: Grade {curriculum_scope['grade']}, {curriculum_scope['unit']}",
         f"- Current objective: {curriculum_scope['current_objective']}",
@@ -456,7 +456,8 @@ def build_contextualization_context(
         "Context selection rule:",
         f"- Detected problem context: {problem_context['context_label']} ({problem_context['source']})",
         "- If the problem already has a clear real-life scenario, keep that scenario and do not force a different learner-preference context.",
-        "- If the problem is abstract or underspecified, choose a familiar context from the learner profile.",
+        "- If the problem is abstract or underspecified, use a supplied learner preference only when it supports the math. If none is supplied, use a clear neutral mathematical model; do not invent learner interests or claim a generic example is their preference.",
+        "- An explicit scene requested in the current question may still be used even when there are no saved preferences.",
         "",
         "Use this context to adapt examples, wording, visuals, and scaffolds only when it naturally supports the math.",
         "Keep the tutoring curriculum-aligned, student-friendly, and Socratic.",
@@ -517,8 +518,8 @@ def summarize_context_used(
     curriculum_scope = profile["curriculum_scope"]
     problem_context = detect_problem_context(current_problem)
 
-    profile_contexts = profile["real_world_contexts"]
-    profile_context_text = ", ".join(profile_contexts) or "general real-life examples"
+    profile_contexts = profile["real_world_contexts"] or profile["interests"]
+    profile_context_text = ", ".join(profile_contexts) or "none supplied"
 
     if selected_context:
         real_world_context = selected_context
@@ -533,12 +534,17 @@ def summarize_context_used(
             f"Used the problem's own {problem_context['context_label']} context instead of forcing a learner-preference context. "
             f"Learner preferences remain available for examples if the problem becomes abstract."
         )
-    else:
-        real_world_context = profile_contexts[0] if profile_contexts else "general real-life examples"
+    elif profile_contexts:
+        real_world_context = profile_contexts[0]
         context_source = "learner profile"
         decision = (
             f"The problem is abstract or underspecified, so the tutor may use the learner's preferred context '{real_world_context}' if it clarifies the math."
         )
+
+    else:
+        real_world_context = "neutral mathematical model"
+        context_source = "no learner preference"
+        decision = "No learner preference was supplied; preserve the mathematics without inventing a personal interest."
 
     return {
         "learner_context": (
