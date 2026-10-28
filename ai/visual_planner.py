@@ -1344,6 +1344,46 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
     return ElementTree.tostring(root, encoding='unicode'), actions
 
 
+def record_svg_stages(stages: Mapping[str, str], **metadata: Any) -> None:
+    """Temporary SVG evidence capture; never modify output or invoke a model."""
+    try:
+        import base64
+        import hashlib
+        import uuid
+        import zlib
+        from datetime import datetime, timezone
+
+        if not any(isinstance(value, str) and value.strip() for value in stages.values()):
+            return
+        trace_id = uuid.uuid4().hex
+        record = {
+            "trace_id": trace_id,
+            "captured_at": datetime.now(timezone.utc).isoformat(),
+            "stages": dict(stages),
+            "sha256": {name: hashlib.sha256(value.encode("utf-8")).hexdigest()
+                       for name, value in stages.items()},
+            "metadata": metadata,
+        }
+        encoded = json.dumps(record, ensure_ascii=False).encode("utf-8")
+        try:
+            fd, path = tempfile.mkstemp(prefix="mathbridge-svg-stages-", suffix=".json")
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(encoded)
+        except Exception:
+            path = None
+        # Bounded lines keep full SVGs retrievable from the cloud log download.
+        data = base64.b64encode(zlib.compress(encoded)).decode("ascii")
+        chunks = [data[i:i + 2000] for i in range(0, len(data), 2000)]
+        for index, chunk in enumerate(chunks):
+            print("[SVG_STAGE_TRACE]", json.dumps({
+                "trace_id": trace_id, "part": index + 1, "parts": len(chunks),
+                "encoding": "zlib+base64", "saved_path": path, "data": chunk,
+            }), flush=True)
+    except Exception:
+        # Even unavailable disk/log output must leave the drawing path unchanged.
+        pass
+
+
 def validate_visual_candidate(
     payload: dict[str, Any],
     hint_level: int = 0,
@@ -1358,12 +1398,21 @@ def validate_visual_candidate(
     except Exception as exc:
         return _safe_no_visual(f"Tutor SVG normalization failed safely: {exc}")
     if not normalized.get("needs_visual"):
+        record_svg_stages({"candidate_input": str(payload.get("svg") or "")},
+                          outcome="no_visual", reason=normalized.get("reason"))
         return normalized
 
     svg = str((normalized.get("visual_data") or {}).get("svg") or "")
     diagnostics = []
     repaired, actions = _complete_local_geometry(svg, payload.get("local_geometry"), diagnostics)
     normalized["visual_data"]["svg"] = _clean_svg(repaired)
+    record_svg_stages({
+        "candidate_input": str(payload.get("svg") or ""),
+        "after_normalization_cleanup": svg,
+        "after_local_repair": repaired,
+        "after_final_cleanup": normalized["visual_data"]["svg"],
+    }, local_geometry=payload.get("local_geometry"),
+       local_repair_actions=actions, local_repair_diagnostics=diagnostics)
     normalized["local_repair_actions"] = actions
     normalized["local_repair_diagnostics"] = diagnostics
     print('[TUTOR_LOCAL_REPAIR]', json.dumps({

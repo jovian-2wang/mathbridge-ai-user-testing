@@ -1421,6 +1421,14 @@ def _safe_answer_from_malformed_json(raw: str) -> str:
 def _normalize_tutor_visual_candidate(raw_candidate: Any) -> dict[str, Any] | None:
     if not isinstance(raw_candidate, dict):
         return None
+    try:
+        from ai.visual_planner import record_svg_stages
+        record_svg_stages({
+            "tutor_parsed_svg": str(raw_candidate.get("svg") or ""),
+            "tutor_normalized_svg": str(raw_candidate.get("svg") or "").strip()[:120_000],
+        })
+    except Exception:
+        pass
     raw_visible_relations = raw_candidate.get("visible_relations")
     return {
         "show_visual": (
