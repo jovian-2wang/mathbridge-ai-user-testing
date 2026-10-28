@@ -4589,6 +4589,11 @@ def _fast_signals_from_turn(
 
 
 def _render_svg(svg: str, height: int = 360) -> None:
+    try:
+        from ai.visual_planner import record_svg_stages
+        record_svg_stages({"render_input": svg}, iframe_height=height)
+    except Exception:
+        pass
     components.html(
         svg,
         height=height,
