@@ -76,30 +76,33 @@ def _visual_disclosure_relation_ids() -> str:
     return ""
 
 
-_TEXTBOOK_REPLY_LAYOUT = """Textbook paragraph layout (same Tutor response):
-- Use a short textbook-style explanation with blank lines between paragraphs.
-  For first-time concept teaching: explain the relevant meaning in 1-2 sentences,
-  then give one concrete example in a separate paragraph, then ask ONE question.
-  Use short, localized Markdown headings where helpful; keep the total concise.
-  For repeated explanation or redraw requests, explain only the new view or the
-  current difficulty; do not repeat a definition already understood.
-- For instructional math responses, put the exact standalone delimiter
-  <!-- mathbridge:question --> immediately before the final question/action.
-  Everything before it is the explanation/example; everything after it is the
-  single learner task. Use it once, on its own line. The UI inserts the available
-  diagram there. Do not include a picture placeholder or invent a visible image.
-  For bilingual replies, place both translations of each explanation paragraph
-  together, separated by blank lines, retaining the required English:/Español:/中文: language prefixes; place both translations of the ONE final
-  task after the delimiter. They are the same task, not two different questions.
-- Apply this paragraph structure and delimiter to BOTH answer and matched_hint
-  (including alternative matched_hint values). The matched_hint example and
-  question must refer to that candidate's actual objects, numbers, units and
-  mathematical relationships. If a different-number worked example is used,
-  clearly identify it and keep its diagram and learner question consistent.
-  Use current problem facts and the learner's actual preferences where suitable;
-  do not force objects onto coordinate axes or geometric area diagrams.
-- Non-instructional replies, correctness confirmations, and completion messages
-  need no definition/example or delimiter. Never add a task when told to stop.
+_TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor call:
+- For an instructional math reply, answer is an object with explanation, example,
+  and question. Each field is an object with en, es, zh string fields. Fill only
+  the requested response languages; leave other languages empty. Never put a
+  whole bilingual reply in a single language field. The language mode selects
+  which fields to fill; its whole-message English/Spanish/Chinese text template
+  does NOT apply inside this structured object.
+- explanation: explain the relevant definition or meaning in 1-2 short sentences.
+  example: give one concrete, concise illustration of that idea in 1-2 sentences.
+  question: ask ONE learner task based on the example/diagram. Its translations
+  must ask the same task. Do not put questions or learner instructions in the
+  explanation or example fields. Do not reveal a protected answer.
+- On a repeated explanation or redraw, explain the new view or the learner's
+  specific difficulty; omit an already-understood definition or redundant
+  example by using empty fields. Do not mechanically repeat a lesson.
+- visual_output.matched_hint uses the SAME object structure and response
+  languages. Bind its example and question to the actual SVG scene, quantities,
+  units and relations. answer remains useful with a fallback image or no image.
+  The displayed explanation, example and question must come from ONE version;
+  never mix the neutral answer with pieces of another candidate's hint.
+- The UI places the selected picture after the example and before the question.
+  Do NOT output layout delimiters, HTML comments, picture placeholders, language
+  prefixes or section headings inside the fields; the application adds them.
+- Keep subject routing, answer checking and completed-problem behavior unchanged.
+  For non-instructional replies or brief correctness confirmations, answer may
+  remain a plain string and matched_hint may be empty. Do not add an exercise
+  after a completion message. Do not generate an extra diagram or model call.
 """
 
 
@@ -268,7 +271,7 @@ Important completion rule:
   Do not automatically start another question or problem.
 
 Return ONLY valid JSON:
-{{"answer": "student-facing response", "teaching_approach_used": "brief abstract approach summary for instructional responses; otherwise empty string", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math", "subject_domain": "math | platform_help | non_math", "grade_scope": {{"request_type": "new_math_request | current_problem_followup | non_math | unclear", "scope_status": "within_scope | above_scope | unclear | not_applicable", "confidence": "high | medium | low", "estimated_min_grade": null, "reason": "short routing reason"}}, "visual_support_recommended": true, "visual_representation_hint": "none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_comparison | fraction_operation | coordinate_plane | geometry_schematic | freeform", "visual_semantics": {{"ordered_colors": ["semantic color of the first compared quantity", "semantic color of the second compared quantity"]}}, "visual_disclosure_policy": {{"student_action": "next learner action without its result", "protected_relations": ["IDs from the supplied disclosure relation list"], "answer_status": "withheld | revealed | not_applicable"}}, "visual_output": {{"show_visual": false, "svg": "", "caption": "", "matched_hint": "", "reason": "", "reveals_answer": false, "representation_type": "", "visual_variant_id": "", "visual_summary": "", "visible_relations": [], "alternatives": []}}, "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown", "course_action_evidence": []}}
+{{"answer": {{"explanation": {{"en": "", "es": "", "zh": ""}}, "example": {{"en": "", "es": "", "zh": ""}}, "question": {{"en": "", "es": "", "zh": ""}}}}, "teaching_approach_used": "brief abstract approach summary for instructional responses; otherwise empty string", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math", "subject_domain": "math | platform_help | non_math", "grade_scope": {{"request_type": "new_math_request | current_problem_followup | non_math | unclear", "scope_status": "within_scope | above_scope | unclear | not_applicable", "confidence": "high | medium | low", "estimated_min_grade": null, "reason": "short routing reason"}}, "visual_support_recommended": true, "visual_representation_hint": "none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_comparison | fraction_operation | coordinate_plane | geometry_schematic | freeform", "visual_semantics": {{"ordered_colors": ["semantic color of the first compared quantity", "semantic color of the second compared quantity"]}}, "visual_disclosure_policy": {{"student_action": "next learner action without its result", "protected_relations": ["IDs from the supplied disclosure relation list"], "answer_status": "withheld | revealed | not_applicable"}}, "visual_output": {{"show_visual": false, "svg": "", "caption": "", "matched_hint": {{"explanation": {{"en": "", "es": "", "zh": ""}}, "example": {{"en": "", "es": "", "zh": ""}}, "question": {{"en": "", "es": "", "zh": ""}}}}, "reason": "", "reveals_answer": false, "representation_type": "", "visual_variant_id": "", "visual_summary": "", "visible_relations": [], "alternatives": []}}, "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown", "course_action_evidence": []}}
 
 Visual-support recommendation:
 - ``visual_support_recommended`` is a PEDAGOGICAL recommendation, not a copy of
@@ -485,7 +488,7 @@ EVIDENCE:
 - This signal is never mastery or misconception confirmation.
 
 Return ONLY valid JSON:
-{{"answer":"student-facing response","teaching_approach_used":"brief abstract approach summary for instructional responses; otherwise empty string","student_intent":"answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math","subject_domain":"math | platform_help | non_math","grade_scope":{{"request_type":"new_math_request | current_problem_followup | non_math | unclear","scope_status":"within_scope | above_scope | unclear | not_applicable","confidence":"high | medium | low","estimated_min_grade":null,"reason":"short routing reason"}},"visual_support_recommended":true,"visual_representation_hint":"none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_comparison | fraction_operation | coordinate_plane | geometry_schematic | freeform","visual_semantics":{{"ordered_colors":[]}},"visual_disclosure_policy":{{"student_action":"next learner action without its result","protected_relations":["IDs from the supplied disclosure relation list"],"answer_status":"withheld | revealed | not_applicable"}},"visual_output":{{"show_visual":false,"svg":"","caption":"","matched_hint":"","reason":"","reveals_answer":false,"representation_type":"","visual_variant_id":"","visual_summary":"","visible_relations":[],"alternatives":[]}},"selected_visual_id":"","selected_vocabulary_ids":[],"possible_misconception_id":"","curriculum_evidence_signal":"correct | incorrect | unknown"}}
+{{"answer":{{"explanation": {{"en": "", "es": "", "zh": ""}}, "example": {{"en": "", "es": "", "zh": ""}}, "question": {{"en": "", "es": "", "zh": ""}}}},"teaching_approach_used":"brief abstract approach summary for instructional responses; otherwise empty string","student_intent":"answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math","subject_domain":"math | platform_help | non_math","grade_scope":{{"request_type":"new_math_request | current_problem_followup | non_math | unclear","scope_status":"within_scope | above_scope | unclear | not_applicable","confidence":"high | medium | low","estimated_min_grade":null,"reason":"short routing reason"}},"visual_support_recommended":true,"visual_representation_hint":"none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_comparison | fraction_operation | coordinate_plane | geometry_schematic | freeform","visual_semantics":{{"ordered_colors":[]}},"visual_disclosure_policy":{{"student_action":"next learner action without its result","protected_relations":["IDs from the supplied disclosure relation list"],"answer_status":"withheld | revealed | not_applicable"}},"visual_output":{{"show_visual":false,"svg":"","caption":"","matched_hint":{{"explanation": {{"en": "", "es": "", "zh": ""}}, "example": {{"en": "", "es": "", "zh": ""}}, "question": {{"en": "", "es": "", "zh": ""}}}},"reason":"","reveals_answer":false,"representation_type":"","visual_variant_id":"","visual_summary":"","visible_relations":[],"alternatives":[]}},"selected_visual_id":"","selected_vocabulary_ids":[],"possible_misconception_id":"","curriculum_evidence_signal":"correct | incorrect | unknown"}}
 """
 
 
@@ -1158,7 +1161,7 @@ def _build_messages(
             "line, fraction bar, circle, or other specific layout in the prose.\n"
             "The visual_output object must contain exactly these fields: "
             "show_visual (boolean), svg (string), caption (string), reason "
-            "(string), matched_hint (string), reveals_answer (boolean), representation_type (string), "
+            "(string), matched_hint (structured explanation/example/question object), reveals_answer (boolean), representation_type (string), "
             "visual_variant_id (string), "
             "visual_summary (string), visible_relations (array of supplied IDs), "
             "local_geometry (array of local repair descriptors), and alternatives (always an empty array).\n"
@@ -1200,13 +1203,13 @@ def _build_messages(
             "the true coordinate mapping. Personalization must not distort mathematical geometry. "
             "If a themed object would make the math unclear, use a clear mathematical model "
             "and describe that model honestly.\n"
-            "Keep answer as a concise representation-neutral hint for the same math and next "
+            "Keep answer as a concise structured representation-neutral explanation, example and next "
             "learner action. It must remain valid with a course image, local fallback or no image; "
             "do not mention objects chosen only for the generated SVG or claim an image is visible. "
             "Put the matching scene-specific version in visual_output.matched_hint, using the "
             "same required response languages and the same hint level, facts and next action "
             "as answer, without additional solution steps or an answer verdict. This version "
-            "will be used only when this SVG is actually selected. Keep it concise; use an "
+            "will be used only when this SVG is actually selected. Keep its structured fields concise; use an "
             "empty string when no scene-specific wording is needed or show_visual is false. "
             "Do not claim the image has already appeared: describe the scene or analogy directly.\n"
             "When the SVG uses a concrete scene, provide a nonempty matched_hint that names "
@@ -1446,6 +1449,40 @@ def _safe_answer_from_malformed_json(raw: str) -> str:
     return answer.strip()
 
 
+def _format_instruction_sections(value: Any) -> str:
+    """Convert same-call structured content to the existing persisted text format.
+
+    The internal boundary is application-owned, not requested from the model.
+    Legacy strings remain readable; missing sections never trigger another call.
+    """
+    if isinstance(value, str):
+        return value.strip()
+    if not isinstance(value, dict):
+        return ""
+    languages = (
+        ("en", "English", ("Concept", "Example", "Your turn")),
+        ("es", "Español", ("Concepto", "Ejemplo", "Tu turno")),
+        ("zh", "中文", ("概念", "例子", "你来试试")),
+    )
+    sections = []
+    for index, key in enumerate(("explanation", "example", "question")):
+        section = value.get(key)
+        paragraphs = []
+        if isinstance(section, dict):
+            for code, label, headings in languages:
+                content = section.get(code)
+                if isinstance(content, str) and content.strip():
+                    content = content.replace("<!-- mathbridge:question -->", "").strip()
+                    if content:
+                        paragraphs.append(f"**{label}: {headings[index]}**\n\n{content}")
+        sections.append("\n\n".join(paragraphs))
+    before = "\n\n".join(part for part in sections[:2] if part)
+    question = sections[2]
+    if before and question:
+        return before + "\n\n<!-- mathbridge:question -->\n\n" + question
+    return before or question
+
+
 def _normalize_tutor_visual_candidate(raw_candidate: Any) -> dict[str, Any] | None:
     if not isinstance(raw_candidate, dict):
         return None
@@ -1466,12 +1503,7 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any) -> dict[str, Any] | No
         ),
         "svg": str(raw_candidate.get("svg") or "").strip()[:120_000],
         "caption": str(raw_candidate.get("caption") or "").strip(),
-        "matched_hint": (
-            raw_candidate["matched_hint"].strip()
-            if isinstance(raw_candidate.get("matched_hint"), str)
-            and len(raw_candidate["matched_hint"]) <= 4000
-            else ""
-        ),
+        "matched_hint": _format_instruction_sections(raw_candidate.get("matched_hint")),
         "local_geometry": raw_candidate.get("local_geometry") if isinstance(raw_candidate.get("local_geometry"), list) else [],
         "reason": str(raw_candidate.get("reason") or "").strip()[:300],
         "reveals_answer": (
@@ -1522,7 +1554,7 @@ def _parse_json_response(raw_content: Any) -> dict[str, Any]:
     if not isinstance(parsed, dict):
         parsed = {}
 
-    answer = str(parsed.get("answer") or "").strip()
+    answer = _format_instruction_sections(parsed.get("answer"))
     if not answer:
         answer = _safe_answer_from_malformed_json(cleaned)
     if not answer:
