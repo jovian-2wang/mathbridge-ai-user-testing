@@ -376,9 +376,21 @@ def _show_center_processing_overlay():
 
 
 
+def _split_instruction_for_visual(text: str) -> tuple[str, str]:
+    """Use the same-call layout delimiter, never infer questions from wording."""
+    value = str(text or "")
+    marker = "<!-- mathbridge:question -->"
+    if value.count(marker) != 1:
+        return value.replace(marker, "\n\n"), ""
+    explanation, question = (part.strip() for part in value.split(marker, 1))
+    if not explanation or not question:
+        return value.replace(marker, "\n\n"), ""
+    return explanation, question
+
+
 def _student_chat_markdown(text: str) -> str:
     """Render chat text without treating currency dollar signs as LaTeX."""
-    value = str(text or "")
+    value = str(text or "").replace("<!-- mathbridge:question -->", "\n\n")
     return re.sub(r"(?<!\\)\$(?=\d)", r"\\$", value)
 
 
@@ -2785,25 +2797,12 @@ def render():
 
         for message_index, message in enumerate(st.session_state.chat_history):
             with st.chat_message(message["role"]):
-                st.markdown(_student_chat_markdown(message["content"]))
-
-                # Voice belongs to MathBridge-generated content, not the
-                # learner's own typed chat messages. Preserve specialized kinds
-                # when present; otherwise every assistant response is a normal
-                # spoken instruction.
-                if message.get("role") == "assistant":
-                    voice_kind = str(
-                        message.get("voice_kind") or "instruction"
-                    ).strip() or "instruction"
-
-                    render_listen_control(
-                        message.get("content", ""),
-                        key=f"{student_id}_{message_index}",
-                        kind=voice_kind,
-                        language_preference=voice_language,
-                        auto_read_enabled=voice_auto_read,
-                        student_id=student_id,
-                    )
+                explanation, learner_question = (
+                    _split_instruction_for_visual(message["content"])
+                    if message.get("role") == "assistant"
+                    else (message["content"], "")
+                )
+                st.markdown(_student_chat_markdown(explanation))
 
                 visual_type = message.get("visual_type", "none")
                 visual_data = message.get("visual_data", {})
@@ -2851,6 +2850,27 @@ def render():
                             ),
                             use_container_width=True,
                         )
+                if learner_question:
+                    st.markdown(_student_chat_markdown(learner_question))
+
+                # Voice belongs to MathBridge-generated content, not the
+                # learner's own typed chat messages. Preserve specialized kinds
+                # when present; otherwise every assistant response is a normal
+                # spoken instruction.
+                if message.get("role") == "assistant":
+                    voice_kind = str(
+                        message.get("voice_kind") or "instruction"
+                    ).strip() or "instruction"
+
+                    render_listen_control(
+                        str(message.get("content", "")).replace("<!-- mathbridge:question -->", "\n\n"),
+                        key=f"{student_id}_{message_index}",
+                        kind=voice_kind,
+                        language_preference=voice_language,
+                        auto_read_enabled=voice_auto_read,
+                        student_id=student_id,
+                    )
+
         # A correct answer is a real stopping point. Continuing is opt-in.
         if st.session_state.get("problem_solved", False):
             st.markdown("**What would you like to do next?**")
