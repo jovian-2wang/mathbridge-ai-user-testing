@@ -794,6 +794,10 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
         kind = spec.get('kind')
         record = {"kind": kind, "target_id": ident, "status": "skipped", "reason": "unsupported_or_invalid_metadata"}
         diagnostics.append(record)
+        if kind == 'coordinate_points':
+            # Roll back coordinate reconstruction: retain the Tutor SVG as drawn.
+            record.update(status='unchanged', reason='coordinate_repair_disabled_preserve_original')
+            continue
         if not isinstance(ident, str) or (ident in used and kind not in label_kinds) or ident in unsafe_ids:
             record['reason'] = 'missing_duplicate_or_transformed_target'
             continue
