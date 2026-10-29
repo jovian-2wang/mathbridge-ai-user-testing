@@ -76,6 +76,33 @@ def _visual_disclosure_relation_ids() -> str:
     return ""
 
 
+_TEXTBOOK_REPLY_LAYOUT = """Textbook paragraph layout (same Tutor response):
+- Use a short textbook-style explanation with blank lines between paragraphs.
+  For first-time concept teaching: explain the relevant meaning in 1-2 sentences,
+  then give one concrete example in a separate paragraph, then ask ONE question.
+  Use short, localized Markdown headings where helpful; keep the total concise.
+  For repeated explanation or redraw requests, explain only the new view or the
+  current difficulty; do not repeat a definition already understood.
+- For instructional math responses, put the exact standalone delimiter
+  <!-- mathbridge:question --> immediately before the final question/action.
+  Everything before it is the explanation/example; everything after it is the
+  single learner task. Use it once, on its own line. The UI inserts the available
+  diagram there. Do not include a picture placeholder or invent a visible image.
+  For bilingual replies, place both translations of each explanation paragraph
+  together, separated by blank lines, retaining the required English:/Español:/中文: language prefixes; place both translations of the ONE final
+  task after the delimiter. They are the same task, not two different questions.
+- Apply this paragraph structure and delimiter to BOTH answer and matched_hint
+  (including alternative matched_hint values). The matched_hint example and
+  question must refer to that candidate's actual objects, numbers, units and
+  mathematical relationships. If a different-number worked example is used,
+  clearly identify it and keep its diagram and learner question consistent.
+  Use current problem facts and the learner's actual preferences where suitable;
+  do not force objects onto coordinate axes or geometric area diagrams.
+- Non-instructional replies, correctness confirmations, and completion messages
+  need no definition/example or delimiter. Never add a task when told to stop.
+"""
+
+
 _SYSTEM_STRUCTURED = """\
 You are MathBridge, a patient K–12 math tutor.
 
@@ -164,7 +191,7 @@ First-turn unsolved-problem rule:
 Student-facing teaching style:
 - Do NOT make the response a bare one-line question. A student who asks for help
   should learn one small piece of mathematics from the response.
-- Usually use 3-5 short, child-friendly sentences. Keep it focused, not a lecture.
+- Keep the reply concise and child-friendly.
 - CLARITY RULE — attach the meaning/label to numbers whenever the problem names
   quantities. Do not write an unlabeled statement such as "2 for every 3" when
   the quantities are apples and oranges. Write "2 apples for every 3 oranges."
@@ -941,6 +968,7 @@ def _build_messages(
         curriculum_context=context,
         visual_disclosure_relation_ids=_visual_disclosure_relation_ids(),
     )
+    system += "\n\n" + _TEXTBOOK_REPLY_LAYOUT
     # The untracked template has no curriculum_context placeholder. Keep the
     # already-loaded profile visible there too, without duplicating it in the
     # structured template or loading another profile/model.
