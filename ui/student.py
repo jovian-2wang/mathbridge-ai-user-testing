@@ -377,14 +377,14 @@ def _show_center_processing_overlay():
 
 
 def _split_instruction_for_visual(text: str) -> tuple[str, str, str]:
-    """Place the shared visual between English and translated teaching text."""
+    """Insert the visual before the English question, then finish with translation."""
     value = str(text or "")
     question_marker = "<!-- mathbridge:question -->"
     translation_marker = "<!-- mathbridge:translation -->"
     if value.count(question_marker) > 1 or value.count(translation_marker) > 1:
         return value.replace(question_marker, "\n\n").replace(translation_marker, "\n\n"), "", ""
-    before, separator, question = value.partition(question_marker)
-    english, _, translation = before.partition(translation_marker)
+    before, _, translation = value.partition(translation_marker)
+    english, _, question = before.partition(question_marker)
     return english.strip(), translation.strip(), question.strip()
 
 
@@ -2850,11 +2850,11 @@ def render():
                             ),
                             use_container_width=True,
                         )
-                if translated_explanation:
-                    st.markdown(_student_chat_markdown(translated_explanation))
-
                 if learner_question:
                     st.markdown(_student_chat_markdown(learner_question))
+
+                if translated_explanation:
+                    st.markdown(_student_chat_markdown(translated_explanation))
 
                 # Voice belongs to MathBridge-generated content, not the
                 # learner's own typed chat messages. Preserve specialized kinds
