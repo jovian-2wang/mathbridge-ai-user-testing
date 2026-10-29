@@ -377,7 +377,7 @@ def _show_center_processing_overlay():
 
 
 def _split_instruction_for_visual(text: str) -> tuple[str, str]:
-    """Use the same-call layout delimiter, never infer questions from wording."""
+    """Read the application-owned section boundary; keep legacy replies readable."""
     value = str(text or "")
     marker = "<!-- mathbridge:question -->"
     if value.count(marker) != 1:
