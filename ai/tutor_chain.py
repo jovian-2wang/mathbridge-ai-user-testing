@@ -96,7 +96,8 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
   units and relations. answer remains useful with a fallback image or no image.
   The displayed explanation, example and question must come from ONE version;
   never mix the neutral answer with pieces of another candidate's hint.
-- The UI places the selected picture after the example and before the question.
+- The UI shows the complete English explanation/example, then the picture, then
+  the translated explanation/example, then the final task in both languages.
   Do NOT output layout delimiters, HTML comments, picture placeholders, language
   prefixes or section headings inside the fields; the application adds them.
 - Keep subject routing, answer checking and completed-problem behavior unchanged.
@@ -1464,23 +1465,35 @@ def _format_instruction_sections(value: Any) -> str:
         ("es", "Español", ("Concepto", "Ejemplo", "Tu turno")),
         ("zh", "中文", ("概念", "例子", "你来试试")),
     )
-    sections = []
-    for index, key in enumerate(("explanation", "example", "question")):
-        section = value.get(key)
+    explanations = []
+    questions = []
+    for code, label, headings in languages:
         paragraphs = []
-        if isinstance(section, dict):
-            for code, label, headings in languages:
-                content = section.get(code)
-                if isinstance(content, str) and content.strip():
-                    content = content.replace("<!-- mathbridge:question -->", "").strip()
-                    if content:
-                        paragraphs.append(f"**{label}: {headings[index]}**\n\n{content}")
-        sections.append("\n\n".join(paragraphs))
-    before = "\n\n".join(part for part in sections[:2] if part)
-    question = sections[2]
-    if before and question:
-        return before + "\n\n<!-- mathbridge:question -->\n\n" + question
-    return before or question
+        for index, key in enumerate(("explanation", "example", "question")):
+            section = value.get(key)
+            content = section.get(code) if isinstance(section, dict) else None
+            if not isinstance(content, str):
+                continue
+            for marker in ("<!-- mathbridge:question -->", "<!-- mathbridge:translation -->"):
+                content = content.replace(marker, "")
+            if not content.strip():
+                continue
+            paragraph = f"**{label}: {headings[index]}**\n\n{content.strip()}"
+            if key == "question":
+                questions.append(paragraph)
+            else:
+                paragraphs.append(paragraph)
+        if paragraphs:
+            explanations.append((code, "\n\n".join(paragraphs)))
+    english = "\n\n".join(text for code, text in explanations if code == "en")
+    translation = "\n\n".join(text for code, text in explanations if code != "en")
+    before = english
+    if translation:
+        before += "\n\n<!-- mathbridge:translation -->\n\n" + translation
+    question = "\n\n".join(questions)
+    if question:
+        return (before + "\n\n<!-- mathbridge:question -->\n\n" + question).strip()
+    return before.strip()
 
 
 def _normalize_tutor_visual_candidate(raw_candidate: Any) -> dict[str, Any] | None:

@@ -400,9 +400,75 @@ def _parse_json(raw_content: str) -> dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
+def _repair_text_coordinate_words(svg: str) -> str:
+    """Normalize unambiguous English number words in text x/y attributes only.
+
+    No placement inference: valid SVG lengths, lists, geometry and text content
+    stay untouched. Unsupported or ambiguous phrases are left unchanged.
+    """
+    small = dict(zip(
+        "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(),
+        range(20),
+    ))
+    tens = dict(zip("twenty thirty forty fifty sixty seventy eighty ninety".split(), range(20, 100, 10)))
+
+    def under_hundred(words):
+        if len(words) == 1:
+            return small.get(words[0], tens.get(words[0]))
+        if len(words) == 2 and words[0] in tens and words[1] in small and 1 <= small[words[1]] <= 9:
+            return tens[words[0]] + small[words[1]]
+        return None
+
+    def integer_words(words):
+        if len(words) >= 2 and words[0] in small and 1 <= small[words[0]] <= 9 and words[1] == 'hundred':
+            remainder = words[2:]
+            if not remainder:
+                return small[words[0]] * 100
+            if remainder[0] == 'and':
+                remainder = remainder[1:]
+            tail = under_hundred(remainder)
+            return small[words[0]] * 100 + tail if tail is not None and tail > 0 else None
+        return under_hundred(words)
+
+    def numeric_word_value(raw):
+        phrase = raw.strip().lower()
+        if phrase.startswith(('-', '+')) or phrase.endswith('-') or '--' in phrase:
+            return None
+        words = phrase.replace('-', ' ').split()
+        sign = ''
+        if words and words[0] in ('minus', 'negative'):
+            sign = '-'
+            words = words[1:]
+        if not words:
+            return None
+        decimal = []
+        if 'point' in words:
+            if words.count('point') != 1:
+                return None
+            split = words.index('point')
+            decimal = words[split+1:]
+            words = words[:split]
+            if not decimal or any(word not in small or small[word] > 9 for word in decimal):
+                return None
+        value = integer_words(words)
+        if value is None:
+            return None
+        return sign + str(value) + ('.' + ''.join(str(small[word]) for word in decimal) if decimal else '')
+
+    def repair_tag(match):
+        def repair_attribute(attr):
+            value = numeric_word_value(attr.group(3))
+            if value is None:
+                return attr.group(0)
+            return attr.group(1) + attr.group(2) + value + attr.group(2)
+        return re.sub(r"(\s[xy]\s*=\s*)([\"'])([^\"']*)\2", repair_attribute, match.group(0))
+
+    return re.sub(r"<text\b[^>]*>", repair_tag, svg)
+
+
 def _clean_svg(svg: str) -> str:
     """
-    Security cleanup only.
+    Security cleanup and unambiguous text-coordinate syntax normalization.
     This does not decide the math content or visual type.
     """
     svg = str(svg or "").strip()
@@ -475,7 +541,7 @@ def _clean_svg(svg: str) -> str:
             flags=re.IGNORECASE,
         )
 
-    return svg.strip()
+    return _repair_text_coordinate_words(svg.strip())
 
 def _extract_svg_text_nodes(svg: str) -> list[dict]:
     nodes = []
