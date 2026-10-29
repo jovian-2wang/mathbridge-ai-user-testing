@@ -92,12 +92,16 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
   specific difficulty; omit an already-understood definition or redundant
   example by using empty fields. Do not mechanically repeat a lesson.
 - visual_output.matched_hint uses the SAME object structure and response
-  languages. Bind its example and question to the actual SVG scene, quantities,
+  languages. For the first explanation, include all three nonempty sections,
+  including a concrete example, in both answer and matched_hint. Bind its example and question to the actual SVG scene, quantities,
   units and relations. answer remains useful with a fallback image or no image.
   The displayed explanation, example and question must come from ONE version;
   never mix the neutral answer with pieces of another candidate's hint.
 - The UI shows the complete English explanation/example, then the picture, then
-  the translated explanation/example, then the final task in both languages.
+  the English question. ONLY THEN show the selected second language as complete
+  definition, example/diagram explanation, and question paragraphs. Never add a
+  third language. The saved response language mode controls this selection.
+  Captions also use only the selected languages.
   Do NOT output layout delimiters, HTML comments, picture placeholders, language
   prefixes or section headings inside the fields; the application adds them.
 - Keep subject routing, answer checking and completed-problem behavior unchanged.
@@ -1450,7 +1454,7 @@ def _safe_answer_from_malformed_json(raw: str) -> str:
     return answer.strip()
 
 
-def _format_instruction_sections(value: Any) -> str:
+def _format_instruction_sections(value: Any, response_language: str | None = None) -> str:
     """Convert same-call structured content to the existing persisted text format.
 
     The internal boundary is application-owned, not requested from the model.
@@ -1465,10 +1469,18 @@ def _format_instruction_sections(value: Any) -> str:
         ("es", "Español", ("Concepto", "Ejemplo", "Tu turno")),
         ("zh", "中文", ("概念", "例子", "你来试试")),
     )
-    explanations = []
-    questions = []
+    mode = normalize_language_preference(response_language)
+    selected = {"en"}
+    if mode == "English/Chinese":
+        selected.add("zh")
+    elif mode == "English/Spanish":
+        selected.add("es")
+    english = []
+    english_question = []
+    translation = []
     for code, label, headings in languages:
-        paragraphs = []
+        if code not in selected:
+            continue
         for index, key in enumerate(("explanation", "example", "question")):
             section = value.get(key)
             content = section.get(code) if isinstance(section, dict) else None
@@ -1479,24 +1491,21 @@ def _format_instruction_sections(value: Any) -> str:
             if not content.strip():
                 continue
             paragraph = f"**{label}: {headings[index]}**\n\n{content.strip()}"
-            if key == "question":
-                questions.append(paragraph)
+            if code != "en":
+                translation.append(paragraph)
+            elif key == "question":
+                english_question.append(paragraph)
             else:
-                paragraphs.append(paragraph)
-        if paragraphs:
-            explanations.append((code, "\n\n".join(paragraphs)))
-    english = "\n\n".join(text for code, text in explanations if code == "en")
-    translation = "\n\n".join(text for code, text in explanations if code != "en")
-    before = english
+                english.append(paragraph)
+    result = "\n\n".join(english)
+    if english_question:
+        result += "\n\n<!-- mathbridge:question -->\n\n" + "\n\n".join(english_question)
     if translation:
-        before += "\n\n<!-- mathbridge:translation -->\n\n" + translation
-    question = "\n\n".join(questions)
-    if question:
-        return (before + "\n\n<!-- mathbridge:question -->\n\n" + question).strip()
-    return before.strip()
+        result += "\n\n<!-- mathbridge:translation -->\n\n" + "\n\n".join(translation)
+    return result.strip()
 
 
-def _normalize_tutor_visual_candidate(raw_candidate: Any) -> dict[str, Any] | None:
+def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str | None = None) -> dict[str, Any] | None:
     if not isinstance(raw_candidate, dict):
         return None
     try:
@@ -1516,7 +1525,7 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any) -> dict[str, Any] | No
         ),
         "svg": str(raw_candidate.get("svg") or "").strip()[:120_000],
         "caption": str(raw_candidate.get("caption") or "").strip(),
-        "matched_hint": _format_instruction_sections(raw_candidate.get("matched_hint")),
+        "matched_hint": _format_instruction_sections(raw_candidate.get("matched_hint"), response_language),
         "local_geometry": raw_candidate.get("local_geometry") if isinstance(raw_candidate.get("local_geometry"), list) else [],
         "reason": str(raw_candidate.get("reason") or "").strip()[:300],
         "reveals_answer": (
@@ -1545,15 +1554,15 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any) -> dict[str, Any] | No
     }
 
 
-def _normalize_tutor_visual_output(raw_visual_output: Any) -> dict[str, Any]:
+def _normalize_tutor_visual_output(raw_visual_output: Any, response_language: str | None = None) -> dict[str, Any]:
     if not isinstance(raw_visual_output, dict):
         raw_visual_output = {}
-    visual_output = _normalize_tutor_visual_candidate(raw_visual_output) or {}
+    visual_output = _normalize_tutor_visual_candidate(raw_visual_output, response_language) or {}
     visual_output["alternatives"] = []
     return visual_output
 
 
-def _parse_json_response(raw_content: Any) -> dict[str, Any]:
+def _parse_json_response(raw_content: Any, response_language: str | None = None) -> dict[str, Any]:
     raw = str(raw_content or "").strip()
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE)
     try:
@@ -1567,7 +1576,7 @@ def _parse_json_response(raw_content: Any) -> dict[str, Any]:
     if not isinstance(parsed, dict):
         parsed = {}
 
-    answer = _format_instruction_sections(parsed.get("answer"))
+    answer = _format_instruction_sections(parsed.get("answer"), response_language)
     if not answer:
         answer = _safe_answer_from_malformed_json(cleaned)
     if not answer:
@@ -1654,7 +1663,7 @@ def _parse_json_response(raw_content: Any) -> dict[str, Any]:
     raw_visual_output = (
         raw_visual_output if isinstance(raw_visual_output, dict) else {}
     )
-    visual_output = _normalize_tutor_visual_output(raw_visual_output)
+    visual_output = _normalize_tutor_visual_output(raw_visual_output, response_language)
 
     return {
         "answer": answer,
@@ -1870,7 +1879,7 @@ def _call_tutor(
             support_request_context=support_request_context,
         )
         raw = llm.invoke(tutor_messages).content
-        payload = _parse_json_response(raw)
+        payload = _parse_json_response(raw, response_language)
         payload["_tutor_prompt_chars"] = sum(
             len(str(getattr(message, "content", "") or ""))
             for message in tutor_messages
