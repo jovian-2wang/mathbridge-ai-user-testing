@@ -376,21 +376,21 @@ def _show_center_processing_overlay():
 
 
 
-def _split_instruction_for_visual(text: str) -> tuple[str, str]:
-    """Read the application-owned section boundary; keep legacy replies readable."""
+def _split_instruction_for_visual(text: str) -> tuple[str, str, str]:
+    """Place the shared visual between English and translated teaching text."""
     value = str(text or "")
-    marker = "<!-- mathbridge:question -->"
-    if value.count(marker) != 1:
-        return value.replace(marker, "\n\n"), ""
-    explanation, question = (part.strip() for part in value.split(marker, 1))
-    if not explanation or not question:
-        return value.replace(marker, "\n\n"), ""
-    return explanation, question
+    question_marker = "<!-- mathbridge:question -->"
+    translation_marker = "<!-- mathbridge:translation -->"
+    if value.count(question_marker) > 1 or value.count(translation_marker) > 1:
+        return value.replace(question_marker, "\n\n").replace(translation_marker, "\n\n"), "", ""
+    before, separator, question = value.partition(question_marker)
+    english, _, translation = before.partition(translation_marker)
+    return english.strip(), translation.strip(), question.strip()
 
 
 def _student_chat_markdown(text: str) -> str:
     """Render chat text without treating currency dollar signs as LaTeX."""
-    value = str(text or "").replace("<!-- mathbridge:question -->", "\n\n")
+    value = str(text or "").replace("<!-- mathbridge:question -->", "\n\n").replace("<!-- mathbridge:translation -->", "\n\n")
     return re.sub(r"(?<!\\)\$(?=\d)", r"\\$", value)
 
 
@@ -2797,10 +2797,10 @@ def render():
 
         for message_index, message in enumerate(st.session_state.chat_history):
             with st.chat_message(message["role"]):
-                explanation, learner_question = (
+                explanation, translated_explanation, learner_question = (
                     _split_instruction_for_visual(message["content"])
                     if message.get("role") == "assistant"
-                    else (message["content"], "")
+                    else (message["content"], "", "")
                 )
                 st.markdown(_student_chat_markdown(explanation))
 
@@ -2850,6 +2850,9 @@ def render():
                             ),
                             use_container_width=True,
                         )
+                if translated_explanation:
+                    st.markdown(_student_chat_markdown(translated_explanation))
+
                 if learner_question:
                     st.markdown(_student_chat_markdown(learner_question))
 
@@ -2863,7 +2866,7 @@ def render():
                     ).strip() or "instruction"
 
                     render_listen_control(
-                        str(message.get("content", "")).replace("<!-- mathbridge:question -->", "\n\n"),
+                        str(message.get("content", "")).replace("<!-- mathbridge:question -->", "\n\n").replace("<!-- mathbridge:translation -->", "\n\n"),
                         key=f"{student_id}_{message_index}",
                         kind=voice_kind,
                         language_preference=voice_language,
@@ -4614,11 +4617,14 @@ def _render_svg(svg: str, height: int = 360) -> None:
         record_svg_stages({"render_input": svg}, iframe_height=height)
     except Exception:
         pass
-    components.html(
-        svg,
-        height=height,
-        scrolling=False,
+    # Fit the SVG viewport to its iframe without changing any drawing elements.
+    # The default body margin otherwise clips a 360px SVG inside a 360px frame.
+    document = (
+        '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden}'
+        'body>svg{display:block;width:100% !important;height:100% !important;'
+        'max-width:100%;max-height:100%}</style>' + svg
     )
+    components.html(document, height=height, scrolling=False)
 
 
 
