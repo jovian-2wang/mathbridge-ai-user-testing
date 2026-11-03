@@ -83,9 +83,14 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
   whole bilingual reply in a single language field. The language mode selects
   which fields to fill; its whole-message English/Spanish/Chinese text template
   does NOT apply inside this structured object.
-- explanation: explain the relevant definition or meaning in 1-2 short sentences.
-  example: give one concrete, concise illustration of that idea in 1-2 sentences.
-  question: ask ONE learner task based on the example/diagram. Its translations
+- explanation: explain the mathematical definition or meaning in 1-2 short
+  sentences, then connect it to the scene. Reading order alone is not a definition.
+  example: illustrate that meaning, not merely repeat the group labels or order.
+  A simpler example may use different given values, but explicitly introduce it
+  as an example and keep those values out of the current problem's diagram.
+  question: ask ONE achievable learner task about the current problem/diagram,
+  helping the learner use the concept rather than repeatedly identify a group.
+  Its translations
   must ask the same task. Do not put questions or learner instructions in the
   explanation or example fields. Do not reveal a protected answer.
 - On a repeated explanation or redraw, explain the new view or the learner's
@@ -93,8 +98,10 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
   example by using empty fields. Do not mechanically repeat a lesson.
 - visual_output.matched_hint uses the SAME object structure and response
   languages. For the first explanation, include all three nonempty sections,
-  including a concrete example, in both answer and matched_hint. Bind its example and question to the actual SVG scene, quantities,
-  units and relations. answer remains useful with a fallback image or no image.
+  including a concrete example, in both answer and matched_hint. Bind the
+  diagram explanation and question to the actual SVG facts; a separately marked
+  simpler example must illustrate the same concept and compatible scene/units.
+  answer remains useful with a fallback image or no image.
   The displayed explanation, example and question must come from ONE version;
   never mix the neutral answer with pieces of another candidate's hint.
 - The UI shows the complete English explanation/example, then the picture, then
@@ -1190,110 +1197,82 @@ def _build_messages(
                if previous_visual_summaries and visual_redraw_requested
                else "\n")
         )
-        system += (
-            "\nLEARNER INTERESTS — ONE SHARED SCENE FOR HINT AND SVG:\n"
-            "For explicitly framed analogies of abstract problems, these scene rules override "
-            "generic advice against introducing object labels; the original facts remain unchanged. "
-            "Use the supplied learner profile interests and preferred real-life contexts "
-            "when the problem is abstract or its objects are unspecified. Choose a familiar "
-            "object that naturally represents the mathematics; do not use a fixed interest-to-object "
-            "mapping or a fixed sequence of topics. An interest category is not itself a drawing. "
-            "Draw recognizable instances of the chosen object, not generic circles or bars merely "
-            "renamed with that object's label. Before constructing its SVG shapes, choose the "
-            "object's distinctive silhouette and a small number of identifying structural "
-            "features. Draw those features consistently on every instance at the displayed "
-            "scale; use paths or polygons where a generic circle or rectangle loses identity. "
-            "Color, a caption, or a decorative dot alone must not carry object identity. Keep "
-            "features attached to their owner so decorations cannot be mistaken for additional "
-            "counted objects. Avoid details too small to remain visible. For an optional analogy, "
-            "choose another recognizable object within the current interests if the intended "
-            "object cannot be depicted clearly with a few inline shapes; do not relabel an "
-            "ambiguous icon. This applies only to themed countable objects, never to standard "
-            "fraction sectors, coordinate points or mathematical bars. Do not replace an explicitly requested object, "
-            "given scenario, semantic color, coordinate, unit, or an approved course original "
-            "just to match an interest. A learner may explicitly request an alternative analogy.\n"
-            "Choose ONE scene for this turn before composing the hint and SVG. Keep object "
-            "identity, counts, labels, semantic colors, equal wholes, partitions and units "
-            "consistent across matched_hint, SVG and caption. For fractions, maintain equal "
-            "whole sizes and exact equal parts with the given shading; for coordinates retain "
-            "the true coordinate mapping. Personalization must not distort mathematical geometry. "
-            "If a themed object would make the math unclear, use a clear mathematical model "
-            "and describe that model honestly.\n"
-            "Keep answer as a concise structured representation-neutral explanation, example and next "
-            "learner action. It must remain valid with a course image, local fallback or no image; "
-            "do not mention objects chosen only for the generated SVG or claim an image is visible. "
-            "Put the matching scene-specific version in visual_output.matched_hint, using the "
-            "same required response languages and the same hint level, facts and next action "
-            "as answer, without additional solution steps or an answer verdict. This version "
-            "will be used only when this SVG is actually selected. Keep its structured fields concise; use an "
-            "empty string when no scene-specific wording is needed or show_visual is false. "
-            "Do not claim the image has already appeared: describe the scene or analogy directly.\n"
-            "When the SVG uses a concrete scene, provide a nonempty matched_hint that names "
-            "the actual depicted objects and explicitly connects them to this turn's learning "
-            "step. Do not refer only to 'first group' and 'second group' when naming the objects "
-            "would clarify what is compared. Use the same object order, units and mathematical "
-            "relationship as the SVG; do not introduce unseen objects or invent a student "
-            "preference. Counts or results must follow the same hint/disclosure level as answer. "
-            "If the picture is a standard coordinate or area/fraction model, refer to its actual "
-            "points, axes, equal wholes or sectors; do not force an interest object onto it. "
-            "No saved interests means no preference-based scene is required; a scene explicitly "
-            "requested by the learner or given by the problem still takes precedence.\n"
-            "On repeated drawing requests, current supplied learner interests and preferred "
-            "contexts remain the source for optional themed scenes. A request for another "
-            "picture, another familiar scene, or a different method does not by itself "
-            "request a new interest. These constraints take precedence over generic novelty "
-            "and object-variety advice above. Within the supplied interests, vary suitable "
-            "objects, arrangement, grouping or explanatory emphasis while preserving the "
-            "mathematics. Do not leave those interests merely because earlier pictures used "
-            "them; a new picture need not introduce a new topic. If no appropriate themed "
-            "variation fits, use a clear neutral mathematical model, not an unrelated theme. "
-            "Explicit objects or scenes requested by the learner, problem facts and course "
-            "originals still take precedence; coordinate, area and sector models need no "
-            "forced themed substitution.\n"
-            "Use previous visual summaries only to understand what was shown and avoid "
-            "repetition, not to infer or expand the learner's interests. An earlier off-interest "
-            "scene is not permission to continue it. Follow current supplied preferences over "
-            "historical themes; if none are supplied, do not infer saved interests from history. "
-            "Include the actual scene and objects in visual_summary, explaining their connection "
-            "to a supplied interest when used, or that the model is neutral or explicitly "
-            "requested. Keep this in the existing summary, without extra response fields. "
-            "Local geometry descriptors must match real geometry: do not mark a themed object "
-            "as count_circles, fraction_bars or fraction_circle if repair would replace its "
-            "identity with a generic shape. Use a descriptor only for a matching mathematical "
-            "subgroup, or use [] and preserve the drawing. This is the same Tutor request, "
-            "not a separate generation or checking call.\n"
-            "For countable themed objects, lay out each COMPLETE silhouette including stems, "
-            "leaves, wrappers and outlines inside its own nonoverlapping slot. Derive slot size "
-            "and row spacing from that silhouette and the available content area; reserve a "
-            "visible gap between slots. Keep a consistent object scale across compared groups "
-            "when objects represent the same unit. Preserve counts and semantic colors. "
-            "A decorative grouping frame must enclose all its objects, including the last row, "
-            "with padding; compute its extent from the full silhouettes, not their centers. "
-            "Use separate header, object and caption bands. Reserve header space using the "
-            "complete multilingual label. In each narrow group frame, put each language of "
-            "the heading on its own line rather than joining translations on one long line. "
-            "Reserve a header rectangle inset from the frame stroke on all sides, using "
-            "padding related to the heading's font size; text touching the frame is not a fit. "
-            "Allocate enough height for every line plus its ascenders and descenders before "
-            "placing objects below that band. Use centered text anchors within the available "
-            "header width and readable type; do not squeeze text with textLength or shrink "
-            "it to fit. Keep the full wording in the required languages, wrapping within each "
-            "language when needed. Give each plain heading text element a unique id and "
-            "provide the existing label_box_fit descriptor with its conservative label_box "
-            "and inset reserved move_region; supply word-preserving wrap_lines and line_height "
-            "if a line needs wrapping. Reserve this space during construction, not over the "
-            "objects. Fit all bands inside the viewBox. These are construction "
-            "instructions for this one SVG, not a new validation stage or retry.\n"
-            "When the learner says they do not understand, use their feedback and previous "
-            "hint/visual summaries to choose one smaller explanatory step. If the difficulty "
-            "is unspecified, do not invent a diagnosis: illustrate one concrete step and ask "
-            "one short question to locate the difficulty. Make that step visible through "
-            "grouping, alignment, correspondence or a focus cue appropriate to the mathematics. "
-            "Changing only the object name, theme or color does not count as a new explanation. "
-            "Keep the neutral answer and matched_hint on the same new step and record the "
-            "visible explanatory change in visual_summary. Do this within the existing reply; "
-            "generate only one SVG.\n"
-        )
+        system += """
+MATHEMATICS FIRST — ONE SHARED SCENE FOR HINT AND SVG:
+Use the current problem, approved course context and learning step to choose
+what the diagram must represent BEFORE choosing a theme. Preserve all given
+values, units, semantic colors, relationships and requested representations.
+A reference constrains its mathematics; it is not permission to import another
+problem's facts. Keep an explicit task scene or course original unless the
+learner requests an analogy; identify an analogy as such.
+
+Use only the CURRENT supplied interests for optional contextualization. Prior
+pictures guide variety, not the learner's preferences. Choose a natural scene
+within those interests, with no fixed interest-to-object mapping or topic cycle.
+Adapt to the mathematical role of the diagram:
+- Discrete counts/ratios: recognizable independent units may change appearance
+  and arrangement; preserve counts, group order and part-to-part/part-to-whole
+  meaning. Equal-sized icons are appropriate only when size is not a quantity.
+- Fractions: a whole may have a familiar context, but keep equal reference wholes,
+  equal partitions, exact shaded proportions and enough wholes for improper
+  fractions. Never substitute numerator/denominator counts of unrelated objects
+  for an area/length fraction. A continuous model must remain continuous.
+- Coordinates/number lines: interests may supply a location or measurement
+  context. Preserve actual mapping, origin, scale, directions, point values,
+  axis names, given units and meaningful guides. Do not invent physical units,
+  distances or real locations. Points stay at their mathematical positions;
+  optional icons must not obscure them or imply new points.
+- Length/area/geometry: contextualize what the measured figure represents while
+  preserving dimensions, angles, boundaries, perpendicular heights and the
+  relevant metric relationships. Keep decoration separate from measured shapes.
+- Sectors: distinguish equal-part fractions, data shares and sector geometry.
+  Fraction parts stay equal; data shares determine angles; sector geometry keeps
+  its stated radius and angle. Never turn unequal shares into equal slices just
+  to match a theme or treat slices as independent counting objects.
+- Other representations: preserve the quantities and relations encoded by their
+  geometry; use an interest only where it naturally explains that encoding.
+These are mathematical constraints, not a sequence of diagram types. If a
+natural themed diagram would obscure the mathematics, retain a standard model
+and use a clearly separate interest-based example in the hint. Do not relabel a
+plain mathematical shape as a concrete object or invent a learner preference.
+
+Choose the scene ONCE in this same response. Use it consistently in SVG,
+caption and matched_hint, with actual object names, units and math meaning.
+matched_hint follows the structured definition/example/question format above;
+its explanation teaches the concept, not just the order of the groups. A
+separate example may have its own values, but the SVG and final question use
+CURRENT problem facts. A standard mathematical diagram should be described as
+such; explain the connection to the example without claiming its objects are
+visible. Keep answer representation-neutral for existing fallback/no-image
+paths. matched_hint must preserve answer's learning step, hint level and next
+learner action; use it only with this selected SVG. Return caption as plain text
+in the selected languages, never as a JSON object. No extra language.
+
+On another-picture requests, keep the supplied interests and mathematics. Use
+shown summaries and the reference to make a meaningful similar variation in
+compatible objects, composition or emphasis. A request for a different method
+may change representation if mathematically appropriate. On confusion, make
+one step more visible through grouping, alignment or a focus cue; do not merely
+rename objects or repeat the same question. Do not invent a diagnosis. Record
+the actual scene, math representation and explanatory change in the existing
+visual_summary and visual_variant_id. Generate ONE SVG now; alternatives=[];
+do not pre-generate variants or request another model call.
+
+For discrete themed objects, use a recognizable silhouette and a few structural
+features attached to their owner. Keep the entire silhouette, strokes and
+appendages inside its reserved slot with visible clearance. Same-unit counting
+icons use a consistent scale; size/area comparisons must keep their math scale.
+Reserve separate space for headings, objects and captions using complete labels
+in the selected languages; wrap words instead of shrinking them into the frame.
+Use local_geometry only for an explicitly owned mathematical subgroup whose
+schema fits its role. Count-layout repair is NEVER for coordinate points,
+fraction partitions, sector wedges or measured geometry. Keep themed outlines,
+backgrounds, labels and guides outside any reconstructable fraction subgroup.
+If repair data are uncertain or no supported schema fits, use [] and retain the
+original diagram. Existing local repair does not infer missing mathematical
+facts or rewrite an entire scene. These instructions replace generic object
+substitution; they are part of the original Tutor call, not a checking call.
+"""
         system += (
             "\nLOCAL GEOMETRY HANDOFF (same response, no extra candidates):\n"
             "Include local_geometry for supported known structures; use [] when no reliable descriptor applies. "
@@ -1333,9 +1312,9 @@ def _build_messages(
             "Use a dedicated group containing ONLY the plain rect cells (no frame or labels). Local repair reconciles rows and columns inside the existing grid envelope and shades rows*columns*numerator/denominator cells; cell_ids is optional. Do not use this descriptor for blank student exercises or improper-fraction multi-whole diagrams. "
             "For ratio_tape: kind='ratio_tape', target_id, x, y, unit_width, height, gap, rows:[{count,fill}]. Keep labels outside the group. "
             "For count_circles: kind='count_circles', target_id, x, y, r, gap, columns, count, fill. Use only for requested circles/balls, not substitute objects. Supply every actual circle; local layout repair verifies the actual count before moving anything and never adds missing balls. Reserve enough space for the declared columns, radius and gap. "
-            "For coordinate_points: kind='coordinate_points', target_id, owns_frame:true, left, top, width, height, xmin, xmax, ymin, ymax, font_size, points:[{x,y,label}], projection_guides ('axes' when axis projections are requested or promised, otherwise 'none'). "
-            "This target owns the ENTIRE plot: grid, axes, ticks, tick labels, points and point labels. Put these inside the group, never duplicated outside. "
-            "Supply all given points. Draw any promised projection guides as explicit SVG line elements with stroke-dasharray, within the plot rectangle, so local repair can preserve them when the scale changes. If projection_guides is axes, local repair computes any missing projection segments directly from point coordinates without duplicating existing segments. The local renderer expands ranges to contain them and regenerates the plot with consistent ticks. Keep the plot rectangle plus label space inside the SVG viewBox. "
+            "Coordinate plot reconstruction is disabled: draw every given point, axis, tick, axis name, label and promised guide correctly in this SVG. "
+            "Choose a range containing the given points and reserve label space; do not rely on local repair to expand ranges, add points or rebuild the plot. "
+            "Do not emit coordinate_points ownership descriptors. Existing label-only repairs may identify a separate label with a genuinely empty move_region; they must not move plotted points or alter axis values. "
             "For fraction_bars: kind='fraction_bars', target_id, x, y, width, height, row_gap, whole_gap, bars:[{numerator,denominator,fill}]. "
             "For square-whole comparisons use fraction_bars with whole_shape='square'; do not draw independent unowned rectangles. Put every compared row in ONE descriptor whenever possible. When multiple fraction_bars or fraction_circle descriptors compare the same quantity unit, supply the same comparison_id on each; never reuse this ID for unrelated diagrams. width is the total available width, height is each row height. The local renderer uses a common whole length across rows, adds enough wholes and shades exactly the numerator. "
             "Use a positive whole_gap whenever a row needs multiple wholes. Put any one-whole caption under a SINGLE whole, never under the entire multi-whole row; use a row caption describing multiple wholes if it spans the row. Keep row labels outside the group at y + row_index*(height+row_gap). Do not hide given fractions to protect their comparison. "
@@ -1516,6 +1495,22 @@ def _format_instruction_sections(value: Any, response_language: str | None = Non
     return result.strip()
 
 
+
+def _format_visual_caption(value: Any, response_language: str | None = None) -> str:
+    """Accept legacy text or language fields without exposing a dict to students."""
+    if isinstance(value, str):
+        return value.strip()
+    if not isinstance(value, dict):
+        return ""
+    mode = normalize_language_preference(response_language)
+    codes = ["en"]
+    if mode == "English/Chinese":
+        codes.append("zh")
+    elif mode == "English/Spanish":
+        codes.append("es")
+    return " / ".join(value[code].strip() for code in codes
+                      if isinstance(value.get(code), str) and value[code].strip())
+
 def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str | None = None) -> dict[str, Any] | None:
     if not isinstance(raw_candidate, dict):
         return None
@@ -1535,7 +1530,7 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
             in {"true", "1", "yes"}
         ),
         "svg": str(raw_candidate.get("svg") or "").strip()[:120_000],
-        "caption": str(raw_candidate.get("caption") or "").strip(),
+        "caption": _format_visual_caption(raw_candidate.get("caption"), response_language),
         "matched_hint": _format_instruction_sections(raw_candidate.get("matched_hint"), response_language),
         "local_geometry": raw_candidate.get("local_geometry") if isinstance(raw_candidate.get("local_geometry"), list) else [],
         "reason": str(raw_candidate.get("reason") or "").strip()[:300],

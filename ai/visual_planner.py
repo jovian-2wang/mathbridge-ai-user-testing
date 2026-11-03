@@ -992,7 +992,12 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                     for (obj,box,entry),slot in zip(entries,slots):
                         x,y,w,h=box; sx,sy,sw,sh=slot
                         scale=width/w; nw,nh=w*scale,h*scale
-                        nx,ny=sx+(sw-nw)/2,sy+(sh-nh)/2
+                        # Preserve a correct placement instead of recentering every
+                        # object whenever metadata is present. Clamp only the
+                        # offending extent to its explicit, disjoint slot; keep
+                        # the full silhouette together and never change counts.
+                        nx=min(max(x,sx),sx+sw-nw)
+                        ny=min(max(y,sy),sy+sh-nh)
                         pending.append((obj,box,(nx,ny,nw,nh),scale))
                     for obj,box,new,scale in pending:
                         if all(abs(a-b)<1e-6 for a,b in zip(box,new)): continue
