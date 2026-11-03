@@ -976,6 +976,17 @@ def _build_messages(
         curriculum_context=context,
         visual_disclosure_relation_ids=_visual_disclosure_relation_ids(),
     )
+    if runtime_mode in {"random_bridge", "untracked"}:
+        system += (
+            "\nOn an answer submission, also return required_part_count and part_results. "
+            "Count every required answer in the original displayed problem. In problem order, "
+            "give one of correct, incorrect, missing, or uncertain for each. Use only the "
+            "learner's submissions for this problem, applying their latest corrections. "
+            "A hint, an example, and a correct intermediate step do not supply a final answer. "
+            "Set curriculum_evidence_signal to correct only when every required part is correct. "
+            "When incomplete, acknowledge the parts answered correctly and give a specific hint "
+            "for the next unresolved part. On other turns omit the two grading fields."
+        )
     system += "\n\n" + _TEXTBOOK_REPLY_LAYOUT
     # The untracked template has no curriculum_context placeholder. Keep the
     # already-loaded profile visible there too, without duplicating it in the
@@ -1562,6 +1573,21 @@ def _normalize_tutor_visual_output(raw_visual_output: Any, response_language: st
     return visual_output
 
 
+def _whole_problem_signal(required_count: Any, results: Any, overall: str) -> str:
+    """Require an explicit verdict for every requested part before closing a free problem."""
+    if type(required_count) is not int or required_count < 1:
+        return "unknown"
+    if not isinstance(results, list) or len(results) != required_count:
+        return "unknown"
+    if not all(result in ("correct", "incorrect", "missing", "uncertain") for result in results):
+        return "unknown"
+    if "incorrect" in results:
+        return "incorrect"
+    if overall == "correct" and all(result == "correct" for result in results):
+        return "correct"
+    return "unknown"
+
+
 def _parse_json_response(raw_content: Any, response_language: str | None = None) -> dict[str, Any]:
     raw = str(raw_content or "").strip()
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE)
@@ -1683,6 +1709,9 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None)
         ),
         "possible_misconception_id": str(parsed.get("possible_misconception_id") or "").strip(),
         "curriculum_evidence_signal": evidence_signal,
+        "whole_problem_signal": _whole_problem_signal(
+            parsed.get("required_part_count"), parsed.get("part_results"), evidence_signal
+        ),
         "needs_visual": False,
         "visual_type": "none",
         "visual_data": {},
@@ -2041,6 +2070,7 @@ def get_tutor_response_payload_with_context(
     active_grade_level: str = "6",
     course_action_evidence: list[dict] | None = None,
     support_request_context: dict[str, Any] | None = None,
+    scaffold_validation: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Run the reviewed evidence workflow before assigning math evidence.
 
@@ -2297,21 +2327,19 @@ def get_tutor_response_payload_with_context(
                 "source_task_id": bridge_exact_task.get("source_task_id"),
             })
 
-    # Random Mode generated/free-form problems usually do not have an exact
-    # approved task validator because their numbers/context were freshly
-    # generated. When a high-confidence micro-skill bridge exists, use the
-    # tutor's conservative curriculum_evidence_signal to evaluate ONLY this
-    # current answer attempt. This closes the problem cleanly without claiming
-    # database validation, misconception confirmation, or mastery.
+    # Free problems use the same Tutor response, scoped to the displayed problem.
     elif (
         not has_task
-        and has_curriculum_bridge
         and not bridge_exact_task
-        and answer_attempt
+        and current_problem_text
+        and payload.get("subject_domain") == "math"
+        and not instructional_support_requested
+        and not (scaffold_validation or {}).get("handled")
+        and intent in {"answer_attempt", "answer_check_question"}
     ):
-        soft_signal = str(
-            payload.get("curriculum_evidence_signal") or "unknown"
-        ).strip().lower()
+        soft_signal = payload.get("whole_problem_signal", "unknown")
+        payload["curriculum_evidence_signal"] = soft_signal
+        payload["is_answer_attempt"] = answer_attempt or soft_signal != "unknown"
 
         if soft_signal in {"correct", "incorrect"}:
             soft_correct = soft_signal == "correct"
@@ -2324,17 +2352,17 @@ def get_tutor_response_payload_with_context(
                     if soft_correct
                     else "random_mode_current_answer_incorrect"
                 ),
-                "explanation_quality": "curriculum_grounded_llm_evaluation",
+                "explanation_quality": "curriculum_grounded_llm_evaluation" if has_curriculum_bridge else "free_problem_evaluation",
                 "should_stop_hinting": soft_correct,
                 "turn_complete": soft_correct,
                 "next_action_required": soft_correct,
                 "random_mode_answer_evaluation": True,
                 "random_mode_answer_evaluation_source": (
-                    "curriculum_grounded_llm_soft_signal"
+                    "curriculum_grounded_llm_soft_signal" if has_curriculum_bridge else "free_problem_evaluation"
                 ),
             })
             retrieval.update({
-                "retrieval_method": "random_mode_micro_skill_answer_evaluation",
+                "retrieval_method": "random_mode_micro_skill_answer_evaluation" if has_curriculum_bridge else "free_problem_evaluation",
                 "answer_status": payload.get("answer_status"),
                 "micro_skill_id": bridge.get("micro_skill_id"),
                 "confidence": bridge.get("confidence"),
