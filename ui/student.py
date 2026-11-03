@@ -5966,18 +5966,6 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
             ):
                 answer = validator_feedback
 
-    elif (
-        not answer_is_correct
-        and not contract_for(active_source_task)
-        and not post_solve_deepen_turn
-        and not scaffold_validation.get("handled")
-    ):
-        # A post-solve explanation or an intermediate arithmetic scaffold is
-        # not a whole-problem correctness judgment.
-        answer_is_correct = _looks_like_correct_confirmation(
-            answer
-        )
-
     if grade_scope_notice:
         answer = (
             grade_scope_notice
