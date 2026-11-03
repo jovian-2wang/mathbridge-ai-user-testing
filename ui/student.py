@@ -394,6 +394,35 @@ def _student_chat_markdown(text: str) -> str:
     return re.sub(r"(?<!\\)\$(?=\d)", r"\\$", value)
 
 
+def _split_visual_caption(value: str, language: str) -> tuple[str, str]:
+    """Place a caption with its language; never translate or call a model here."""
+    text = str(value or '').strip()
+    mode = normalize_language_preference(language)
+    selected = 'zh' if mode == 'English/Chinese' else 'es' if mode == 'English/Spanish' else None
+    pattern = r'(?<!\w)(English|中文|Español|Spanish)\s*[:：]\s*'
+    matches = list(re.finditer(pattern, text, re.IGNORECASE))
+    if matches:
+        parts = {'en': [], 'zh': [], 'es': []}
+        # Retain an unprefixed leading English portion in legacy captions.
+        if text[:matches[0].start()].strip(' /\n'):
+            parts['en'].append(text[:matches[0].start()].strip(' /\n'))
+        for i,m in enumerate(matches):
+            code = {'english':'en','中文':'zh','español':'es','spanish':'es'}[m[1].casefold()]
+            end = matches[i+1].start() if i+1 < len(matches) else len(text)
+            parts[code].append(text[m.end():end].strip(' /\n'))
+        return '\n'.join(parts['en']), '\n'.join(parts[selected]) if selected else ''
+    # Old English/Chinese captions sometimes have no language prefixes. Split
+    # at a sentence/delimiter boundary, not at an arbitrary Chinese proper name.
+    if selected == 'zh':
+        boundary = re.search(r'(?:\s*/\s*|[.!?。]\s*|\n+)(?=[\u3400-\u9fff])', text)
+        if boundary:
+            cut = boundary.end()
+            return text[:cut].rstrip(' /\n'), text[cut:].strip()
+    # An unlabelled bilingual caption cannot be split reliably. Defer it until
+    # English is finished rather than guessing its language or dropping words.
+    return ('', text) if selected else (text, '')
+
+
 def _is_explicit_visual_request(text: str) -> bool:
     """Detect a direct request to SEE a mathematical representation.
 
@@ -2813,6 +2842,7 @@ def render():
 
                 if not isinstance(visual_data, dict):
                     visual_data = {}
+                translated_caption = ''
 
                 if message.get("role") == "assistant" and os.getenv("DEBUG_VISUAL", "0") == "1":
                     with st.expander("DEBUG visual payload", expanded=False):
@@ -2831,7 +2861,9 @@ def render():
 
                     if svg:
                         _render_svg(svg, height=360)
-                        st.caption(caption)
+                        english_caption, translated_caption = _split_visual_caption(caption, voice_language)
+                        if english_caption:
+                            st.caption(english_caption)
                     else:
                         st.warning("DEBUG: llm_svg was requested, but SVG is empty.")
 
@@ -2855,6 +2887,8 @@ def render():
 
                 if translated_explanation:
                     st.markdown(_student_chat_markdown(translated_explanation))
+                if translated_caption:
+                    st.caption(translated_caption)
 
                 # Voice belongs to MathBridge-generated content, not the
                 # learner's own typed chat messages. Preserve specialized kinds
@@ -4611,18 +4645,100 @@ def _fast_signals_from_turn(
 
 
 
+def _svg_label_layout_script() -> str:
+    """Measured, bounded label-only repair inside the existing SVG iframe.
+
+    SVG text metrics are known here, after fonts load. Do not estimate them in
+    Python, move mathematical geometry, hide a figure, or request a new SVG.
+    """
+    return r'''<script>
+(() => {
+  function placeLabels() {
+    const svg = document.querySelector('body > svg');
+    if (!svg || !svg.viewBox.baseVal.width) return;
+    const view = svg.viewBox.baseVal, inverse = svg.getCTM().inverse();
+    const matrix = el => inverse.multiply(el.getCTM());
+    const point = (m,x,y) => ({x:m.a*x+m.c*y+m.e,y:m.b*x+m.d*y+m.f});
+    const box = el => {
+      const b=el.getBBox(),m=matrix(el);
+      const p=[point(m,b.x,b.y),point(m,b.x+b.width,b.y),point(m,b.x,b.y+b.height),point(m,b.x+b.width,b.y+b.height)];
+      const x=Math.min(...p.map(v=>v.x)),y=Math.min(...p.map(v=>v.y));
+      return {x,y,w:Math.max(...p.map(v=>v.x))-x,h:Math.max(...p.map(v=>v.y))-y};
+    };
+    const overlaps=(a,b,g=2)=>a.x<b.x+b.w+g&&b.x<a.x+a.w+g&&a.y<b.y+b.h+g&&b.y<a.y+a.h+g;
+    const inside=b=>b.x>=view.x+2&&b.y>=view.y+2&&b.x+b.w<=view.x+view.width-2&&b.y+b.h<=view.y+view.height-2;
+    // Exact line/box clipping, not overlap with a filled shape's bounding box.
+    const crosses=(b,p,q)=>{
+      let lo=0,hi=1,dx=q.x-p.x,dy=q.y-p.y;
+      const a=[-dx,dx,-dy,dy],z=[p.x-b.x,b.x+b.w-p.x,p.y-b.y,b.y+b.h-p.y];
+      for(let i=0;i<4;i++) {
+        if(Math.abs(a[i])<1e-9){if(z[i]<0)return false;continue;}
+        const t=z[i]/a[i];if(a[i]<0)lo=Math.max(lo,t);else hi=Math.min(hi,t);
+        if(lo>hi)return false;
+      }return true;
+    };
+    const texts=[...svg.querySelectorAll('text')];
+    if(texts.length>80)return;
+    const labels=texts.map(el=>({el,b:box(el)}));
+    const edges=[];
+    for(const el of svg.querySelectorAll('polygon,polyline,line')) {
+      if(getComputedStyle(el).stroke==='none')continue;
+      const m=matrix(el);
+      if(el.tagName==='line') {
+        const p=point(m,el.x1.baseVal.value,el.y1.baseVal.value),q=point(m,el.x2.baseVal.value,el.y2.baseVal.value);
+        // Axes/grid lines pass under labels intentionally. Never shift their
+        // tick values to escape a coordinate grid.
+        if(Math.abs(p.x-q.x)>1e-6&&Math.abs(p.y-q.y)>1e-6)edges.push([p,q]);
+      }else{
+        const pts=Array.from({length:el.points.numberOfItems},(_,i)=>{const p=el.points.getItem(i);return point(m,p.x,p.y);});
+        for(let i=1;i<pts.length;i++)edges.push([pts[i-1],pts[i]]);
+        if(el.tagName==='polygon'&&pts.length)edges.push([pts[pts.length-1],pts[0]]);
+      }
+    }
+    if(edges.length>240)return;
+    for(const label of labels) {
+      const {el,b}=label,text=(el.textContent||'').trim();
+      if(text.length<2||/^[\s\d.+\-−/:%(),]+$/.test(text)||el.dataset.layout==='fixed'||el.dataset.localLabelShift)continue;
+      const clear=c=>inside(c)&&!labels.some(other=>other!==label&&overlaps(c,other.b))&&!edges.some(([p,q])=>crosses(c,p,q));
+      if(clear(b))continue;
+      const font=parseFloat(getComputedStyle(el).fontSize),m=matrix(el);
+      const step=font*Math.max(Math.hypot(m.a,m.b),Math.hypot(m.c,m.d));
+      if(!Number.isFinite(step)||step<=0)continue;
+      const limit=2*step,offsets=[0,-step/2,step/2,-step,step,-limit,limit];
+      const candidates=[];
+      for(const dx of offsets)for(const dy of offsets)candidates.push({x:b.x+dx,y:b.y+dy,w:b.w,h:b.h});
+      for(const other of labels)if(other!==label&&overlaps(b,other.b)) {
+        const o=other.b;
+        candidates.push({x:b.x,y:o.y-b.h-3,w:b.w,h:b.h},{x:b.x,y:o.y+o.h+3,w:b.w,h:b.h},
+          {x:o.x-b.w-3,y:b.y,w:b.w,h:b.h},{x:o.x+o.w+3,y:b.y,w:b.w,h:b.h});
+      }
+      candidates.sort((a,c)=>Math.hypot(a.x-b.x,a.y-b.y)-Math.hypot(c.x-b.x,c.y-b.y));
+      const dest=candidates.find(c=>Math.hypot(c.x-b.x,c.y-b.y)<=limit&&clear(c));
+      if(!dest)continue; // No safe nearby position: preserve the original label.
+      const pm=matrix(el.parentNode).inverse(),dx=dest.x-b.x,dy=dest.y-b.y;
+      const tx=pm.a*dx+pm.c*dy,ty=pm.b*dx+pm.d*dy;
+      el.setAttribute('transform',`translate(${tx} ${ty}) ${(el.getAttribute('transform')||'')}`.trim());
+      el.dataset.localLabelShift=JSON.stringify({dx,dy});label.b=dest;
+    }
+  }
+  const ready=document.fonts ? document.fonts.ready : Promise.resolve();
+  ready.then(()=>{try{placeLabels();}catch(e){/* Preserve the original on unsupported SVG. */}});
+})();
+</script>'''
+
+
 def _render_svg(svg: str, height: int = 360) -> None:
     try:
         from ai.visual_planner import record_svg_stages
         record_svg_stages({"render_input": svg}, iframe_height=height)
     except Exception:
         pass
-    # Fit the SVG viewport to its iframe without changing any drawing elements.
+    # Fit the SVG viewport; the bounded pass below changes conflicting text only.
     # The default body margin otherwise clips a 360px SVG inside a 360px frame.
     document = (
         '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden}'
         'body>svg{display:block;width:100% !important;height:100% !important;'
-        'max-width:100%;max-height:100%}</style>' + svg
+        'max-width:100%;max-height:100%}</style>' + svg + _svg_label_layout_script()
     )
     components.html(document, height=height, scrolling=False)
 
