@@ -1228,6 +1228,71 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
             except (TypeError, ValueError, KeyError, OverflowError) as exc:
                 record['reason'] = str(exc)
             continue
+        if kind in {'sector_leader', 'edge_alignment'}:
+            # The Tutor supplies ownership, not guessed numeric endpoints.
+            # Derive the corrected endpoints from the actual referenced shape.
+            try:
+                def plain(node_id, tag):
+                    matches = by_id.get(node_id, [])
+                    if len(matches) != 1 or node_id in unsafe_ids:
+                        raise ValueError('missing_duplicate_or_transformed_reference')
+                    el = matches[0]
+                    if el.tag.rsplit('}', 1)[-1] != tag or any(
+                        key in el.attrib for key in ('style', 'class', 'transform')):
+                        raise ValueError('unsupported_reference_geometry')
+                    return el
+                line = plain(ident, 'line')
+                old = [number(line.attrib, k) for k in ('x1','y1','x2','y2')]
+                if kind == 'edge_alignment':
+                    polygon = plain(spec['polygon_id'], 'polygon')
+                    tokens = polygon.get('points', '').replace(',', ' ').split()
+                    values = [number({'v': v}, 'v') for v in tokens]
+                    if len(values) < 6 or len(values) % 2:
+                        raise ValueError('invalid_polygon_points')
+                    points = list(zip(values[::2], values[1::2]))
+                    edge = integer(spec, 'edge_index', 0, len(points)-1)
+                    a, b = points[edge], points[(edge+1) % len(points)]
+                    if a == b:
+                        raise ValueError('zero_length_edge')
+                    desired = [*a, *b]
+                else:
+                    wedge = plain(spec['sector_id'], 'path')
+                    # Only a simple circular wedge M center L start A ... end Z.
+                    # Reject compound paths, ellipses and ambiguous arc geometry.
+                    token_pattern = r'[MLAZ]|[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?'
+                    path = wedge.get('d', '')
+                    if re.sub(token_pattern, '', path).strip(' ,\t\r\n'):
+                        raise ValueError('unsupported_sector_path')
+                    tokens = re.findall(token_pattern, path)
+                    if len(tokens) != 15 or [tokens[i] for i in (0,3,6,14)] != ['M','L','A','Z']:
+                        raise ValueError('unsupported_sector_path')
+                    vals = [number({'v':tokens[i]}, 'v') for i in (1,2,4,5,7,8,9,10,11,12,13)]
+                    cx,cy,sx,sy,rx,ry,rotation,large,sweep,ex,ey = vals
+                    if rx <= 0 or not math.isclose(rx,ry) or rotation != 0 or large not in (0,1) or sweep not in (0,1):
+                        raise ValueError('unsupported_sector_arc')
+                    tolerance = max(1e-4, rx*0.002)
+                    if any(abs(math.hypot(x-cx,y-cy)-rx)>tolerance for x,y in ((sx,sy),(ex,ey))):
+                        raise ValueError('sector_center_radius_mismatch')
+                    start = math.atan2(sy-cy,sx-cx)
+                    end = math.atan2(ey-cy,ex-cx)
+                    span = (end-start) % (2*math.pi) if sweep else (start-end) % (2*math.pi)
+                    if span < 1e-6 or (span > math.pi+0.002) != bool(large) and abs(span-math.pi)>0.002:
+                        raise ValueError('sector_arc_flags_mismatch')
+                    angle = start + (1 if sweep else -1)*span/2
+                    endpoint = integer(spec, 'sector_endpoint', 1, 2)
+                    desired = old[:]
+                    desired[(endpoint-1)*2:(endpoint-1)*2+2] = [cx+rx*math.cos(angle), cy+rx*math.sin(angle)]
+                if not all(vx <= desired[i] <= vx+vw and vy <= desired[i+1] <= vy+vh for i in (0,2)):
+                    raise ValueError('reference_outside_canvas')
+                changed = any(not math.isclose(a,b,abs_tol=1e-5) for a,b in zip(old,desired))
+                if changed:
+                    for key,value in zip(('x1','y1','x2','y2'),desired):
+                        line.set(key, f'{value:.12g}')
+                    actions.append(f'{kind}:{ident}'); used.add(ident)
+                record.update(status='applied' if changed else 'unchanged', reason='endpoints_bound_to_owned_shape')
+            except (TypeError,ValueError,KeyError,OverflowError) as exc:
+                record['reason'] = str(exc)
+            continue
         if len(nodes) != 1 or nodes[0].tag.rsplit('}', 1)[-1] != 'g':
             record['reason'] = 'target_not_unique_group'
             continue
@@ -1237,7 +1302,11 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
         if any(n.tag.rsplit('}', 1)[-1] in ({'use', 'image'} if owns_frame else {'text', 'use', 'image'}) for n in target.iter()):
             record['reason'] = 'group_contains_unowned_content'
             continue
-        if any(k not in {'id'} for k in target.attrib):
+        # Plain inherited paint does not change ownership or coordinates. These
+        # attributes caused the real fraction-circle repair to be skipped.
+        paint_keys = {'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin'}
+        allowed = {'id'} | (paint_keys if kind == 'fraction_circle' else set())
+        if any(k not in allowed for k in target.attrib):
             record['reason'] = 'group_has_style_or_other_attributes'
             continue
         children = []
@@ -1248,21 +1317,30 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
         try:
             kind = spec.get('kind')
             if kind == 'fraction_circle':
+                if any(el.tag.rsplit('}',1)[-1] not in {'g','path','line','circle'}
+                       or any(k in el.attrib for k in ('transform','style','class','clip-path','mask','filter'))
+                       for el in target.iter()):
+                    raise ValueError('fraction_group_contains_unowned_content')
                 n = integer(spec, 'numerator'); d = integer(spec, 'denominator', 1, 24)
                 if n > d:
                     continue
                 cx, cy, radius = (number(spec,k) for k in ('cx','cy','r'))
-                bounds(cx-radius-2, cy-radius-2, 2*radius+4, 2*radius+4)
                 fill = color(spec)
+                stroke = target.get('stroke', '#2D3748')
+                stroke_width = number({'v': target.get('stroke-width', '2')}, 'v')
+                if radius <= 0 or stroke_width < 0:
+                    raise ValueError('invalid_fraction_radius_or_stroke')
+                pad = max(2, stroke_width/2)
+                bounds(cx-radius-pad, cy-radius-pad, 2*(radius+pad), 2*(radius+pad))
                 if d == 1:
-                    add('circle', cx=cx, cy=cy, r=radius, fill=fill if n else '#FFFFFF', stroke='#2D3748', stroke_width=2)
+                    add('circle', cx=cx, cy=cy, r=radius, fill=fill if n else '#FFFFFF', stroke=stroke, stroke_width=stroke_width)
                 else:
                     for i in range(d):
                         a = -math.pi/2 + i*2*math.pi/d; b = a+2*math.pi/d
                         x1,y1 = cx+radius*math.cos(a),cy+radius*math.sin(a)
                         x2,y2 = cx+radius*math.cos(b),cy+radius*math.sin(b)
                         path=f'M {cx:g} {cy:g} L {x1:g} {y1:g} A {radius:g} {radius:g} 0 0 1 {x2:g} {y2:g} Z'
-                        add('path', d=path, fill=fill if i<n else '#FFFFFF', stroke='#2D3748', stroke_width=2)
+                        add('path', d=path, fill=fill if i<n else '#FFFFFF', stroke=stroke, stroke_width=stroke_width)
             elif kind == 'ratio_tape':
                 x,y,u,h,gap=(number(spec,k) for k in ('x','y','unit_width','height','gap'))
                 if min(u,h) <= 0 or gap < 0:
