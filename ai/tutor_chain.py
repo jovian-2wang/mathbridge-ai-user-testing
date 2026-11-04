@@ -93,8 +93,12 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
   and conditions in BOTH answer and visual_output.matched_hint. Do not replace
   this mathematical content with a description of the picture. A rule-only
   reference needs no invented formula. Explain only the relevant formula, not
-  the whole candidate list. Render formulas in readable student-facing notation
-  consistent with the current hint format; do not print raw reference escapes.
+  the whole candidate list. Set the top-level JSON field formula_reference_id
+  to the applicable supplied reference ID whose formula the student should see.
+  Use "none" for a rule-only explanation, an unrelated reference, or when the
+  learner must derive the formula. The app displays the selected equation after
+  the definition for each language. Explain what its letters mean for the
+  actual problem in each language; leave the equation itself to the app.
   A general formula is instructional knowledge, not the student's computed
   answer; leave the requested calculation/decision for the student unless the
   authoritative task step asks them to derive that formula themselves.
@@ -981,6 +985,7 @@ def _build_messages(
     runtime_mode: str = "structured",
     support_request_context: dict[str, Any] | None = None,
     textbook_query: str = "",
+    textbook_references: list | None = None,
 ) -> list[Any]:
     language_mode = normalize_language_preference(response_language)
     context = curriculum_context
@@ -1011,7 +1016,8 @@ def _build_messages(
             "for the next unresolved part. On other turns omit the two grading fields."
         )
     system += "\n\n" + _TEXTBOOK_REPLY_LAYOUT
-    textbook_references = textbook_hint_references(textbook_query, active_grade_level)
+    if textbook_references is None:
+        textbook_references = textbook_hint_references(textbook_query, active_grade_level)
     if textbook_references:
         system += (
             "\n\nTEXTBOOK TEACHING REFERENCE DATA:\n"
@@ -1499,7 +1505,7 @@ def _safe_answer_from_malformed_json(raw: str) -> str:
     return answer.strip()
 
 
-def _format_instruction_sections(value: Any, response_language: str | None = None) -> str:
+def _format_instruction_sections(value: Any, response_language: str | None = None, formula: str = "") -> str:
     """Convert same-call structured content to the existing persisted text format.
 
     The internal boundary is application-owned, not requested from the model.
@@ -1536,6 +1542,8 @@ def _format_instruction_sections(value: Any, response_language: str | None = Non
             if not content.strip():
                 continue
             paragraph = f"**{label}: {headings[index]}**\n\n{content.strip()}"
+            if key == "explanation" and formula:
+                paragraph += "\n\n$$\n" + formula + "\n$$"
             if code != "en":
                 translation.append(paragraph)
             elif key == "question":
@@ -1567,7 +1575,7 @@ def _format_visual_caption(value: Any, response_language: str | None = None) -> 
     return "\n\n".join(labels[code] + ": " + value[code].strip() for code in codes
                       if isinstance(value.get(code), str) and value[code].strip())
 
-def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str | None = None) -> dict[str, Any] | None:
+def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str | None = None, formula: str = "") -> dict[str, Any] | None:
     if not isinstance(raw_candidate, dict):
         return None
     try:
@@ -1587,7 +1595,7 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
         ),
         "svg": str(raw_candidate.get("svg") or "").strip()[:120_000],
         "caption": _format_visual_caption(raw_candidate.get("caption"), response_language),
-        "matched_hint": _format_instruction_sections(raw_candidate.get("matched_hint"), response_language),
+        "matched_hint": _format_instruction_sections(raw_candidate.get("matched_hint"), response_language, formula),
         "local_geometry": raw_candidate.get("local_geometry") if isinstance(raw_candidate.get("local_geometry"), list) else [],
         "reason": str(raw_candidate.get("reason") or "").strip()[:300],
         "reveals_answer": (
@@ -1616,10 +1624,10 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
     }
 
 
-def _normalize_tutor_visual_output(raw_visual_output: Any, response_language: str | None = None) -> dict[str, Any]:
+def _normalize_tutor_visual_output(raw_visual_output: Any, response_language: str | None = None, formula: str = "") -> dict[str, Any]:
     if not isinstance(raw_visual_output, dict):
         raw_visual_output = {}
-    visual_output = _normalize_tutor_visual_candidate(raw_visual_output, response_language) or {}
+    visual_output = _normalize_tutor_visual_candidate(raw_visual_output, response_language, formula) or {}
     visual_output["alternatives"] = []
     return visual_output
 
@@ -1639,7 +1647,7 @@ def _whole_problem_signal(required_count: Any, results: Any, overall: str) -> st
     return "unknown"
 
 
-def _parse_json_response(raw_content: Any, response_language: str | None = None) -> dict[str, Any]:
+def _parse_json_response(raw_content: Any, response_language: str | None = None, textbook_references: list | None = None) -> dict[str, Any]:
     raw = str(raw_content or "").strip()
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE)
     try:
@@ -1653,7 +1661,14 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None)
     if not isinstance(parsed, dict):
         parsed = {}
 
-    answer = _format_instruction_sections(parsed.get("answer"), response_language)
+    references = textbook_references or []
+    selected = parsed.get("formula_reference_id")
+    # Older structured replies can omit the selection. Never guess between candidates.
+    if selected is None and len(references) == 1:
+        selected = references[0]["reference_id"]
+    formula = next((ref.get("formula", "") for ref in references
+                    if ref["reference_id"] == selected), "")
+    answer = _format_instruction_sections(parsed.get("answer"), response_language, formula)
     if not answer:
         answer = _safe_answer_from_malformed_json(cleaned)
     if not answer:
@@ -1740,7 +1755,7 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None)
     raw_visual_output = (
         raw_visual_output if isinstance(raw_visual_output, dict) else {}
     )
-    visual_output = _normalize_tutor_visual_output(raw_visual_output, response_language)
+    visual_output = _normalize_tutor_visual_output(raw_visual_output, response_language, formula)
 
     return {
         "answer": answer,
@@ -1947,6 +1962,7 @@ def _call_tutor(
             temperature=LLM_TEMPERATURE,
             api_key=os.getenv("OPENAI_API_KEY"),
         )
+        textbook_references = textbook_hint_references(textbook_query, active_grade_level)
         tutor_messages = _build_messages(
             user_message=user_message,
             history=history,
@@ -1958,10 +1974,10 @@ def _call_tutor(
             active_grade_level=active_grade_level,
             runtime_mode=runtime_mode,
             support_request_context=support_request_context,
-            textbook_query=textbook_query,
+            textbook_references=textbook_references,
         )
         raw = llm.invoke(tutor_messages).content
-        payload = _parse_json_response(raw, response_language)
+        payload = _parse_json_response(raw, response_language, textbook_references)
         payload["_tutor_prompt_chars"] = sum(
             len(str(getattr(message, "content", "") or ""))
             for message in tutor_messages
