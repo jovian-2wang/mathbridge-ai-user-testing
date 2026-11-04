@@ -773,7 +773,8 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
     """
     import math
     diagnostics = diagnostics if diagnostics is not None else []
-    if not isinstance(specs, list) or not specs:
+    specs = specs if isinstance(specs, list) else []
+    if not specs and 'data-countable-grid' not in svg:
         return svg, []
     try:
         root = ElementTree.fromstring(svg)
@@ -819,6 +820,12 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
     # Shared whole sizes apply only to an explicitly declared comparison.
     # Do not infer relationships between unrelated figures on the same canvas.
     specs = [dict(s) if isinstance(s,dict) else s for s in specs]
+    # A marked cell group also works when the Tutor has no fraction metadata
+    # (e.g. a blank hundredths grid). Never infer units from chart backgrounds.
+    claimed = {s.get('target_id') for s in specs if isinstance(s,dict) and isinstance(s.get('target_id'),str)}
+    for ident,nodes in by_id.items():
+        if ident not in claimed and len(nodes) == 1 and nodes[0].get('data-countable-grid') == 'true':
+            specs.append({'kind':'countable_grid', 'target_id':ident})
     comparisons = {}
     for item in specs[:12]:
         if isinstance(item,dict) and isinstance(item.get('comparison_id'),str) and item['comparison_id']:
@@ -868,27 +875,17 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
             record['reason'] = 'missing_duplicate_or_transformed_target'
             continue
         nodes = by_id.get(ident, [])
-        if kind == 'fraction_grid':
-            # Explicit ownership and exact arithmetic: change fills only, never
-            # guess a fraction from labels or rebuild the model's layout.
+        if kind in {'fraction_grid', 'countable_grid'}:
+            # Both types own a lattice of rectangular cells; only fraction_grid
+            # carries the arithmetic contract for changing their number or fills.
             try:
-                n = integer(spec, 'numerator')
-                d = integer(spec, 'denominator', 1, 200)
-                rows = integer(spec, 'rows', 1, 100)
-                columns = integer(spec, 'columns', 1, 100)
-                total = rows * columns
-                if total > 1000 or n > d:
-                    raise ValueError('unsupported_grid_fraction')
-                shaded, remainder = divmod(total * n, d)
-                if remainder:
-                    raise ValueError('fraction_not_representable_by_whole_cells')
                 if len(nodes) != 1 or nodes[0].tag.rsplit('}', 1)[-1] != 'g':
                     raise ValueError('missing_or_duplicate_grid_group')
                 target = nodes[0]
                 # Only a dedicated, plain cell group is owned by this repair.
                 # Derive its envelope from real cells, not model-generated IDs.
                 cells = list(target)
-                if (not cells or set(target.attrib) != {'id'} or any(
+                if (not cells or len(cells) > 1000 or set(target.attrib) - {'id','data-countable-grid','stroke','stroke-width','stroke-opacity'} or any(
                     el.tag.rsplit('}', 1)[-1] != 'rect' or len(el)
                     or any(a in el.attrib for a in ('style','class','transform','rx','ry'))
                     for el in cells)):
@@ -907,21 +904,77 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                     or any(not math.isclose(b-a,cw) for a,b in zip(xs,xs[1:]))
                     or any(not math.isclose(b-a,ch) for a,b in zip(ys,ys[1:]))):
                     raise ValueError('ambiguous_grid_geometry')
-                fill=color(spec); empty=color({'fill':spec['empty_fill']})
-                if fill.lower()==empty.lower():
-                    raise ValueError('indistinguishable_grid_fills')
-                # Preserve envelope and all labels outside this owned group.
-                w=(right-x)/columns; h=(bottom-y)/rows
-                rebuilt=[]
-                for i in range(total):
-                    attrs={'x':str(x+(i%columns)*w),'y':str(y+(i//columns)*h),
-                           'width':str(w),'height':str(h),'fill':fill if i<shaded else empty}
-                    for key in ('stroke','stroke-width','stroke-opacity'):
-                        if key in cells[0].attrib: attrs[key]=cells[0].get(key)
-                    rebuilt.append(ElementTree.Element(ns+'rect',attrs))
-                pad=number({'stroke':cells[0].get('stroke-width','1')},'stroke')
-                if pad<0: raise ValueError('invalid_grid_stroke')
-                target[:]=rebuilt
+                cells_changed = False
+                if kind == 'fraction_grid':
+                    n = integer(spec, 'numerator')
+                    d = integer(spec, 'denominator', 1, 200)
+                    rows = integer(spec, 'rows', 1, 100)
+                    columns = integer(spec, 'columns', 1, 100)
+                    total = rows * columns
+                    if total > 1000 or n > d:
+                        raise ValueError('unsupported_grid_fraction')
+                    shaded, remainder = divmod(total * n, d)
+                    if remainder:
+                        raise ValueError('fraction_not_representable_by_whole_cells')
+                    fill=color(spec); empty=color({'fill':spec['empty_fill']})
+                    if fill.lower()==empty.lower():
+                        raise ValueError('indistinguishable_grid_fills')
+                    paints = [el.get('fill','').lower() for el in cells]
+                    # A correct bar and a correct multi-row grid may have the same
+                    # area fraction. Keep the actual layout when all units agree.
+                    if (len(cells) != total or
+                        paints.count(fill.lower()) != shaded or paints.count(empty.lower()) != total-shaded):
+                        cw=(right-x)/columns; ch=(bottom-y)/rows
+                        rebuilt=[]
+                        for i in range(total):
+                            attrs={'x':str(x+(i%columns)*cw),'y':str(y+(i//columns)*ch),
+                                   'width':str(cw),'height':str(ch),'fill':fill if i<shaded else empty}
+                            for key in ('stroke','stroke-width','stroke-opacity'):
+                                if key in cells[0].attrib: attrs[key]=cells[0].get(key)
+                            rebuilt.append(ElementTree.Element(ns+'rect',attrs))
+                        cells=rebuilt
+                        cells_changed=True
+                    record.update(shaded_cells=shaded, total_cells=total)
+
+                # Keep visible authored borders. Size a missing border against
+                # the cell itself so it does not consume a narrow partition.
+                width = min(1.5, min(cw,ch) / 6)
+                def rgb(paint):
+                    if paint in ('white','black'):
+                        return (255,255,255) if paint == 'white' else (0,0,0)
+                    if not re.fullmatch(r'#(?:[0-9a-f]{3}|[0-9a-f]{6})',paint):
+                        return None
+                    digits = paint[1:]
+                    if len(digits)==3:
+                        digits=''.join(c*2 for c in digits)
+                    return bytes.fromhex(digits)
+
+                borders = []
+                for cell in cells:
+                    stroke = cell.get('stroke', target.get('stroke','none')).lower().strip()
+                    fill = cell.get('fill','black').lower().strip()
+                    fill_rgb = rgb(fill)
+                    stroke_rgb = rgb(stroke)
+                    visible_color = stroke not in ('none','transparent',fill) and not (
+                        fill_rgb and stroke_rgb and max(abs(x-y) for x,y in zip(fill_rgb,stroke_rgb)) < 32)
+                    if (visible_color and number({'v':cell.get('stroke-width',target.get('stroke-width','1'))},'v') >= width/2
+                        and number({'v':cell.get('stroke-opacity',target.get('stroke-opacity','1'))},'v') >= .35):
+                        continue
+                    dark = fill in ('navy','blue','purple')
+                    if fill_rgb is not None:
+                        r,g,b = fill_rgb
+                        dark = .299*r + .587*g + .114*b < 120
+                    borders.append((cell,'#FFFFFF' if dark else '#27364A'))
+                if not (cells_changed or borders):
+                    record.update(status='unchanged',reason='grid_partitions_already_visible')
+                    continue
+                for cell,stroke in borders:
+                    cell.set('stroke',stroke)
+                    cell.set('stroke-width',f'{width:g}')
+                    cell.set('stroke-opacity','1')
+                if cells_changed:
+                    target[:] = cells
+                pad = width
                 # Extend the SVG viewport only when the recovered grid extends
                 # outside it; never squeeze cells or remove a row to make it fit.
                 pad=max(pad,1.0)
@@ -931,9 +984,9 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                     vx,vy,vw,vh=nx,ny,nr-nx,nb-ny
                     root.set('viewBox',f'{vx:g} {vy:g} {vw:g} {vh:g}')
                 by_id.clear(); unsafe_ids.clear(); index(root)
-                used.add(ident); actions.append(f'fraction_grid:{ident}')
-                record.update(status='applied',reason='grid_structure_and_fills_reconciled',
-                              shaded_cells=shaded,total_cells=total)
+                used.add(ident); actions.append(f'{kind}:{ident}')
+                record.update(status='applied',reason='grid_structure_and_fills_reconciled' if cells_changed
+                              else 'grid_cell_borders_completed', outlined_cells=len(borders))
             except (TypeError, ValueError, KeyError, OverflowError) as exc:
                 record['reason'] = str(exc)
             continue
