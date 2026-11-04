@@ -5685,6 +5685,9 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
         if "current_problem_text" in tutor_params:
             kwargs["current_problem_text"] = active_problem_for_evaluator
 
+        if "textbook_problem_text" in tutor_params:
+            kwargs["textbook_problem_text"] = displayed_problem if active_source_task else current_problem_text
+
         if "force_answer_attempt" in tutor_params:
             kwargs["force_answer_attempt"] = force_answer_attempt
 
