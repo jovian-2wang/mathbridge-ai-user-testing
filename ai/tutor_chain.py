@@ -26,6 +26,7 @@ from ai.source_task_repository import get_runtime_micro_skill
 from ai.source_task_repository import get_runtime_learning_workflow
 from ai.source_task_repository import get_runtime_prerequisite_diagnostics
 from ai.source_task_validator import evaluate_source_task_answer
+from ai.instructional_support_repository import textbook_hint_references
 from ai.free_mode_curriculum_bridge_v1 import (
     bridge_tutor_context,
     update_bridge_learning_state,
@@ -83,8 +84,20 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
   whole bilingual reply in a single language field. The language mode selects
   which fields to fill; its whole-message English/Spanish/Chinese text template
   does NOT apply inside this structured object.
-- explanation: explain the mathematical definition or meaning in 1-2 short
-  sentences, then connect it to the scene. Reading order alone is not a definition.
+- explanation: first teach the relevant mathematical definition, then the
+  applicable formula or rule and what its symbols/units mean. Use short
+  paragraphs (separate the formula with a blank line if useful), then connect
+  this meaning to the scene. Reading order alone is not a definition.
+  When textbook reference DATA is supplied, select the reference that actually
+  fits the current learning goal and use its definition, formula/rule, symbols
+  and conditions in BOTH answer and visual_output.matched_hint. Do not replace
+  this mathematical content with a description of the picture. A rule-only
+  reference needs no invented formula. Explain only the relevant formula, not
+  the whole candidate list. Render formulas in readable student-facing notation
+  consistent with the current hint format; do not print raw reference escapes.
+  A general formula is instructional knowledge, not the student's computed
+  answer; leave the requested calculation/decision for the student unless the
+  authoritative task step asks them to derive that formula themselves.
   example: illustrate that meaning, not merely repeat the group labels or order.
   A simpler example may use different given values, but explicitly introduce it
   as an example and keep those values out of the current problem's diagram.
@@ -94,8 +107,10 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
   must ask the same task. Do not put questions or learner instructions in the
   explanation or example fields. Do not reveal a protected answer.
 - On a repeated explanation or redraw, explain the new view or the learner's
-  specific difficulty; omit an already-understood definition or redundant
-  example by using empty fields. Do not mechanically repeat a lesson.
+  specific difficulty and connect it to the same mathematical rule. A previous
+  display is not evidence the learner understood it. Briefly restate the rule
+  when the learner is confused; omit a definition only when understanding is
+  supported by their work. Do not mechanically repeat a whole lesson.
 - visual_output.matched_hint uses the SAME object structure and response
   languages. For the first explanation, include all three nonempty sections,
   including a concrete example, in both answer and matched_hint. Bind the
@@ -965,6 +980,7 @@ def _build_messages(
     active_grade_level: str = "6",
     runtime_mode: str = "structured",
     support_request_context: dict[str, Any] | None = None,
+    current_problem_text: str | None = None,
 ) -> list[Any]:
     language_mode = normalize_language_preference(response_language)
     context = curriculum_context
@@ -995,6 +1011,28 @@ def _build_messages(
             "for the next unresolved part. On other turns omit the two grading fields."
         )
     system += "\n\n" + _TEXTBOOK_REPLY_LAYOUT
+    # Use current-problem facts (also on terse redraws), never the student's
+    # interest profile or earlier unrelated problems, to retrieve references.
+    reference_query = "\n".join(str(v) for v in (current_problem_text, user_message) if v)
+    textbook_references = textbook_hint_references(reference_query, active_grade_level)
+    if textbook_references:
+        system += (
+            "\n\nTEXTBOOK TEACHING REFERENCE DATA:\n"
+            "These source-checked definitions/formulae support explanation only. "
+            "They do not establish an approved task match, change the course "
+            "workflow, grade an answer, or supply mastery evidence. Select only "
+            "applicable content; discard irrelevant candidates. Keep the active "
+            "task's facts and learning objective authoritative. A symbolic "
+            "restatement of a textbook rule is not a verbatim textbook formula. "
+            "Do not invent source pages or copy these IDs into student prose. "
+            "Interest context may illustrate this mathematics but cannot replace "
+            "its definition or alter formula conditions.\n"
+            + json.dumps(textbook_references, ensure_ascii=False, separators=(",", ":"))
+        )
+        print("[TEXTBOOK_HINT_REFERENCES]", json.dumps({
+            "reference_ids": [r["reference_id"] for r in textbook_references],
+            "source": "local_source_checked_teaching_data",
+        }), flush=True)
     # The untracked template has no curriculum_context placeholder. Keep the
     # already-loaded profile visible there too, without duplicating it in the
     # structured template or loading another profile/model.
@@ -1900,6 +1938,7 @@ def _call_tutor(
     active_grade_level: str = "6",
     runtime_mode: str = "structured",
     support_request_context: dict[str, Any] | None = None,
+    current_problem_text: str | None = None,
 ) -> tuple[dict[str, Any], float]:
     started = time.perf_counter()
     try:
@@ -1919,6 +1958,7 @@ def _call_tutor(
             active_grade_level=active_grade_level,
             runtime_mode=runtime_mode,
             support_request_context=support_request_context,
+            current_problem_text=current_problem_text,
         )
         raw = llm.invoke(tutor_messages).content
         payload = _parse_json_response(raw, response_language)
@@ -2247,6 +2287,11 @@ def get_tutor_response_payload_with_context(
         ),
         active_grade_level=active_grade_level,
         runtime_mode=runtime_mode,
+        current_problem_text=(
+            str(current_problem_text or "").strip()
+            or (str(source_task.get("task_summary") or "").strip()
+                if isinstance(source_task, dict) else "")
+        ),
         support_request_context=(
             dict(support_request_context)
             if isinstance(support_request_context, dict)

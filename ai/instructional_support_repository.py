@@ -3,10 +3,76 @@ import json
 import logging
 import os
 import re
+import unicodedata
+from functools import lru_cache
+from pathlib import Path
 from ai.curriculum_repository import _client
 
 LOG = logging.getLogger(__name__)
 VALID_ID = re.compile(r'^[A-Za-z0-9_.:-]+$')
+
+TEXTBOOK_HINT_PATH = Path(__file__).resolve().parent.parent / 'data' / 'curriculum_runtime' / 'textbook_hint_references.json'
+
+
+@lru_cache(maxsize=1)
+def _textbook_hint_index():
+    """Read source-checked concept data locally, never hydrate a task or call a model."""
+    try:
+        raw = json.loads(TEXTBOOK_HINT_PATH.read_text(encoding='utf-8'))
+        rows = raw.get('references', [])
+        index = []
+        for row in rows:
+            if not isinstance(row, dict) or not row.get('reference_id'):
+                continue
+            if not row.get('definition') or not row.get('source', {}).get('printed_pages'):
+                continue
+            try:
+                patterns = tuple(re.compile(p, re.I) for p in row.get('match_patterns', []))
+                requires = tuple(re.compile(p, re.I) for p in row.get('requires', []))
+            except (re.error, TypeError):
+                continue
+            if patterns:
+                index.append((row, patterns, requires))
+        return tuple(index)
+    except (OSError, ValueError, TypeError, AttributeError):
+        LOG.warning('Textbook hint references unavailable; continuing existing tutoring.')
+        return ()
+
+
+def textbook_hint_references(problem_text, grade_level='6', *, limit=3):
+    """Bounded, data-driven retrieval. Never search interests or unrelated history.
+
+    Matches are candidates for the existing Tutor to apply, not curriculum
+    identities or answer validators. Topic vocabulary and formulae live in data.
+    """
+    query = unicodedata.normalize('NFKC', str(problem_text or ''))[:12000]
+    grade = str(grade_level or '').strip()
+    ranked = []
+    for row, patterns, requires in _textbook_hint_index():
+        if str(row.get('grade')) != grade or not all(p.search(query) for p in requires):
+            continue
+        hits = [p.search(query) for p in patterns]
+        hits = [m for m in hits if m]
+        if not hits:
+            continue
+        # Conjunctive subject/operation matches outrank general vocabulary.
+        score = (len(requires), len(hits), max(len(m.group()) for m in hits))
+        ranked.append((score, row))
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    selected, used = [], 0
+    for _, row in ranked:
+        item = {k: row[k] for k in (
+            'reference_id', 'title', 'source', 'definition', 'rule', 'formula',
+            'formula_basis', 'symbols', 'conditions',
+        ) if k in row}
+        size = len(json.dumps(item, ensure_ascii=False))
+        if used + size > 4500:
+            continue
+        selected.append(item)
+        used += size
+        if len(selected) >= max(1, min(int(limit), 3)):
+            break
+    return selected
 
 
 def hint_support_context(task_id, skill_id, hint_level):
