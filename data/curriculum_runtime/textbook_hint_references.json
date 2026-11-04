@@ -514,7 +514,10 @@
         ]
       },
       "match_patterns": [
-        "unit rate|unit price|per ounce|per mile|per hour|单位率|单价|每小时|每千米|tasa unitaria"
+        "\\bunit (?:rate|price)\\b|\\bper (?:ounce|mile|hour|minute|second|day|week|kilogram|pound|liter)\\b|单位率|单价|每小时|每千米|tasa unitaria",
+        "\\b(?:how far|how (?:many|much) (?!seconds?\\b|minutes?\\b|hours?\\b|days?\\b|weeks?\\b|months?\\b|years?\\b|time\\b)[\\w-]+)\\b[^.?!\\n]{0,80}?\\b(?:in|during|over|for) (?:one|1|a|an|each) (?:second|minute|hour|day|week)\\b",
+        "(?:一|1)(?:小时|分钟|天)(?:内|里)?[^。！？\\n]{0,16}(?:走多远|骑多远|行驶多远|多少(?:千米|公里|米|个|件))",
+        "\\b(?:qué distancia|cuánt[oa]s? (?!minutos?\\b|segundos?\\b|horas?\\b)\\w+)\\b[^.?!\\n]{0,80}?\\ben (?:una?|1) (?:hora|minuto|día)\\b"
       ],
       "requires": [],
       "definition": "A rate compares quantities with different units. A unit rate gives the amount per one unit of the other quantity.",
