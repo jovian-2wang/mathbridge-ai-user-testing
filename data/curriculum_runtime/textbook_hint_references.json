@@ -1,0 +1,1246 @@
+{
+  "schema_version": 1,
+  "scope": "Source-checked teaching references; not approved tasks, grading contracts, or mastery evidence.",
+  "notation_policy": "textbook_formula means an explicitly printed symbolic formula. notation_of_textbook_rule means a concise symbolic restatement of a sourced rule, not a verbatim textbook equation.",
+  "references": [
+    {
+      "reference_id": "fraction_meaning",
+      "grade": "6",
+      "title": "Fraction meaning and comparison",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 1.pdf",
+        "module": 1,
+        "printed_pages": [
+          36,
+          90,
+          91
+        ],
+        "pdf_pages": [
+          44,
+          98,
+          99
+        ]
+      },
+      "match_patterns": [
+        "(?:fraction|分数|fracci[oó]n|\\d+\\s*/\\s*\\d+)",
+        "分母|分子|numerator|denominator"
+      ],
+      "requires": [],
+      "definition": "A fraction describes equal-sized units: the denominator gives the number of equal parts in one whole and the numerator counts those parts. Equivalent fractions have the same value.",
+      "rule": "For area comparisons, use equal-sized wholes. Compare with benchmarks 0, 1/2 and 1, or express both fractions using the same-sized parts. A fraction may describe more than one whole.",
+      "formula": "\\frac{a}{b}=\\frac{ak}{bk}",
+      "formula_basis": "notation_of_textbook_rule",
+      "symbols": "a: numerator; b: denominator; k: the common scaling factor.",
+      "conditions": "b and k are positive integers; a counts parts. Multiplying numerator and denominator by the same k preserves value. Use the identity only when equivalent fractions help the chosen explanation."
+    },
+    {
+      "reference_id": "fraction_multiply",
+      "grade": "6",
+      "title": "Multiplying fractions",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 1.pdf",
+        "module": 1,
+        "printed_pages": [
+          91
+        ],
+        "pdf_pages": [
+          99
+        ]
+      },
+      "match_patterns": [
+        "multipl|product|乘|×|multiplicar|producto"
+      ],
+      "requires": [
+        "(?:fraction|分数|fracci[oó]n|\\d+\\s*/\\s*\\d+)"
+      ],
+      "definition": "Multiplying fractions can be represented by overlapping parts of an area model.",
+      "rule": "Multiply the numerators and multiply the denominators.",
+      "formula": "\\frac{a}{b}\\times\\frac{c}{d}=\\frac{ac}{bd}",
+      "formula_basis": "notation_of_textbook_rule",
+      "symbols": "a,c: numerators; b,d: denominators.",
+      "conditions": "b and d must not be zero. Convert mixed numbers before using the algorithm."
+    },
+    {
+      "reference_id": "fraction_divide",
+      "grade": "6",
+      "title": "Dividing fractions and reciprocals",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 1.pdf",
+        "module": 1,
+        "printed_pages": [
+          92,
+          93
+        ],
+        "pdf_pages": [
+          100,
+          101
+        ]
+      },
+      "match_patterns": [
+        "divid|division|quotient|除|÷|divisi[oó]n"
+      ],
+      "requires": [
+        "(?:fraction|分数|fracci[oó]n|\\d+\\s*/\\s*\\d+)"
+      ],
+      "definition": "A reciprocal is the number that multiplies a nonzero number to make 1. Measurement division asks how many groups of the divisor fit in the dividend.",
+      "rule": "Divide by a nonzero fraction by multiplying by its reciprocal.",
+      "formula": "\\frac{a}{b}\\div\\frac{c}{d}=\\frac{a}{b}\\times\\frac{d}{c}",
+      "formula_basis": "textbook_formula",
+      "symbols": "a/b: dividend; c/d: divisor; d/c: reciprocal of the divisor.",
+      "conditions": "b,c,d are nonzero. Explain group size or sharing according to the actual problem."
+    },
+    {
+      "reference_id": "distributive",
+      "grade": "6",
+      "title": "Distributive property",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 1.pdf",
+        "module": 1,
+        "printed_pages": [
+          87
+        ],
+        "pdf_pages": [
+          95
+        ]
+      },
+      "match_patterns": [
+        "distribut|分配律|展开|factor.*expression"
+      ],
+      "requires": [],
+      "definition": "An expression contains quantities and operations. Equivalent expressions have the same value.",
+      "rule": "Multiply the outside factor by each term inside the grouping symbols.",
+      "formula": "a(b+c)=ab+ac",
+      "formula_basis": "textbook_formula",
+      "symbols": "a: shared factor; b,c: terms in the sum.",
+      "conditions": "Apply to every term; preserve signs."
+    },
+    {
+      "reference_id": "factors_multiples",
+      "grade": "6",
+      "title": "Common factors and multiples",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 1.pdf",
+        "module": 1,
+        "printed_pages": [
+          88,
+          89
+        ],
+        "pdf_pages": [
+          96,
+          97
+        ]
+      },
+      "match_patterns": [
+        "factor|multiple|\\bgcf\\b|\\blcm\\b|因数|倍数"
+      ],
+      "requires": [],
+      "definition": "A common factor divides each given whole number; a common multiple is a multiple of each.",
+      "rule": "Use factors or prime factorization to find the greatest common factor; use multiples or prime factors to find the least common multiple.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "triangle_area",
+      "grade": "6",
+      "title": "Triangle area and perpendicular height",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 1.pdf",
+        "module": 1,
+        "printed_pages": [
+          124,
+          135,
+          156
+        ],
+        "pdf_pages": [
+          132,
+          143,
+          164
+        ]
+      },
+      "match_patterns": [
+        "triangle|三角形|tri[aá]ngulo"
+      ],
+      "requires": [
+        "area|base|height|面积|底|高|área|altura"
+      ],
+      "definition": "A triangle base can be any side. Its corresponding height is the perpendicular distance from the opposite vertex to the line containing that base.",
+      "rule": "Two congruent triangles can compose a parallelogram with the same base and height; the triangle has half its area.",
+      "formula": "A=\\frac{1}{2}bh",
+      "formula_basis": "textbook_formula",
+      "symbols": "A: area; b: selected base length; h: perpendicular height to that base or its extension.",
+      "conditions": "Use matching base and height in the same length unit; area is in square units. A sloping side is not automatically the height."
+    },
+    {
+      "reference_id": "triangle_angles",
+      "grade": "6",
+      "title": "Triangle angle sum",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 1.pdf",
+        "module": 1,
+        "printed_pages": [
+          155
+        ],
+        "pdf_pages": [
+          163
+        ]
+      },
+      "match_patterns": [
+        "triangle|三角形|tri[aá]ngulo"
+      ],
+      "requires": [
+        "\\bangles?\\b|角度|内角|ángulo"
+      ],
+      "definition": "The interior angles are the three angles inside a triangle.",
+      "rule": "Their measures add to 180 degrees.",
+      "formula": "\\alpha+\\beta+\\gamma=180^\\circ",
+      "formula_basis": "notation_of_textbook_rule",
+      "symbols": "alpha,beta,gamma: interior angle measures.",
+      "conditions": "Use interior angles of the same triangle."
+    },
+    {
+      "reference_id": "triangle_sides",
+      "grade": "6",
+      "title": "Triangle inequality",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 1.pdf",
+        "module": 1,
+        "printed_pages": [
+          155
+        ],
+        "pdf_pages": [
+          163
+        ]
+      },
+      "match_patterns": [
+        "triangle|三角形|tri[aá]ngulo"
+      ],
+      "requires": [
+        "\\bsides?\\b|construct|边长|构造|lado"
+      ],
+      "definition": "A triangle must close using three sides.",
+      "rule": "The sum of any two side lengths must be greater than the third.",
+      "formula": "a+b>c,\\quad a+c>b,\\quad b+c>a",
+      "formula_basis": "notation_of_textbook_rule",
+      "symbols": "a,b,c: three positive side lengths.",
+      "conditions": "All three inequalities must hold; equality gives a flat figure."
+    },
+    {
+      "reference_id": "parallelogram_area",
+      "grade": "6",
+      "title": "Parallelogram area",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 1.pdf",
+        "module": 1,
+        "printed_pages": [
+          135,
+          156
+        ],
+        "pdf_pages": [
+          143,
+          164
+        ]
+      },
+      "match_patterns": [
+        "parallelogram|平行四边形|paralelogramo"
+      ],
+      "requires": [
+        "area|base|height|面积|底|高|área|altura"
+      ],
+      "definition": "A parallelogram has two pairs of parallel sides; its height is perpendicular to the selected base.",
+      "rule": "Its area is the product of base length and corresponding height.",
+      "formula": "A=bh",
+      "formula_basis": "textbook_formula",
+      "symbols": "A: area; b: base length; h: perpendicular height.",
+      "conditions": "Use consistent length units and square units for area."
+    },
+    {
+      "reference_id": "trapezoid_area",
+      "grade": "6",
+      "title": "Trapezoid area",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 1.pdf",
+        "module": 1,
+        "printed_pages": [
+          135,
+          157
+        ],
+        "pdf_pages": [
+          143,
+          165
+        ]
+      },
+      "match_patterns": [
+        "trapezoid|梯形|trapecio"
+      ],
+      "requires": [
+        "area|base|height|面积|底|高|área|altura"
+      ],
+      "definition": "The two parallel sides of a trapezoid are its bases. The height is the perpendicular distance between them.",
+      "rule": "Area is half the sum of the base lengths multiplied by the height.",
+      "formula": "A=\\frac{1}{2}(b_1+b_2)h",
+      "formula_basis": "textbook_formula",
+      "symbols": "A: area; b1,b2: parallel base lengths; h: perpendicular height.",
+      "conditions": "Use consistent length units and square units for area."
+    },
+    {
+      "reference_id": "prism_volume",
+      "grade": "6",
+      "title": "Volume of prisms",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 1.pdf",
+        "module": 1,
+        "printed_pages": [
+          157,
+          158
+        ],
+        "pdf_pages": [
+          165,
+          166
+        ]
+      },
+      "match_patterns": [
+        "volume|体积|volumen"
+      ],
+      "requires": [
+        "prism|cube|棱柱|长方体|正方体|prisma|cubo"
+      ],
+      "definition": "Volume measures occupied three-dimensional space in cubic units.",
+      "rule": "Multiply base area by perpendicular height; a rectangular base has area length times width.",
+      "formula": "V=Bh;\\qquad V=lwh\\text{ for a rectangular prism}",
+      "formula_basis": "textbook_formula",
+      "symbols": "V: volume; B: base AREA; h: prism height; l,w: rectangular base side lengths.",
+      "conditions": "Do not confuse base area B with base length b. Use consistent units; the rectangular formula is not for every solid."
+    },
+    {
+      "reference_id": "decimal_compare",
+      "grade": "6",
+      "title": "Decimals and comparison",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 1.pdf",
+        "module": 1,
+        "printed_pages": [
+          203,
+          206
+        ],
+        "pdf_pages": [
+          211,
+          214
+        ]
+      },
+      "match_patterns": [
+        "decimal|小数"
+      ],
+      "requires": [],
+      "definition": "A decimal uses place value based on powers of ten to represent a number.",
+      "rule": "Compare place values, or put both numbers on the same number line. The value farther right is greater. A fraction bar also means division.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "decimal_multiply",
+      "grade": "6",
+      "title": "Decimal multiplication",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 1.pdf",
+        "module": 1,
+        "printed_pages": [
+          204
+        ],
+        "pdf_pages": [
+          212
+        ]
+      },
+      "match_patterns": [
+        "multipl|product|乘|×"
+      ],
+      "requires": [
+        "decimal|小数"
+      ],
+      "definition": "Decimal multiplication follows whole-number multiplication together with place value.",
+      "rule": "Before removing trailing zeros, place the product decimal using the sum of decimal places in the factors.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "decimal_divide",
+      "grade": "6",
+      "title": "Decimal division",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 1.pdf",
+        "module": 1,
+        "printed_pages": [
+          206
+        ],
+        "pdf_pages": [
+          214
+        ]
+      },
+      "match_patterns": [
+        "divid|division|除|÷"
+      ],
+      "requires": [
+        "decimal|小数"
+      ],
+      "definition": "Scaling both dividend and divisor equally preserves the quotient.",
+      "rule": "Multiply both by the same power of ten that makes the divisor a whole number, then divide.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "ratio_meaning",
+      "grade": "6",
+      "title": "Ratios: part-to-part and part-to-whole",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 2.pdf",
+        "module": 2,
+        "printed_pages": [
+          216,
+          222,
+          317
+        ],
+        "pdf_pages": [
+          10,
+          16,
+          111
+        ]
+      },
+      "match_patterns": [
+        "\\bratios?\\b|比率|比例|比值|raz[oó]n|\\d+\\s*:\\s*\\d+"
+      ],
+      "requires": [],
+      "definition": "A ratio is a multiplicative comparison of two quantities in a stated order. Part-to-part compares two parts; part-to-whole compares a part with the total.",
+      "rule": "Name both quantities and preserve their order and units. Fractional notation for a part-to-part ratio does not make its denominator the whole.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "equivalent_ratio",
+      "grade": "6",
+      "title": "Equivalent ratios",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 2.pdf",
+        "module": 2,
+        "printed_pages": [
+          319,
+          320
+        ],
+        "pdf_pages": [
+          113,
+          114
+        ]
+      },
+      "match_patterns": [
+        "equivalent ratio|ratio table|double number line|等价比|等值比|比例表|双数轴|scale.*ratio"
+      ],
+      "requires": [],
+      "definition": "Equivalent ratios represent the same relationship between quantities.",
+      "rule": "Multiply or divide both quantities by the same nonzero factor. Show aligned pairs in a table or double number line, not unrelated scales.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "percent",
+      "grade": "6",
+      "title": "Percent and part-whole relationship",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 2.pdf",
+        "module": 2,
+        "printed_pages": [
+          222,
+          387,
+          389
+        ],
+        "pdf_pages": [
+          16,
+          181,
+          183
+        ]
+      },
+      "match_patterns": [
+        "percent|百分|折扣|discount|%|porcentaje"
+      ],
+      "requires": [],
+      "definition": "Percent means per hundred; it expresses a part-to-whole relationship with a whole of 100.",
+      "rule": "Relate part, whole, and percent; a percent must refer to the correct whole.",
+      "formula": "\\text{part}=\\frac{p}{100}\\times\\text{whole}",
+      "formula_basis": "notation_of_textbook_rule",
+      "symbols": "p: the numerical percent, such as p in p%; whole: reference quantity; part: corresponding amount.",
+      "conditions": "The whole must be specified and nonzero when finding a percent. The equation is notation for the textbook part-whole rule."
+    },
+    {
+      "reference_id": "unit_rate",
+      "grade": "6",
+      "title": "Unit rates",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 2.pdf",
+        "module": 2,
+        "printed_pages": [
+          447,
+          448
+        ],
+        "pdf_pages": [
+          241,
+          242
+        ]
+      },
+      "match_patterns": [
+        "unit rate|unit price|per ounce|per mile|per hour|单位率|单价|每小时|每千米|tasa unitaria"
+      ],
+      "requires": [],
+      "definition": "A rate compares quantities with different units. A unit rate gives the amount per one unit of the other quantity.",
+      "rule": "Divide both quantities by the amount that should become one; retain the direction and units of the rate.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "unit_conversion",
+      "grade": "6",
+      "title": "Unit conversions",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 2.pdf",
+        "module": 2,
+        "printed_pages": [
+          445,
+          446
+        ],
+        "pdf_pages": [
+          239,
+          240
+        ]
+      },
+      "match_patterns": [
+        "convert.*unit|unit conversion|转换单位|单位换算|换算"
+      ],
+      "requires": [],
+      "definition": "A conversion expresses the same measurement using another unit.",
+      "rule": "Use a known equivalence between the units and scale both sides equally; changing units does not change the measured amount.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "number_line",
+      "grade": "6",
+      "title": "Number lines and rational numbers",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 3.pdf",
+        "module": 3,
+        "printed_pages": [
+          533,
+          534,
+          536,
+          537
+        ],
+        "pdf_pages": [
+          85,
+          86,
+          88,
+          89
+        ]
+      },
+      "match_patterns": [
+        "number line|数轴|recta num[eé]rica"
+      ],
+      "requires": [],
+      "definition": "A number line represents numbers as positions; zero separates positive and negative values.",
+      "rule": "Values increase to the right. Opposites lie the same distance from zero on opposite sides. Use a consistent unit interval.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "absolute_value",
+      "grade": "6",
+      "title": "Absolute value",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 3.pdf",
+        "module": 3,
+        "printed_pages": [
+          660
+        ],
+        "pdf_pages": [
+          212
+        ]
+      },
+      "match_patterns": [
+        "absolute value|绝对值|valor absoluto"
+      ],
+      "requires": [],
+      "definition": "Absolute value is the distance from a number to zero on the number line.",
+      "rule": "Distance is nonnegative; opposite numbers have equal absolute values.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "coordinate_plane",
+      "grade": "6",
+      "title": "Coordinate plane and ordered pairs",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 3.pdf",
+        "module": 3,
+        "printed_pages": [
+          538
+        ],
+        "pdf_pages": [
+          90
+        ]
+      },
+      "match_patterns": [
+        "coordinate|ordered pair|坐标|象限|coordenada|\\([+-]?\\d+(?:\\.\\d+)?\\s*,\\s*[+-]?\\d+(?:\\.\\d+)?\\)"
+      ],
+      "requires": [],
+      "definition": "Two perpendicular number lines intersect at the origin (0,0) and form four quadrants. An ordered pair (x,y) locates a point.",
+      "rule": "From the origin move horizontally using x, then vertically using y. Positive x is right, negative x is left; positive y is up, negative y is down. The point is the endpoint, not the bend in that route.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "coordinate_distance",
+      "grade": "6",
+      "title": "Horizontal or vertical coordinate distance",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 3.pdf",
+        "module": 3,
+        "printed_pages": [
+          539
+        ],
+        "pdf_pages": [
+          91
+        ]
+      },
+      "match_patterns": [
+        "distance|距离|distancia"
+      ],
+      "requires": [
+        "coordinate|point|坐标|点|punto"
+      ],
+      "definition": "Coordinate distance measures separation between points.",
+      "rule": "For points on the same horizontal or vertical line, use the difference along the changing coordinate; use absolute value for a nonnegative distance.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": "This rule is for axis-aligned distances, not diagonal distance."
+    },
+    {
+      "reference_id": "integer_add_subtract",
+      "grade": "6",
+      "title": "Integer addition and subtraction",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 3.pdf",
+        "module": 3,
+        "printed_pages": [
+          659,
+          660,
+          661
+        ],
+        "pdf_pages": [
+          211,
+          212,
+          213
+        ]
+      },
+      "match_patterns": [
+        "integer|negative|整数|负数"
+      ],
+      "requires": [
+        "add|subtract|plus|minus|sum|加|减|\\+"
+      ],
+      "definition": "Additive inverses sum to zero; opposite counters form zero pairs.",
+      "rule": "Use zero pairs or number-line movement for addition. Subtracting a number is adding its additive inverse.",
+      "formula": "a-b=a+(-b)",
+      "formula_basis": "notation_of_textbook_rule",
+      "symbols": "a,b: numbers, including signed integers.",
+      "conditions": "Keep the operation sign distinct from a negative sign."
+    },
+    {
+      "reference_id": "integer_multiply_divide",
+      "grade": "6",
+      "title": "Integer multiplication and division",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 3.pdf",
+        "module": 3,
+        "printed_pages": [
+          663,
+          664
+        ],
+        "pdf_pages": [
+          215,
+          216
+        ]
+      },
+      "match_patterns": [
+        "multipl|divid|division|product|quotient|乘|除|÷"
+      ],
+      "requires": [
+        "multiply|divid|product|quotient|乘|除|÷"
+      ],
+      "definition": "Multiplication of integers extends equal-group reasoning to signed values.",
+      "rule": "A product or quotient of two numbers with the same sign is positive; with different signs it is negative. Multiplication by zero gives zero; division by zero is undefined.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "order_operations",
+      "grade": "6",
+      "title": "Order of operations and exponents",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 2 Module 4.pdf",
+        "module": 4,
+        "printed_pages": [
+          761,
+          762
+        ],
+        "pdf_pages": [
+          97,
+          98
+        ]
+      },
+      "match_patterns": [
+        "order of operations|exponent|power|运算顺序|指数|幂"
+      ],
+      "requires": [],
+      "definition": "An exponent counts repeated use of a base as a factor.",
+      "rule": "Evaluate grouping symbols, then powers, then multiplication/division left to right, then addition/subtraction left to right.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "algebra_expression",
+      "grade": "6",
+      "title": "Algebraic expressions",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 2 Module 4.pdf",
+        "module": 4,
+        "printed_pages": [
+          762,
+          763,
+          764
+        ],
+        "pdf_pages": [
+          98,
+          99,
+          100
+        ]
+      },
+      "match_patterns": [
+        "algebraic expression|evaluate.*expression|equivalent expression|代数式|表达式求值|等价表达式"
+      ],
+      "requires": [],
+      "definition": "A variable represents a number. An algebraic expression combines variables, numbers and operations.",
+      "rule": "Substitute the given values and follow the order of operations. Equivalent expressions give the same result for the same variable values.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "equation_balance",
+      "grade": "6",
+      "title": "One-step equations and equality",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 2 Module 4.pdf",
+        "module": 4,
+        "printed_pages": [
+          873,
+          874,
+          875,
+          876
+        ],
+        "pdf_pages": [
+          209,
+          210,
+          211,
+          212
+        ]
+      },
+      "match_patterns": [
+        "equation|solve for|方程|等式|ecuaci[oó]n"
+      ],
+      "requires": [],
+      "definition": "An equation states that two expressions are equal. A solution makes that statement true.",
+      "rule": "Preserve equality by performing the same operation on both sides; use inverse operations to isolate the unknown. Verify by substitution.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": "Never divide both sides by zero; an equation is not merely an expression."
+    },
+    {
+      "reference_id": "inequality",
+      "grade": "6",
+      "title": "Inequalities",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 2 Module 4.pdf",
+        "module": 4,
+        "printed_pages": [
+          877,
+          878
+        ],
+        "pdf_pages": [
+          213,
+          214
+        ]
+      },
+      "match_patterns": [
+        "inequal|不等式|desigualdad"
+      ],
+      "requires": [],
+      "definition": "An inequality compares expressions using an inequality symbol; its solution set contains all values making it true.",
+      "rule": "Adding or subtracting the same value preserves the direction. Multiplying or dividing both sides by a negative number reverses it.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": "Division by zero is undefined. Preserve open/closed endpoints when graphing strict/non-strict inequalities."
+    },
+    {
+      "reference_id": "dependent_quantities",
+      "grade": "6",
+      "title": "Tables, graphs and dependent quantities",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 2 Module 4.pdf",
+        "module": 4,
+        "printed_pages": [
+          982,
+          984
+        ],
+        "pdf_pages": [
+          318,
+          320
+        ]
+      },
+      "match_patterns": [
+        "independent|dependent|table.*equation|equation.*table|自变量|因变量|表格.*方程"
+      ],
+      "requires": [],
+      "definition": "An independent quantity is the input; a dependent quantity is determined by it.",
+      "rule": "Label x with the independent quantity and y with the dependent quantity. Derive the equation from the given table or scenario; do not import coefficients from a textbook example.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "distance_rate_time",
+      "grade": "6",
+      "title": "Distance, rate and time",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 2 Module 4.pdf",
+        "module": 4,
+        "printed_pages": [
+          985
+        ],
+        "pdf_pages": [
+          321
+        ]
+      },
+      "match_patterns": [
+        "speed|distance.*time|rate.*time|速度|路程|距离.*时间"
+      ],
+      "requires": [],
+      "definition": "A constant rate tells how much distance is traveled per unit of time.",
+      "rule": "Distance equals constant rate multiplied by elapsed time.",
+      "formula": "d=rt",
+      "formula_basis": "textbook_formula",
+      "symbols": "d: distance; r: constant rate; t: time.",
+      "conditions": "Rate and time units must agree. Do not apply a constant-rate equation to varying speeds without justification."
+    },
+    {
+      "reference_id": "statistical_question",
+      "grade": "6",
+      "title": "Statistical questions and data",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 2 Module 5.pdf",
+        "module": 5,
+        "printed_pages": [
+          1149
+        ],
+        "pdf_pages": [
+          71
+        ]
+      },
+      "match_patterns": [
+        "statistical question|sample|population|统计问题|样本|总体"
+      ],
+      "requires": [],
+      "definition": "A statistical question anticipates variability in data; a population is the whole set and a sample is a selection from it.",
+      "rule": "Formulate a question, collect suitable data, analyze it, and interpret results. Distinguish categorical from numerical data.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "circle_graph",
+      "grade": "6",
+      "title": "Circle graphs and relative frequency",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 2 Module 5.pdf",
+        "module": 5,
+        "printed_pages": [
+          1090,
+          1150
+        ],
+        "pdf_pages": [
+          12,
+          72
+        ]
+      },
+      "match_patterns": [
+        "pie chart|circle graph|sector|扇形|饼图|圆形统计|gr[aá]fica circular"
+      ],
+      "requires": [],
+      "definition": "A circle graph displays categories as sectors of one whole. Each sector area represents its category share; the display compares parts with the whole and each other.",
+      "rule": "Identify the whole and mutually exclusive categories. Relative frequency is category count divided by total count; multiply by 100% to express it as a percentage.",
+      "formula": "\\text{relative frequency}=\\frac{\\text{category count}}{\\text{total count}}",
+      "formula_basis": "notation_of_textbook_rule",
+      "symbols": "category count: observations in one category; total count: observations across the full set.",
+      "conditions": "Total count must be positive. A reading-shares problem does not require introducing a circle-angle or sector-area formula. Categories together describe the stated whole."
+    },
+    {
+      "reference_id": "bar_graph",
+      "grade": "6",
+      "title": "Bar graphs",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 2 Module 5.pdf",
+        "module": 5,
+        "printed_pages": [
+          1090,
+          1150
+        ],
+        "pdf_pages": [
+          12,
+          72
+        ]
+      },
+      "match_patterns": [
+        "bar graph|bar chart|条形图|柱状图|gr[aá]fica de barras"
+      ],
+      "requires": [],
+      "definition": "A bar graph displays categorical data; each bar length or height represents a category value.",
+      "rule": "Read the labeled scale and units before comparing bars. Distinguish bars for categories from a continuous numerical histogram.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "dot_plot",
+      "grade": "6",
+      "title": "Dot plots",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 2 Module 5.pdf",
+        "module": 5,
+        "printed_pages": [
+          1151
+        ],
+        "pdf_pages": [
+          73
+        ]
+      },
+      "match_patterns": [
+        "dot plot|点图|点状图"
+      ],
+      "requires": [],
+      "definition": "A dot plot shows individual numerical observations as symbols above a number line.",
+      "rule": "Explain what one symbol represents and count repeated values; discuss shape, center and spread only as needed.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "histogram",
+      "grade": "6",
+      "title": "Histograms",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 2 Module 5.pdf",
+        "module": 5,
+        "printed_pages": [
+          1153
+        ],
+        "pdf_pages": [
+          75
+        ]
+      },
+      "match_patterns": [
+        "histogram|直方图"
+      ],
+      "requires": [],
+      "definition": "A histogram groups numerical data into intervals; each bar height is the frequency in that interval.",
+      "rule": "Use equal-width, non-overlapping intervals and count data in each. Exact individual values cannot in general be recovered from grouped bars.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "stem_leaf",
+      "grade": "6",
+      "title": "Stem-and-leaf plots",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 2 Module 5.pdf",
+        "module": 5,
+        "printed_pages": [
+          1153
+        ],
+        "pdf_pages": [
+          75
+        ]
+      },
+      "match_patterns": [
+        "stem.and.leaf|茎叶图"
+      ],
+      "requires": [],
+      "definition": "A stem-and-leaf plot separates digits to organize numerical observations while retaining their values.",
+      "rule": "Order the observations and use a key to explain each stem and leaf; do not assume a digit place without reading the key.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "mean",
+      "grade": "6",
+      "title": "Mean",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 2 Module 5.pdf",
+        "module": 5,
+        "printed_pages": [
+          1220
+        ],
+        "pdf_pages": [
+          142
+        ]
+      },
+      "match_patterns": [
+        "\\bmean\\b|average|平均数|均值|promedio"
+      ],
+      "requires": [],
+      "definition": "The mean is the arithmetic average and a balance-point or fair-share value of the data.",
+      "rule": "Add all values and divide by the number of observations.",
+      "formula": "\\text{mean}=\\frac{\\text{sum of values}}{\\text{number of values}}",
+      "formula_basis": "notation_of_textbook_rule",
+      "symbols": "sum: total of all observations; number: count of observations, including repeats.",
+      "conditions": "A nonempty numerical data set is required."
+    },
+    {
+      "reference_id": "median_mode",
+      "grade": "6",
+      "title": "Median and mode",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 2 Module 5.pdf",
+        "module": 5,
+        "printed_pages": [
+          1219
+        ],
+        "pdf_pages": [
+          141
+        ]
+      },
+      "match_patterns": [
+        "\\bmedian\\b|\\bmode\\b|中位数|众数|mediana|moda"
+      ],
+      "requires": [],
+      "definition": "The median is the middle of ordered data. The mode is the most frequent value or values.",
+      "rule": "Sort before locating the median; with an even count, average the two middle values. A data set may have multiple modes or no mode.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "range_iqr",
+      "grade": "6",
+      "title": "Range and interquartile range",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 2 Module 5.pdf",
+        "module": 5,
+        "printed_pages": [
+          1220
+        ],
+        "pdf_pages": [
+          142
+        ]
+      },
+      "match_patterns": [
+        "interquartile|\\biqr\\b|quartile|range.*data|data.*range|极差|四分位"
+      ],
+      "requires": [],
+      "definition": "Range describes the full spread. Quartiles divide ordered data into quarters; IQR describes the middle half.",
+      "rule": "Find maximum and minimum for range, and Q1 and Q3 for IQR.",
+      "formula": "\\text{range}=\\text{maximum}-\\text{minimum};\\qquad IQR=Q_3-Q_1",
+      "formula_basis": "notation_of_textbook_rule",
+      "symbols": "Q1: first quartile; Q3: third quartile.",
+      "conditions": "Order data and use the course quartile convention."
+    },
+    {
+      "reference_id": "box_plot",
+      "grade": "6",
+      "title": "Box plots and five-number summaries",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 2 Module 5.pdf",
+        "module": 5,
+        "printed_pages": [
+          1221
+        ],
+        "pdf_pages": [
+          143
+        ]
+      },
+      "match_patterns": [
+        "box plot|box.and.whisker|箱线图|箱形图"
+      ],
+      "requires": [],
+      "definition": "A box plot displays minimum, first quartile, median, third quartile and maximum.",
+      "rule": "Locate all five values on the same numerical scale; the box runs from Q1 to Q3 with a median line, and whiskers indicate the ends according to the given convention.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "comparison_bars",
+      "grade": "6",
+      "title": "Double, stacked and percent bar graphs",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 2 Module 5.pdf",
+        "module": 5,
+        "printed_pages": [
+          1222
+        ],
+        "pdf_pages": [
+          144
+        ]
+      },
+      "match_patterns": [
+        "double bar|stacked bar|percent bar|双条形|堆积|堆叠|百分比条形"
+      ],
+      "requires": [],
+      "definition": "Double bars compare two data sets per category; stacked bars compare component groups with totals; a percent bar represents a whole of 100%.",
+      "rule": "Explain the key and the whole represented by each bar. Keep groups and scales consistent across comparisons.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    },
+    {
+      "reference_id": "rectangle_area",
+      "grade": "6",
+      "title": "Rectangle and square area",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 1 Module 1.pdf",
+        "module": 1,
+        "printed_pages": [
+          143
+        ],
+        "pdf_pages": [
+          151
+        ]
+      },
+      "match_patterns": [
+        "rectangle|square|长方形|正方形|rect[aá]ngulo|cuadrado"
+      ],
+      "requires": [
+        "area|面积|área"
+      ],
+      "definition": "Area measures the surface covered by a figure in square units.",
+      "rule": "For a rectangle multiply length by perpendicular width; a square has equal length and width.",
+      "formula": "A=lw",
+      "formula_basis": "textbook_formula",
+      "symbols": "A: area; l: length; w: width.",
+      "conditions": "Use consistent length units. For a square, set both l and w to its side length."
+    },
+    {
+      "reference_id": "literal_equation",
+      "grade": "6",
+      "title": "Rearranging a formula",
+      "source": {
+        "book": "Bluebonnet Learning Grade 6 Student Edition",
+        "file": "Sixth Grade Student Edition, Volume 2 Module 4.pdf",
+        "module": 4,
+        "printed_pages": [
+          877
+        ],
+        "pdf_pages": [
+          213
+        ]
+      },
+      "match_patterns": [
+        "rearrange|literal equation|solve.*formula|公式变形|字母公式"
+      ],
+      "requires": [],
+      "definition": "A literal equation relates variables representing specific measurements.",
+      "rule": "Use inverse operations on both sides to isolate the requested measurement; retain units and nonzero-divisor conditions.",
+      "formula": "",
+      "formula_basis": "not_applicable",
+      "symbols": "",
+      "conditions": ""
+    }
+  ]
+}
