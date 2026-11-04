@@ -980,7 +980,7 @@ def _build_messages(
     active_grade_level: str = "6",
     runtime_mode: str = "structured",
     support_request_context: dict[str, Any] | None = None,
-    current_problem_text: str | None = None,
+    textbook_query: str = "",
 ) -> list[Any]:
     language_mode = normalize_language_preference(response_language)
     context = curriculum_context
@@ -1011,10 +1011,7 @@ def _build_messages(
             "for the next unresolved part. On other turns omit the two grading fields."
         )
     system += "\n\n" + _TEXTBOOK_REPLY_LAYOUT
-    # Use current-problem facts (also on terse redraws), never the student's
-    # interest profile or earlier unrelated problems, to retrieve references.
-    reference_query = "\n".join(str(v) for v in (current_problem_text, user_message) if v)
-    textbook_references = textbook_hint_references(reference_query, active_grade_level)
+    textbook_references = textbook_hint_references(textbook_query, active_grade_level)
     if textbook_references:
         system += (
             "\n\nTEXTBOOK TEACHING REFERENCE DATA:\n"
@@ -1938,7 +1935,7 @@ def _call_tutor(
     active_grade_level: str = "6",
     runtime_mode: str = "structured",
     support_request_context: dict[str, Any] | None = None,
-    current_problem_text: str | None = None,
+    textbook_query: str = "",
 ) -> tuple[dict[str, Any], float]:
     started = time.perf_counter()
     try:
@@ -1958,7 +1955,7 @@ def _call_tutor(
             active_grade_level=active_grade_level,
             runtime_mode=runtime_mode,
             support_request_context=support_request_context,
-            current_problem_text=current_problem_text,
+            textbook_query=textbook_query,
         )
         raw = llm.invoke(tutor_messages).content
         payload = _parse_json_response(raw, response_language)
@@ -2124,6 +2121,7 @@ def get_tutor_response_payload_with_context(
     course_action_evidence: list[dict] | None = None,
     support_request_context: dict[str, Any] | None = None,
     scaffold_validation: dict[str, Any] | None = None,
+    textbook_problem_text: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Run the reviewed evidence workflow before assigning math evidence.
 
@@ -2273,6 +2271,11 @@ def get_tutor_response_payload_with_context(
 
     # Intent comes before validation. This is what prevents a question about a
     # value from becoming an incorrect attempt in the evidence ledger.
+    if textbook_problem_text is None:
+        textbook_problem_text = source_task.get("task_summary") if has_task else current_problem_text
+    # Search the displayed problem and raw student turn, never the teaching instructions.
+    lookup_texts = (str(textbook_problem_text or "").strip(), raw_course_answer.strip())
+    textbook_query = "\n".join(dict.fromkeys(text for text in lookup_texts if text))
     payload, llm_seconds = _call_tutor(
         user_message=user_message,
         history=history,
@@ -2287,11 +2290,7 @@ def get_tutor_response_payload_with_context(
         ),
         active_grade_level=active_grade_level,
         runtime_mode=runtime_mode,
-        current_problem_text=(
-            str(current_problem_text or "").strip()
-            or (str(source_task.get("task_summary") or "").strip()
-                if isinstance(source_task, dict) else "")
-        ),
+        textbook_query=textbook_query,
         support_request_context=(
             dict(support_request_context)
             if isinstance(support_request_context, dict)
