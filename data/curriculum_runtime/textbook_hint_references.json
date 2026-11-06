@@ -32,7 +32,24 @@
       "formula": "\\frac{a}{b}=\\frac{ak}{bk}",
       "formula_basis": "notation_of_textbook_rule",
       "symbols": "a: numerator; b: denominator; k: the common scaling factor.",
-      "conditions": "b and k are positive integers; a counts parts. Multiplying numerator and denominator by the same k preserves value. Use the identity only when equivalent fractions help the chosen explanation."
+      "conditions": "b and k are positive integers; a counts parts. Multiplying numerator and denominator by the same k preserves value. Use the identity only when equivalent fractions help the chosen explanation.",
+      "symbol_glossary": {
+        "a": {
+          "en": "numerator",
+          "zh": "分子",
+          "es": "numerador"
+        },
+        "b": {
+          "en": "denominator",
+          "zh": "分母",
+          "es": "denominador"
+        },
+        "k": {
+          "en": "factor multiplying both numerator and denominator",
+          "zh": "分子和分母同时乘的数",
+          "es": "factor que multiplica al numerador y al denominador"
+        }
+      }
     },
     {
       "reference_id": "fraction_multiply",
@@ -60,7 +77,29 @@
       "formula": "\\frac{a}{b}\\times\\frac{c}{d}=\\frac{ac}{bd}",
       "formula_basis": "notation_of_textbook_rule",
       "symbols": "a,c: numerators; b,d: denominators.",
-      "conditions": "b and d must not be zero. Convert mixed numbers before using the algorithm."
+      "conditions": "b and d must not be zero. Convert mixed numbers before using the algorithm.",
+      "symbol_glossary": {
+        "a": {
+          "en": "first numerator",
+          "zh": "第一个分子",
+          "es": "primer numerador"
+        },
+        "b": {
+          "en": "first denominator",
+          "zh": "第一个分母",
+          "es": "primer denominador"
+        },
+        "c": {
+          "en": "second numerator",
+          "zh": "第二个分子",
+          "es": "segundo numerador"
+        },
+        "d": {
+          "en": "second denominator",
+          "zh": "第二个分母",
+          "es": "segundo denominador"
+        }
+      }
     },
     {
       "reference_id": "fraction_divide",
@@ -90,7 +129,24 @@
       "formula": "\\frac{a}{b}\\div\\frac{c}{d}=\\frac{a}{b}\\times\\frac{d}{c}",
       "formula_basis": "textbook_formula",
       "symbols": "a/b: dividend; c/d: divisor; d/c: reciprocal of the divisor.",
-      "conditions": "b,c,d are nonzero. Explain group size or sharing according to the actual problem."
+      "conditions": "b,c,d are nonzero. Explain group size or sharing according to the actual problem.",
+      "symbol_glossary": {
+        "a/b": {
+          "en": "fraction being divided",
+          "zh": "被除的分数",
+          "es": "fracción que se divide"
+        },
+        "c/d": {
+          "en": "fraction you divide by",
+          "zh": "用来除的分数",
+          "es": "fracción por la que se divide"
+        },
+        "d/c": {
+          "en": "reciprocal of the divisor",
+          "zh": "除数的倒数",
+          "es": "recíproco del divisor"
+        }
+      }
     },
     {
       "reference_id": "distributive",
@@ -116,7 +172,24 @@
       "formula": "a(b+c)=ab+ac",
       "formula_basis": "textbook_formula",
       "symbols": "a: shared factor; b,c: terms in the sum.",
-      "conditions": "Apply to every term; preserve signs."
+      "conditions": "Apply to every term; preserve signs.",
+      "symbol_glossary": {
+        "a": {
+          "en": "shared factor",
+          "zh": "公因数",
+          "es": "factor común"
+        },
+        "b": {
+          "en": "first addend",
+          "zh": "第一个加数",
+          "es": "primer sumando"
+        },
+        "c": {
+          "en": "second addend",
+          "zh": "第二个加数",
+          "es": "segundo sumando"
+        }
+      }
     },
     {
       "reference_id": "factors_multiples",
@@ -176,7 +249,24 @@
       "formula": "A=\\frac{1}{2}bh",
       "formula_basis": "textbook_formula",
       "symbols": "A: area; b: selected base length; h: perpendicular height to that base or its extension.",
-      "conditions": "Use matching base and height in the same length unit; area is in square units. A sloping side is not automatically the height."
+      "conditions": "Use matching base and height in the same length unit; area is in square units. A sloping side is not automatically the height.",
+      "symbol_glossary": {
+        "A": {
+          "en": "area",
+          "zh": "面积",
+          "es": "área"
+        },
+        "b": {
+          "en": "base length",
+          "zh": "底边长",
+          "es": "longitud de la base"
+        },
+        "h": {
+          "en": "height perpendicular to this base",
+          "zh": "这条底边对应的垂直高度",
+          "es": "altura perpendicular a esta base"
+        }
+      }
     },
     {
       "reference_id": "triangle_angles",
@@ -204,7 +294,24 @@
       "formula": "\\alpha+\\beta+\\gamma=180^\\circ",
       "formula_basis": "notation_of_textbook_rule",
       "symbols": "alpha,beta,gamma: interior angle measures.",
-      "conditions": "Use interior angles of the same triangle."
+      "conditions": "Use interior angles of the same triangle.",
+      "symbol_glossary": {
+        "α": {
+          "en": "first interior angle",
+          "zh": "第一个内角的度数",
+          "es": "primer ángulo interior"
+        },
+        "β": {
+          "en": "second interior angle",
+          "zh": "第二个内角的度数",
+          "es": "segundo ángulo interior"
+        },
+        "γ": {
+          "en": "third interior angle",
+          "zh": "第三个内角的度数",
+          "es": "tercer ángulo interior"
+        }
+      }
     },
     {
       "reference_id": "triangle_sides",
@@ -232,7 +339,24 @@
       "formula": "a+b>c,\\quad a+c>b,\\quad b+c>a",
       "formula_basis": "notation_of_textbook_rule",
       "symbols": "a,b,c: three positive side lengths.",
-      "conditions": "All three inequalities must hold; equality gives a flat figure."
+      "conditions": "All three inequalities must hold; equality gives a flat figure.",
+      "symbol_glossary": {
+        "a": {
+          "en": "first side length",
+          "zh": "第一条边的长度",
+          "es": "longitud del primer lado"
+        },
+        "b": {
+          "en": "second side length",
+          "zh": "第二条边的长度",
+          "es": "longitud del segundo lado"
+        },
+        "c": {
+          "en": "third side length",
+          "zh": "第三条边的长度",
+          "es": "longitud del tercer lado"
+        }
+      }
     },
     {
       "reference_id": "parallelogram_area",
@@ -262,7 +386,24 @@
       "formula": "A=bh",
       "formula_basis": "textbook_formula",
       "symbols": "A: area; b: base length; h: perpendicular height.",
-      "conditions": "Use consistent length units and square units for area."
+      "conditions": "Use consistent length units and square units for area.",
+      "symbol_glossary": {
+        "A": {
+          "en": "area",
+          "zh": "面积",
+          "es": "área"
+        },
+        "b": {
+          "en": "base length",
+          "zh": "底边长",
+          "es": "longitud de la base"
+        },
+        "h": {
+          "en": "height perpendicular to the base",
+          "zh": "底边对应的垂直高度",
+          "es": "altura perpendicular a la base"
+        }
+      }
     },
     {
       "reference_id": "trapezoid_area",
@@ -292,7 +433,29 @@
       "formula": "A=\\frac{1}{2}(b_1+b_2)h",
       "formula_basis": "textbook_formula",
       "symbols": "A: area; b1,b2: parallel base lengths; h: perpendicular height.",
-      "conditions": "Use consistent length units and square units for area."
+      "conditions": "Use consistent length units and square units for area.",
+      "symbol_glossary": {
+        "A": {
+          "en": "area",
+          "zh": "面积",
+          "es": "área"
+        },
+        "b₁": {
+          "en": "length of one parallel base",
+          "zh": "一条平行底边的长度",
+          "es": "longitud de una base paralela"
+        },
+        "b₂": {
+          "en": "length of the other parallel base",
+          "zh": "另一条平行底边的长度",
+          "es": "longitud de la otra base paralela"
+        },
+        "h": {
+          "en": "perpendicular distance between the bases",
+          "zh": "两底边之间的垂直距离",
+          "es": "distancia perpendicular entre las bases"
+        }
+      }
     },
     {
       "reference_id": "prism_volume",
@@ -322,7 +485,34 @@
       "formula": "V=Bh;\\qquad V=lwh\\text{ for a rectangular prism}",
       "formula_basis": "textbook_formula",
       "symbols": "V: volume; B: base AREA; h: prism height; l,w: rectangular base side lengths.",
-      "conditions": "Do not confuse base area B with base length b. Use consistent units; the rectangular formula is not for every solid."
+      "conditions": "Do not confuse base area B with base length b. Use consistent units; the rectangular formula is not for every solid.",
+      "symbol_glossary": {
+        "V": {
+          "en": "volume",
+          "zh": "体积",
+          "es": "volumen"
+        },
+        "B": {
+          "en": "area of a base",
+          "zh": "底面积",
+          "es": "área de la base"
+        },
+        "h": {
+          "en": "perpendicular prism height",
+          "zh": "棱柱的垂直高度",
+          "es": "altura perpendicular del prisma"
+        },
+        "l": {
+          "en": "rectangular base length",
+          "zh": "长方形底面的长",
+          "es": "largo de la base rectangular"
+        },
+        "w": {
+          "en": "rectangular base width",
+          "zh": "长方形底面的宽",
+          "es": "ancho de la base rectangular"
+        }
+      }
     },
     {
       "reference_id": "decimal_compare",
@@ -494,7 +684,24 @@
       "formula": "\\text{part}=\\frac{p}{100}\\times\\text{whole}",
       "formula_basis": "notation_of_textbook_rule",
       "symbols": "p: the numerical percent, such as p in p%; whole: reference quantity; part: corresponding amount.",
-      "conditions": "The whole must be specified and nonzero when finding a percent. The equation is notation for the textbook part-whole rule."
+      "conditions": "The whole must be specified and nonzero when finding a percent. The equation is notation for the textbook part-whole rule.",
+      "symbol_glossary": {
+        "p": {
+          "en": "number before the percent sign",
+          "zh": "百分号前面的数",
+          "es": "número antes del signo de porcentaje"
+        },
+        "whole": {
+          "en": "reference quantity",
+          "zh": "整体的量",
+          "es": "cantidad total de referencia"
+        },
+        "part": {
+          "en": "portion of the whole",
+          "zh": "整体中的部分",
+          "es": "porción del total"
+        }
+      }
     },
     {
       "reference_id": "unit_rate",
@@ -525,7 +732,24 @@
       "formula": "u=\\frac{a}{b}",
       "formula_basis": "notation_of_textbook_rule",
       "symbols": "a is the first quantity, b the second quantity. u is the amount of the first per one unit of the second. For speed, a is distance and b is time.",
-      "conditions": "b must be positive. Keep the units in the requested order. Equal time intervals represent equal distances only at constant speed."
+      "conditions": "b must be positive. Keep the units in the requested order. Equal time intervals represent equal distances only at constant speed.",
+      "symbol_glossary": {
+        "a": {
+          "en": "quantity being shared",
+          "zh": "要平均分的总量",
+          "es": "cantidad que se reparte"
+        },
+        "b": {
+          "en": "number of units it is shared across",
+          "zh": "用来均分总量的单位数",
+          "es": "número de unidades entre las que se reparte"
+        },
+        "u": {
+          "en": "amount for one such unit",
+          "zh": "每一个这样的单位对应的量",
+          "es": "cantidad por una de esas unidades"
+        }
+      }
     },
     {
       "reference_id": "unit_conversion",
@@ -697,7 +921,19 @@
       "formula": "a-b=a+(-b)",
       "formula_basis": "notation_of_textbook_rule",
       "symbols": "a,b: numbers, including signed integers.",
-      "conditions": "Keep the operation sign distinct from a negative sign."
+      "conditions": "Keep the operation sign distinct from a negative sign.",
+      "symbol_glossary": {
+        "a": {
+          "en": "starting number",
+          "zh": "起始数",
+          "es": "número inicial"
+        },
+        "b": {
+          "en": "number being subtracted",
+          "zh": "减去的数",
+          "es": "número que se resta"
+        }
+      }
     },
     {
       "reference_id": "integer_multiply_divide",
@@ -899,7 +1135,24 @@
       "formula": "d=rt",
       "formula_basis": "textbook_formula",
       "symbols": "d: distance; r: constant rate; t: time.",
-      "conditions": "Rate and time units must agree. Do not apply a constant-rate equation to varying speeds without justification."
+      "conditions": "Rate and time units must agree. Do not apply a constant-rate equation to varying speeds without justification.",
+      "symbol_glossary": {
+        "d": {
+          "en": "distance traveled",
+          "zh": "经过的路程",
+          "es": "distancia recorrida"
+        },
+        "r": {
+          "en": "constant speed",
+          "zh": "恒定的速率",
+          "es": "rapidez constante"
+        },
+        "t": {
+          "en": "elapsed time",
+          "zh": "经过的时间",
+          "es": "tiempo transcurrido"
+        }
+      }
     },
     {
       "reference_id": "statistical_question",
@@ -953,7 +1206,24 @@
       "formula": "\\text{relative frequency}=\\frac{\\text{category count}}{\\text{total count}}",
       "formula_basis": "notation_of_textbook_rule",
       "symbols": "category count: observations in one category; total count: observations across the full set.",
-      "conditions": "Total count must be positive. A reading-shares problem does not require introducing a circle-angle or sector-area formula. Categories together describe the stated whole."
+      "conditions": "Total count must be positive. A reading-shares problem does not require introducing a circle-angle or sector-area formula. Categories together describe the stated whole.",
+      "symbol_glossary": {
+        "relative frequency": {
+          "en": "share of all observations",
+          "zh": "该类占总数的比例",
+          "es": "proporción del total"
+        },
+        "category count": {
+          "en": "number in this category",
+          "zh": "该类的数量",
+          "es": "cantidad de esa categoría"
+        },
+        "total count": {
+          "en": "number across all categories",
+          "zh": "所有类别的总数",
+          "es": "cantidad total de todas las categorías"
+        }
+      }
     },
     {
       "reference_id": "bar_graph",
@@ -1085,7 +1355,24 @@
       "formula": "\\text{mean}=\\frac{\\text{sum of values}}{\\text{number of values}}",
       "formula_basis": "notation_of_textbook_rule",
       "symbols": "sum: total of all observations; number: count of observations, including repeats.",
-      "conditions": "A nonempty numerical data set is required."
+      "conditions": "A nonempty numerical data set is required.",
+      "symbol_glossary": {
+        "mean": {
+          "en": "average",
+          "zh": "平均数",
+          "es": "media"
+        },
+        "sum of values": {
+          "en": "all observations added together",
+          "zh": "所有观测值的总和",
+          "es": "suma de todos los valores"
+        },
+        "number of values": {
+          "en": "how many observations there are, counting repeats",
+          "zh": "观测值的个数，包括重复值",
+          "es": "cantidad de observaciones, incluidas las repetidas"
+        }
+      }
     },
     {
       "reference_id": "median_mode",
@@ -1137,7 +1424,34 @@
       "formula": "\\text{range}=\\text{maximum}-\\text{minimum};\\qquad IQR=Q_3-Q_1",
       "formula_basis": "notation_of_textbook_rule",
       "symbols": "Q1: first quartile; Q3: third quartile.",
-      "conditions": "Order data and use the course quartile convention."
+      "conditions": "Order data and use the course quartile convention.",
+      "symbol_glossary": {
+        "maximum": {
+          "en": "largest observation",
+          "zh": "最大值",
+          "es": "valor máximo"
+        },
+        "minimum": {
+          "en": "smallest observation",
+          "zh": "最小值",
+          "es": "valor mínimo"
+        },
+        "IQR": {
+          "en": "spread of the middle half of the data",
+          "zh": "中间一半数据的跨度",
+          "es": "amplitud de la mitad central de los datos"
+        },
+        "Q₁": {
+          "en": "first quartile",
+          "zh": "第一四分位数",
+          "es": "primer cuartil"
+        },
+        "Q₃": {
+          "en": "third quartile",
+          "zh": "第三四分位数",
+          "es": "tercer cuartil"
+        }
+      }
     },
     {
       "reference_id": "box_plot",
@@ -1217,7 +1531,24 @@
       "formula": "A=lw",
       "formula_basis": "textbook_formula",
       "symbols": "A: area; l: length; w: width.",
-      "conditions": "Use consistent length units. For a square, set both l and w to its side length."
+      "conditions": "Use consistent length units. For a square, set both l and w to its side length.",
+      "symbol_glossary": {
+        "A": {
+          "en": "area",
+          "zh": "面积",
+          "es": "área"
+        },
+        "l": {
+          "en": "length",
+          "zh": "长",
+          "es": "largo"
+        },
+        "w": {
+          "en": "width",
+          "zh": "宽",
+          "es": "ancho"
+        }
+      }
     },
     {
       "reference_id": "literal_equation",
