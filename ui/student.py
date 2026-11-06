@@ -4091,6 +4091,12 @@ def _teaching_approach_history(
             str(message.get("teaching_approach_used") or "").split()
         )
         if group == "same_problem_approaches":
+            if not grouped.get("previous_formula"):
+                # Old messages only have the display equation; resolve it against
+                # the local catalog just like a stored ID on the next Tutor call.
+                equations = re.findall(r"(?m)^\$\$\n([^\n]+)\n\$\$$", reply)
+                if equations:
+                    grouped["previous_formula"] = message.get("formula_reference_id") or equations[0]
             _append_reply(
                 "same_problem_tutor_replies",
                 "same_problem_tutor_replies",
@@ -6851,9 +6857,14 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
         )
     st.session_state.context_used = dict(context_used)
 
+    display_formula = response_payload.get("display_formula")
     assistant_message = {
         "role": "assistant",
         "content": answer,
+        "formula_reference_id": (
+            response_payload.get("formula_reference_id", "")
+            if display_formula and f"$$\n{display_formula}\n$$" in answer else ""
+        ),
         "voice_kind": _voice_kind_for_tutor_response(
             response_payload,
             student_intent=student_intent,
