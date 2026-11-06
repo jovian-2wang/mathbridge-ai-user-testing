@@ -39,7 +39,7 @@ def _textbook_hint_index():
         return ()
 
 
-def textbook_hint_references(problem_text, grade_level='6', *, limit=3):
+def textbook_hint_references(problem_text, grade_level='6', *, limit=3, previous_formula=''):
     """Bounded, data-driven retrieval. Never search interests or unrelated history.
 
     Matches are candidates for the existing Tutor to apply, not curriculum
@@ -49,22 +49,29 @@ def textbook_hint_references(problem_text, grade_level='6', *, limit=3):
     grade = str(grade_level or '').strip()
     ranked = []
     for row, patterns, requires in _textbook_hint_index():
-        if str(row.get('grade')) != grade or not all(p.search(query) for p in requires):
+        if str(row.get('grade')) != grade:
+            continue
+        previous = bool(row.get('formula') and previous_formula in (row['reference_id'], row['formula']))
+        if not previous and not all(p.search(query) for p in requires):
             continue
         hits = [p.search(query) for p in patterns]
         hits = [m for m in hits if m]
-        if not hits:
+        if not hits and not previous:
             continue
         # Conjunctive subject/operation matches outrank general vocabulary.
-        score = (len(requires), len(hits), max(len(m.group()) for m in hits))
+        score = (previous, len(requires), len(hits), max((len(m.group()) for m in hits), default=0))
         ranked.append((score, row))
     ranked.sort(key=lambda item: item[0], reverse=True)
     selected, used = [], 0
-    for _, row in ranked:
+    for score, row in ranked:
         item = {k: row[k] for k in (
             'reference_id', 'title', 'source', 'definition', 'rule', 'formula',
             'formula_basis', 'symbols', 'conditions',
         ) if k in row}
+        if row.get('symbol_glossary'):
+            item['symbol_keys'] = list(row['symbol_glossary'])
+        if score[0]:
+            item['previously_displayed'] = True
         size = len(json.dumps(item, ensure_ascii=False))
         if used + size > 4500:
             continue
@@ -73,6 +80,24 @@ def textbook_hint_references(problem_text, grade_level='6', *, limit=3):
         if len(selected) >= max(1, min(int(limit), 3)):
             break
     return selected
+
+
+def textbook_symbol_notes(reference_id, bindings):
+    """Use this turn's meanings, with a local textbook fallback per symbol and language."""
+    glossary = next((row.get('symbol_glossary', {}) for row, _, _ in _textbook_hint_index()
+                     if row['reference_id'] == reference_id), {})
+    bindings = bindings if isinstance(bindings, dict) else {}
+    notes = {}
+    for code in ('en', 'es', 'zh'):
+        parts = []
+        for symbol, translations in glossary.items():
+            values = bindings.get(symbol)
+            meaning = values.get(code) if isinstance(values, dict) else None
+            if not isinstance(meaning, str) or not meaning.strip():
+                meaning = translations[code]
+            parts.append(f"{symbol} — {meaning.strip()}")
+        notes[code] = ' · '.join(parts)
+    return notes
 
 
 def hint_support_context(task_id, skill_id, hint_level):

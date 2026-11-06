@@ -26,7 +26,7 @@ from ai.source_task_repository import get_runtime_micro_skill
 from ai.source_task_repository import get_runtime_learning_workflow
 from ai.source_task_repository import get_runtime_prerequisite_diagnostics
 from ai.source_task_validator import evaluate_source_task_answer
-from ai.instructional_support_repository import textbook_hint_references
+from ai.instructional_support_repository import textbook_hint_references, textbook_symbol_notes
 from ai.free_mode_curriculum_bridge_v1 import (
     bridge_tutor_context,
     update_bridge_learning_state,
@@ -97,8 +97,14 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
   to the applicable supplied reference ID whose formula the student should see.
   Use "none" for a rule-only explanation, an unrelated reference, or when the
   learner must derive the formula. The app displays the selected equation after
-  the definition for each language. Explain what its letters mean for the
-  actual problem in each language; leave the equation itself to the app.
+  the definition for each language. Return formula_bindings once at top level:
+  for each exact symbol_keys entry of that reference, give an object keyed by
+  the requested language codes. Each value is a short meaning for THIS problem,
+  including its given value and localized unit if known, or what the unknown
+  measures. For a factor explain what it changes and what stays equal. The app
+  displays these readings with the equation in both answer and matched_hint;
+  use the explanation for the concept and the example for how the rule works.
+  Tie the final question to the same quantity visible in the picture.
   A general formula is instructional knowledge, not the student's computed
   answer; leave the requested calculation/decision for the student unless the
   authoritative task step asks them to derive that formula themselves.
@@ -302,7 +308,7 @@ Important completion rule:
   Do not automatically start another question or problem.
 
 Return ONLY valid JSON:
-{{"answer": {{"explanation": {{"en": "", "es": "", "zh": ""}}, "example": {{"en": "", "es": "", "zh": ""}}, "question": {{"en": "", "es": "", "zh": ""}}}}, "teaching_approach_used": "brief abstract approach summary for instructional responses; otherwise empty string", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math", "subject_domain": "math | platform_help | non_math", "grade_scope": {{"request_type": "new_math_request | current_problem_followup | non_math | unclear", "scope_status": "within_scope | above_scope | unclear | not_applicable", "confidence": "high | medium | low", "estimated_min_grade": null, "reason": "short routing reason"}}, "visual_support_recommended": true, "visual_representation_hint": "none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_comparison | fraction_operation | coordinate_plane | geometry_schematic | freeform", "visual_semantics": {{"ordered_colors": ["semantic color of the first compared quantity", "semantic color of the second compared quantity"]}}, "visual_disclosure_policy": {{"student_action": "next learner action without its result", "protected_relations": ["IDs from the supplied disclosure relation list"], "answer_status": "withheld | revealed | not_applicable"}}, "visual_output": {{"show_visual": false, "svg": "", "caption": "", "matched_hint": {{"explanation": {{"en": "", "es": "", "zh": ""}}, "example": {{"en": "", "es": "", "zh": ""}}, "question": {{"en": "", "es": "", "zh": ""}}}}, "reason": "", "reveals_answer": false, "representation_type": "", "visual_variant_id": "", "visual_summary": "", "visible_relations": [], "alternatives": []}}, "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown", "course_action_evidence": []}}
+{{"formula_reference_id":"none","formula_bindings":{{}},"answer": {{"explanation": {{"en": "", "es": "", "zh": ""}}, "example": {{"en": "", "es": "", "zh": ""}}, "question": {{"en": "", "es": "", "zh": ""}}}}, "teaching_approach_used": "brief abstract approach summary for instructional responses; otherwise empty string", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math", "subject_domain": "math | platform_help | non_math", "grade_scope": {{"request_type": "new_math_request | current_problem_followup | non_math | unclear", "scope_status": "within_scope | above_scope | unclear | not_applicable", "confidence": "high | medium | low", "estimated_min_grade": null, "reason": "short routing reason"}}, "visual_support_recommended": true, "visual_representation_hint": "none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_comparison | fraction_operation | coordinate_plane | geometry_schematic | freeform", "visual_semantics": {{"ordered_colors": ["semantic color of the first compared quantity", "semantic color of the second compared quantity"]}}, "visual_disclosure_policy": {{"student_action": "next learner action without its result", "protected_relations": ["IDs from the supplied disclosure relation list"], "answer_status": "withheld | revealed | not_applicable"}}, "visual_output": {{"show_visual": false, "svg": "", "caption": "", "matched_hint": {{"explanation": {{"en": "", "es": "", "zh": ""}}, "example": {{"en": "", "es": "", "zh": ""}}, "question": {{"en": "", "es": "", "zh": ""}}}}, "reason": "", "reveals_answer": false, "representation_type": "", "visual_variant_id": "", "visual_summary": "", "visible_relations": [], "alternatives": []}}, "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown", "course_action_evidence": []}}
 
 Visual-support recommendation:
 - ``visual_support_recommended`` is a PEDAGOGICAL recommendation, not a copy of
@@ -519,7 +525,7 @@ EVIDENCE:
 - This signal is never mastery or misconception confirmation.
 
 Return ONLY valid JSON:
-{{"answer":{{"explanation": {{"en": "", "es": "", "zh": ""}}, "example": {{"en": "", "es": "", "zh": ""}}, "question": {{"en": "", "es": "", "zh": ""}}}},"teaching_approach_used":"brief abstract approach summary for instructional responses; otherwise empty string","student_intent":"answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math","subject_domain":"math | platform_help | non_math","grade_scope":{{"request_type":"new_math_request | current_problem_followup | non_math | unclear","scope_status":"within_scope | above_scope | unclear | not_applicable","confidence":"high | medium | low","estimated_min_grade":null,"reason":"short routing reason"}},"visual_support_recommended":true,"visual_representation_hint":"none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_comparison | fraction_operation | coordinate_plane | geometry_schematic | freeform","visual_semantics":{{"ordered_colors":[]}},"visual_disclosure_policy":{{"student_action":"next learner action without its result","protected_relations":["IDs from the supplied disclosure relation list"],"answer_status":"withheld | revealed | not_applicable"}},"visual_output":{{"show_visual":false,"svg":"","caption":"","matched_hint":{{"explanation": {{"en": "", "es": "", "zh": ""}}, "example": {{"en": "", "es": "", "zh": ""}}, "question": {{"en": "", "es": "", "zh": ""}}}},"reason":"","reveals_answer":false,"representation_type":"","visual_variant_id":"","visual_summary":"","visible_relations":[],"alternatives":[]}},"selected_visual_id":"","selected_vocabulary_ids":[],"possible_misconception_id":"","curriculum_evidence_signal":"correct | incorrect | unknown"}}
+{{"formula_reference_id":"none","formula_bindings":{{}},"answer":{{"explanation": {{"en": "", "es": "", "zh": ""}}, "example": {{"en": "", "es": "", "zh": ""}}, "question": {{"en": "", "es": "", "zh": ""}}}},"teaching_approach_used":"brief abstract approach summary for instructional responses; otherwise empty string","student_intent":"answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math","subject_domain":"math | platform_help | non_math","grade_scope":{{"request_type":"new_math_request | current_problem_followup | non_math | unclear","scope_status":"within_scope | above_scope | unclear | not_applicable","confidence":"high | medium | low","estimated_min_grade":null,"reason":"short routing reason"}},"visual_support_recommended":true,"visual_representation_hint":"none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_comparison | fraction_operation | coordinate_plane | geometry_schematic | freeform","visual_semantics":{{"ordered_colors":[]}},"visual_disclosure_policy":{{"student_action":"next learner action without its result","protected_relations":["IDs from the supplied disclosure relation list"],"answer_status":"withheld | revealed | not_applicable"}},"visual_output":{{"show_visual":false,"svg":"","caption":"","matched_hint":{{"explanation": {{"en": "", "es": "", "zh": ""}}, "example": {{"en": "", "es": "", "zh": ""}}, "question": {{"en": "", "es": "", "zh": ""}}}},"reason":"","reveals_answer":false,"representation_type":"","visual_variant_id":"","visual_summary":"","visible_relations":[],"alternatives":[]}},"selected_visual_id":"","selected_vocabulary_ids":[],"possible_misconception_id":"","curriculum_evidence_signal":"correct | incorrect | unknown"}}
 """
 
 
@@ -1139,6 +1145,16 @@ def _build_messages(
             "Record the approach actually used in teaching_approach_used. "
             "These rules do not request a new image or change visual routing."
         )
+    if textbook_references and any(ref.get("previously_displayed") for ref in textbook_references):
+        system += (
+            "\nThe reference marked previously_displayed is the rule the learner saw for this "
+            "problem. For a symbol question, clarification, or redraw, use that reference ID "
+            "and its same symbols in formula_bindings, both hints, and the diagram. "
+            "A different picture changes the representation, not the rule. This takes precedence "
+            "over approach-variety guidance. Choose a different reference only when the learner "
+            "explicitly asks for a different mathematical method or changes the learning target. "
+            "Use none if this turn calls for no equation."
+        )
     if support_context.get("visual_change_requested"):
         system += (
             "\n\nVISUAL CHANGE REQUEST: The learner asked for a different "
@@ -1505,7 +1521,7 @@ def _safe_answer_from_malformed_json(raw: str) -> str:
     return answer.strip()
 
 
-def _format_instruction_sections(value: Any, response_language: str | None = None, formula: str = "") -> str:
+def _format_instruction_sections(value: Any, response_language: str | None = None, formula: str = "", symbol_notes: dict | None = None) -> str:
     """Convert same-call structured content to the existing persisted text format.
 
     The internal boundary is application-owned, not requested from the model.
@@ -1544,6 +1560,8 @@ def _format_instruction_sections(value: Any, response_language: str | None = Non
             paragraph = f"**{label}: {headings[index]}**\n\n{content.strip()}"
             if key == "explanation" and formula:
                 paragraph += "\n\n$$\n" + formula + "\n$$"
+                if symbol_notes and symbol_notes.get(code):
+                    paragraph += "\n\n" + symbol_notes[code]
             if code != "en":
                 translation.append(paragraph)
             elif key == "question":
@@ -1575,7 +1593,7 @@ def _format_visual_caption(value: Any, response_language: str | None = None) -> 
     return "\n\n".join(labels[code] + ": " + value[code].strip() for code in codes
                       if isinstance(value.get(code), str) and value[code].strip())
 
-def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str | None = None, formula: str = "") -> dict[str, Any] | None:
+def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str | None = None, formula: str = "", symbol_notes: dict | None = None) -> dict[str, Any] | None:
     if not isinstance(raw_candidate, dict):
         return None
     try:
@@ -1595,7 +1613,7 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
         ),
         "svg": str(raw_candidate.get("svg") or "").strip()[:120_000],
         "caption": _format_visual_caption(raw_candidate.get("caption"), response_language),
-        "matched_hint": _format_instruction_sections(raw_candidate.get("matched_hint"), response_language, formula),
+        "matched_hint": _format_instruction_sections(raw_candidate.get("matched_hint"), response_language, formula, symbol_notes),
         "local_geometry": raw_candidate.get("local_geometry") if isinstance(raw_candidate.get("local_geometry"), list) else [],
         "reason": str(raw_candidate.get("reason") or "").strip()[:300],
         "reveals_answer": (
@@ -1624,10 +1642,10 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
     }
 
 
-def _normalize_tutor_visual_output(raw_visual_output: Any, response_language: str | None = None, formula: str = "") -> dict[str, Any]:
+def _normalize_tutor_visual_output(raw_visual_output: Any, response_language: str | None = None, formula: str = "", symbol_notes: dict | None = None) -> dict[str, Any]:
     if not isinstance(raw_visual_output, dict):
         raw_visual_output = {}
-    visual_output = _normalize_tutor_visual_candidate(raw_visual_output, response_language, formula) or {}
+    visual_output = _normalize_tutor_visual_candidate(raw_visual_output, response_language, formula, symbol_notes) or {}
     visual_output["alternatives"] = []
     return visual_output
 
@@ -1664,11 +1682,14 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
     references = textbook_references or []
     selected = parsed.get("formula_reference_id")
     # Older structured replies can omit the selection. Never guess between candidates.
+    if selected is None:
+        selected = next((ref["reference_id"] for ref in references if ref.get("previously_displayed")), None)
     if selected is None and len(references) == 1:
         selected = references[0]["reference_id"]
     formula = next((ref.get("formula", "") for ref in references
                     if ref["reference_id"] == selected), "")
-    answer = _format_instruction_sections(parsed.get("answer"), response_language, formula)
+    symbol_notes = textbook_symbol_notes(selected, parsed.get("formula_bindings")) if formula else {}
+    answer = _format_instruction_sections(parsed.get("answer"), response_language, formula, symbol_notes)
     if not answer:
         answer = _safe_answer_from_malformed_json(cleaned)
     if not answer:
@@ -1755,10 +1776,12 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
     raw_visual_output = (
         raw_visual_output if isinstance(raw_visual_output, dict) else {}
     )
-    visual_output = _normalize_tutor_visual_output(raw_visual_output, response_language, formula)
+    visual_output = _normalize_tutor_visual_output(raw_visual_output, response_language, formula, symbol_notes)
 
     return {
         "answer": answer,
+        "formula_reference_id": selected if formula else "",
+        "display_formula": formula,
         "course_action_evidence": parsed.get("course_action_evidence") if isinstance(parsed.get("course_action_evidence"), list) else [],
         "student_intent": str(parsed.get("student_intent") or "learning_support"),
         "subject_domain": str(parsed.get("subject_domain") or "math"),
@@ -1962,7 +1985,9 @@ def _call_tutor(
             temperature=LLM_TEMPERATURE,
             api_key=os.getenv("OPENAI_API_KEY"),
         )
-        textbook_references = textbook_hint_references(textbook_query, active_grade_level)
+        support = support_request_context or {}
+        previous = support.get("previous_formula", "") if support.get("same_problem_followup") else ""
+        textbook_references = textbook_hint_references(textbook_query, active_grade_level, previous_formula=previous)
         tutor_messages = _build_messages(
             user_message=user_message,
             history=history,
