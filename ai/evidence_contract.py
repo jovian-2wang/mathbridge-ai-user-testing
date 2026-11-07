@@ -355,8 +355,8 @@ __all__ = [
 ]
 
 
-def _free_calculation(prompt: str) -> tuple[Fraction, str] | None:
-    """Recognize a whole, simple arithmetic question, with exact rational arithmetic."""
+def _free_operation(prompt: str) -> tuple[str, str, str] | None:
+    """Read the operation and both operands without conflating equal results."""
     number = r"[+-]?\d+(?:\.\d+)?"
     match = re.fullmatch(
         rf"\s*(?:(?:what is|calculate|evaluate|compute|cuánto es|计算|求)\s*)?"
@@ -365,12 +365,23 @@ def _free_calculation(prompt: str) -> tuple[Fraction, str] | None:
     if not match:
         return None
     a, op, b = match.groups()
+    op = op.casefold()
+    symbol = ({"/": "÷", "divided by": "÷", "*": "×", "times": "×", "multiplied by": "×",
+               "plus": "+", "minus": "−", "-": "−"}).get(op, op)
+    return a, symbol, b
+
+
+def _free_calculation(prompt: str) -> tuple[Fraction, str] | None:
+    operation = _free_operation(prompt)
+    if not operation:
+        return None
+    a, op, b = operation
     x, y = Fraction(a), Fraction(b)
-    if op.casefold() in {"/", "÷", "divided by"}:
+    if op == "÷":
         return (x / y, f"{b} × □ = {a}") if y else None
-    if op.casefold() in {"*", "×", "times", "multiplied by"}:
+    if op == "×":
         return x * y, f"□ ÷ {b} = {a}" if y else ""
-    if op.casefold() in {"+", "plus"}:
+    if op == "+":
         return x + y, f"□ − {b} = {a}"
     return x - y, f"□ + {b} = {a}"
 
@@ -415,6 +426,51 @@ def _free_focus(value, count):
     return {}
 
 
+_ANSWER_LABEL = re.compile(
+    r"(?:[(（]([1-9]\d*|[a-z])[)）]|\b(?:part|parte)\s+([1-9]\d*|[a-z])\b|"
+    r"第\s*([1-9]\d*)\s*问|(?<![\w.])([1-9]\d*|[a-z])[.)](?=\s))", re.I)
+_ANSWER_INTRO = re.compile(
+    r"(?:(?:my |the )?(?:final )?answers?(?: (?:are|is|to))?|"
+    r"(?:mis? )?respuestas?(?: (?:son|es))?|(?:我的)?答案(?:是|为)?)?[\s:：]*", re.I)
+
+
+def _labelled_submission(text, parts, report):
+    """Read complete label/value pairs. A question or a worked example is not a submission."""
+    text = text.strip()
+    labels = list(_ANSWER_LABEL.finditer(text))
+    if not labels or not _ANSWER_INTRO.fullmatch(text[:labels[0].start()]):
+        return None
+    updates = []
+    model_updates = report.get("updates")
+    for j, mark in enumerate(labels):
+        label = next(v for v in mark.groups() if v).lower()
+        if label.isdigit() and len(label) > len(str(len(parts))):
+            return None
+        i = int(label) if label.isdigit() else ord(label) - ord("a") + 1
+        if not 1 <= i <= len(parts):
+            return None
+        value = text[mark.end():labels[j+1].start() if j+1 < len(labels) else None].strip()
+        if j+1 < len(labels):
+            value = re.sub(r"(?:\b(?:and|y)\b|和|及)\s*$", "", value, flags=re.I)
+        value = value.strip(" \t\n,，;；").removesuffix(".").removesuffix("。").strip()
+        value = re.sub(r"^(?:[:：=]\s*)", "", value).strip()
+        if not value or "?" in value or "？" in value:
+            return None
+        # A typed value can stand alone for a locally calculable task. For other
+        # rubrics take only a verdict grounded in this part's own answer text.
+        if parts[i-1].get("literal_task") and _free_calculation(parts[i-1]["prompt"]) and _NUMBER_PATTERN.fullmatch(value):
+            updates.append({"part": i, "quote": value})
+        else:
+            if report.get("action") not in ("answer", "revise") or not isinstance(model_updates, list):
+                return None
+            matches = [u for u in model_updates if isinstance(u, dict) and u.get("part") == i
+                       and u.get("quote") == value]
+            if len(matches) != 1:
+                return None
+            updates.append(matches[0])
+    return updates
+
+
 def free_attempt_state(problem, previous, report, student_text, *, opening=False, solved=False):
     """Merge evidence from this submission only. Earlier replies remain immutable."""
     previous = previous if isinstance(previous, dict) and previous.get("problem") == problem else {}
@@ -426,10 +482,21 @@ def free_attempt_state(problem, previous, report, student_text, *, opening=False
                  for p in (explicit or _free_part_prompts(problem, report.get("parts")))]
     count = len(parts)
     focus = _free_focus(previous.get("focus"), count)
-    next_focus = _free_focus(report.get("next_focus"), count)
+    reported_focus = report.get("next_focus")
+    next_focus = _free_focus(reported_focus, count)
+    if next_focus:
+        part = parts[next_focus["part"]-1]
+        asked = reported_focus.get("asked_calculation")
+        if part.get("literal_task") and isinstance(asked, str):
+            operation = _free_operation(asked)
+            if operation and operation == _free_operation(part["prompt"]):
+                next_focus["kind"] = "part"
     state = {"problem": problem, "parts": parts, "focus": {}}
     action = report.get("action")
     bare = _NUMBER_PATTERN.fullmatch(student_text.strip())
+    labelled = None if opening or bare else _labelled_submission(student_text, parts, report)
+    if labelled:
+        action = "answer"
     if opening or (not bare and action == "help"):
         state["focus"] = next_focus
         return state, "help"
@@ -437,7 +504,7 @@ def free_attempt_state(problem, previous, report, student_text, *, opening=False
         return state, "clarify"
     if bare and focus.get("kind") == "part":
         action = "answer"
-    if focus.get("kind") == "step" and (bare or action == "answer"):
+    if not labelled and focus.get("kind") == "step" and (bare or action == "answer"):
         # While a teaching question is open, require an explicit reference to
         # the original question before using a reply as a final-task submission.
         anchor = report.get("final_target_quote")
@@ -454,7 +521,7 @@ def free_attempt_state(problem, previous, report, student_text, *, opening=False
         return state, "step"
     if action not in ("answer", "revise") or not parts:
         return state, "clarify"
-    updates = report.get("updates")
+    updates = labelled or report.get("updates")
     if bare and (focus.get("kind") == "part" or count == 1):
         target = focus.get("part", 1)
         if parts[target-1].get("literal_task") and _free_calculation(parts[target-1]["prompt"]):
