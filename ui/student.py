@@ -11,6 +11,7 @@ from ai.grounding_agent import generate_grounding_panel
 import streamlit as st
 import streamlit.components.v1 as components
 from ai.signals import extract_signals
+from ai.evidence_contract import free_attempt_feedback
 from ai.tutor_chain import get_tutor_response_payload_with_context
 from ai.prerequisite_routing_runtime_v1_1 import (
     route_after_prerequisite_probe,
@@ -4959,6 +4960,18 @@ def _reply_turn_stage(stage: str, checkpoint: str | None = None):
     }), flush=True)
 
 
+def _attach_free_grade(message, grade, outcome):
+    if not isinstance(grade, dict) or not grade:
+        return
+    question = _split_instruction_for_visual(message["content"])[2]
+    if outcome == "help" and not question and grade.get("focus"):
+        # Legacy plain-text hints have no section markers.
+        question = message["content"]
+    message["free_grade_state"] = {**grade, "last_question": question or message["content"]}
+    if outcome in {"incomplete", "complete"}:
+        message["free_problem_completed"] = outcome == "complete"
+
+
 def _preserve_interrupted_reply(turn: dict):
     # A normal rerun at the end of a successful turn is not an interruption.
     if turn.get("stage") == "complete":
@@ -4978,11 +4991,17 @@ def _preserve_interrupted_reply(turn: dict):
         for m in tail
     )
     if not has_reply and turn.get("checkpoint"):
-        history.append({
+        recovered = {
             "role": "assistant", "content": turn["checkpoint"],
             "needs_visual": False, "visual_type": "none", "visual_data": {},
             "_interrupted_turn_id": turn["id"],
-        })
+        }
+        _attach_free_grade(recovered, turn.get("free_grade_state"), turn.get("free_grade_outcome"))
+        history.append(recovered)
+    for message in reversed(history[turn["history_start"]:]):
+        if "free_problem_completed" in message:
+            st.session_state.problem_solved = message["free_problem_completed"]
+            break
     st.session_state["_reply_interruption"] = {
         "student_id": turn["student_id"], "turn_id": turn["id"],
         "stage": turn["stage"], "has_reply": bool(has_reply or turn.get("checkpoint")),
@@ -4990,7 +5009,9 @@ def _preserve_interrupted_reply(turn: dict):
     # Save the transcript in the existing in-session student cache, without
     # additional database writes or model calls. Other learning state stays as-is.
     cache = st.session_state.setdefault("student_session_cache", {})
-    cache.setdefault(turn["student_id"], {})["chat_history"] = [dict(m) for m in history]
+    student_cache = cache.setdefault(turn["student_id"], {})
+    student_cache["chat_history"] = [dict(m) for m in history]
+    student_cache["problem_solved"] = bool(st.session_state.get("problem_solved"))
     print("[CHAT_TURN_RECOVERED]", json.dumps({
         "turn_id": turn["id"], "stage": turn["stage"],
         "reply_preserved": bool(has_reply or turn.get("checkpoint")),
@@ -5466,8 +5487,29 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
     )
     _pre_step = time.perf_counter()
 
+    free_mode = not active_source_task and not st.session_state.get("course_mode", False)
+    problem_input = (relationship_result.get("new_problem_text") or user_text).strip() if free_mode else user_text.strip()
+    if free_mode and relationship_result.get("skip_only"):
+        _append_user_turn_once(user_text)
+        answer = free_attempt_feedback({}, "skip", language_preference)
+        st.session_state.chat_history.append({
+            "role": "assistant", "content": answer, "skipped_problem": previous_problem_text,
+            "needs_visual": False, "reason": "Student skipped the active problem",
+        })
+        st.session_state.current_problem_text = ""
+        st.session_state.problem_solved = False
+        st.session_state.pending_scaffold_check = {}
+        st.session_state.random_curriculum_bridge = {}
+        st.session_state.hint_level = 0
+        st.session_state.support_request_count = 0
+        st.session_state["_reply_turn"]["committed"] = True
+        _save_student_session_state(student_id)
+        _reply_turn_stage("complete")
+        st.rerun()
+        return
+
     if is_new_problem_turn:
-        st.session_state.current_problem_text = user_text.strip()
+        st.session_state.current_problem_text = problem_input
         st.session_state.problem_solved = False
         st.session_state.pending_scaffold_check = {}
         st.session_state.hint_level = 0
@@ -5481,7 +5523,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
             and not st.session_state.get("course_mode", False)
         ):
             st.session_state.random_curriculum_bridge = (
-                match_free_mode_problem_to_curriculum(user_text.strip())
+                match_free_mode_problem_to_curriculum(problem_input)
             )
         else:
             st.session_state.random_curriculum_bridge = {}
@@ -5534,14 +5576,15 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
         )
 
     elif is_new_problem_turn:
+        problem_input = current_problem_text or user_text.strip()
         new_problem_text = (
-            _division_expression_as_words(user_text)
-            if _is_bare_division_expression(user_text)
-            else user_text
+            _division_expression_as_words(problem_input)
+            if _is_bare_division_expression(problem_input)
+            else problem_input
         )
         agent_user_text = (
             "NEW_UNSOLVED_PROBLEM\n"
-            f"Current math problem:\n{user_text.strip()}\n\n"
+            f"Current math problem:\n{problem_input}\n\n"
             f"Student message / normalized problem description:\n{new_problem_text}\n\n"
             "FIRST-TURN PEDAGOGY CONTRACT:\n"
             "- This is a new unsolved problem, not an answer-check turn.\n"
@@ -5570,6 +5613,8 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
                 and _message.get("content") == user_text
             ):
                 _message["voice_kind"] = "problem"
+                if free_mode and previous_problem_text and relationship_result.get("new_problem_text"):
+                    _message["skipped_problem"] = previous_problem_text
                 break
 
     if related_bridge_text:
@@ -5862,6 +5907,20 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
                     change_visual_request and previous_problem_text
                 ),
             })
+            if free_mode:
+                previous_grade = {}
+                if not is_new_problem_turn:
+                    for msg in reversed(st.session_state.chat_history):
+                        saved = msg.get("free_grade_state")
+                        if saved and saved.get("problem") == current_problem_text:
+                            previous_grade = saved
+                            break
+                        if msg.get("voice_kind") in {"problem", "similar_problem"} or msg.get("skipped_problem"):
+                            break
+                support_request_context["free_grading"] = {
+                    "opening": is_new_problem_turn, "previous": previous_grade,
+                    "solved": bool(st.session_state.get("problem_solved")),
+                }
             kwargs["support_request_context"] = support_request_context
 
         if same_problem_followup and not active_source_task:
@@ -5880,6 +5939,11 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
             )
         )
 
+    if response_payload.get("free_grade_state"):
+        st.session_state["_reply_turn"].update({
+            "free_grade_state": response_payload["free_grade_state"],
+            "free_grade_outcome": response_payload["free_grade_outcome"],
+        })
     _reply_turn_stage("tutor_returned", response_payload.get("answer", ""))
 
     scope_result = check_grade_scope(
@@ -6108,7 +6172,8 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
                 or int(st.session_state.get("support_request_count", 0)) > 0
             ),
         )
-        st.session_state.problem_solved = True
+        if not response_payload.get("free_grade_state"):
+            st.session_state.problem_solved = True
         st.session_state.pending_scaffold_check = {}
 
     # Hint usage is counted from the tutoring pipeline outcome, not from a
@@ -6921,10 +6986,14 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
     timings["visual_validate"] = 0.0
   
 
+    _attach_free_grade(assistant_message, response_payload.get("free_grade_state"),
+                       response_payload.get("free_grade_outcome"))
     st.session_state.chat_history.append(
         assistant_message
     )
     st.session_state["_reply_turn"]["committed"] = True
+    if "free_problem_completed" in assistant_message:
+        st.session_state.problem_solved = assistant_message["free_problem_completed"]
     _reply_turn_stage("reply_committed")
 
     # The reviewed workflow owns scaffold progression. In
