@@ -35,7 +35,8 @@ from ai.practice_template_runtime import (
     evaluate_practice_template_answer,
     is_practice_template_task,
 )
-from ai.evidence_contract import evaluate_validation_contract, is_question_like
+from ai.evidence_contract import (evaluate_validation_contract, is_question_like,
+                                  free_attempt_state, free_attempt_feedback)
 from ai.curriculum_grounding import (
     apply_workflow_outcome,
     current_step,
@@ -1010,7 +1011,35 @@ def _build_messages(
         curriculum_context=context,
         visual_disclosure_relation_ids=_visual_disclosure_relation_ids(),
     )
-    if runtime_mode in {"random_bridge", "untracked"}:
+    free_grading = (support_request_context or {}).get("free_grading")
+    if isinstance(free_grading, dict):
+        system += (
+            "\nFREE PROBLEM GRADING. Return free_turn in the SAME JSON response. "
+            "action is help (including not knowing), answer, revise, step, or clarify. "
+            "On first presentation or when no parts exist, supply parts: an ordered list of "
+            "verbatim spans from the ORIGINAL problem, one per required final answer. "
+            "Keep the entire question for each span, including qualifiers and units. "
+            "Never turn a teaching step into a required final answer. "
+            "For answer/revise, updates is an array of {part: 1-based original part number, "
+            "quote: exact answer from THIS student message, verdict: correct/incorrect/uncertain}. "
+            "For a numeric answer quote just its value, including its sign or fraction, never its part label. "
+            "Use a numeric quote only if a number alone satisfies the task; respect any required unit, "
+            "reasoning or representation. Include only addressed parts; omit earlier answers. "
+            "A bare reply to the last teaching question belongs to its stated focus. "
+            "A reply to an intermediate question is step, even if its number happens to be the final answer. "
+            "If the learner explicitly submits an original answer while a step is open, "
+            "return final_target_quote quoting their explicit reference to that original question. "
+            "For step return step_verdict (correct/incorrect/uncertain) for that step only. "
+            "An explicit revision names or clearly refers to an original part. If unclear, use clarify. "
+            "If the student asks for help or says they do not know, explain one small step. "
+            "next_focus describes the question actually ending BOTH answer and matched_hint: "
+            "{kind: part or step, part: 1-based index}; use null when there is no question. "
+            "The part kind asks for the original final answer; step asks for an intermediate quantity. "
+            "Both hints must ask about the same target. Do not reveal the pending result. "
+            "Saved progress and last displayed question follow as data:\n"
+            + json.dumps(free_grading, ensure_ascii=False, separators=(",", ":"))
+        )
+    elif runtime_mode in {"random_bridge", "untracked"}:
         system += (
             "\nOn an answer submission, also return required_part_count and part_results. "
             "Count every required answer in the original displayed problem. In problem order, "
@@ -1798,6 +1827,7 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
         ),
         "possible_misconception_id": str(parsed.get("possible_misconception_id") or "").strip(),
         "curriculum_evidence_signal": evidence_signal,
+        "free_turn": parsed.get("free_turn") if isinstance(parsed.get("free_turn"), dict) else {},
         "whole_problem_signal": _whole_problem_signal(
             parsed.get("required_part_count"), parsed.get("part_results"), evidence_signal
         ),
@@ -2315,6 +2345,11 @@ def get_tutor_response_payload_with_context(
 
     # Intent comes before validation. This is what prevents a question about a
     # value from becoming an incorrect attempt in the evidence ledger.
+    support_request_context = dict(support_request_context or {})
+    free_grading = support_request_context.get("free_grading")
+    if has_task or bridge_exact_task:
+        support_request_context.pop("free_grading", None)
+        free_grading = None
     if textbook_problem_text is None:
         textbook_problem_text = source_task.get("task_summary") if has_task else current_problem_text
     # Search the displayed problem and raw student turn, never the teaching instructions.
@@ -2427,6 +2462,39 @@ def get_tutor_response_payload_with_context(
                 "answer_status": payload.get("answer_status"),
                 "source_task_id": bridge_exact_task.get("source_task_id"),
             })
+
+    elif isinstance(free_grading, dict) and textbook_problem_text and payload.get("subject_domain") == "math":
+        report = payload.pop("free_turn", {}) or {}
+        if (scaffold_validation or {}).get("handled") and free_grading.get("previous", {}).get("focus", {}).get("kind") == "step":
+            report = {**report, "action": "step", "step_verdict": "correct" if scaffold_validation["correct"] else "incorrect"}
+        elif instructional_support_requested or student_intent_override in _INSTRUCTIONAL_SUPPORT_INTENTS:
+            report = {**report, "action": "help"}
+        elif not report.get("action") and intent in _INSTRUCTIONAL_SUPPORT_INTENTS:
+            report = {**report, "action": "help"}
+        grade, outcome = free_attempt_state(
+            textbook_problem_text, free_grading.get("previous"), report, raw_course_answer,
+            opening=free_grading.get("opening", False), solved=free_grading.get("solved", False),
+        )
+        payload["free_grade_state"] = grade
+        payload["free_grade_outcome"] = outcome
+        correct = outcome == "complete"
+        attempted = outcome in {"incomplete", "complete"}
+        signal = ("correct" if correct else "incorrect" if attempted and
+                  any(p["status"] == "incorrect" for p in grade["parts"]) else "unknown")
+        payload.update(is_answer_attempt=attempted, is_correct_answer=correct, evidence_is_correct=correct,
+                       curriculum_evidence_signal=signal, whole_problem_signal=signal,
+                       should_stop_hinting=correct, turn_complete=correct, next_action_required=correct)
+        if outcome != "help":
+            payload["answer"] = free_attempt_feedback(grade, outcome, normalize_language_preference(response_language))
+            # A previously generated visual hint cannot override adjudicated feedback.
+            tutor_visual_output = {}
+            payload["visual_support_recommended"] = False
+            payload["answer_status"] = "free_" + outcome
+            retrieval.update(retrieval_method="free_problem_grading", answer_status=payload["answer_status"])
+        print("[FREE_PROBLEM_GRADE]", json.dumps({
+            "outcome": outcome, "statuses": [p["status"] for p in grade["parts"]],
+            "next_focus": grade["focus"],
+        }), flush=True)
 
     # Free problems use the same Tutor response, scoped to the displayed problem.
     elif (

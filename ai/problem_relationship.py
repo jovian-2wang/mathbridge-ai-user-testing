@@ -137,8 +137,19 @@ def _invoke_existing_tutor_llm(payload: dict[str, Any]) -> str:
         model=_tutor_llm.LLM_MODEL,
         temperature=0,
     )
+    system = _SYSTEM_PROMPT
+    if payload["mode"] == "free":
+        system += (
+            "\nIn Free mode a learner can leave an unfinished problem. "
+            "If they explicitly skip with NO next task, set skip_only=true and relationship_type=same_problem. "
+            "If they skip and ask another problem in the same message, classify the new instance "
+            "and return new_problem_text as its FULL verbatim text, with every part and condition. "
+            "For ordinary new problems omit this field so the complete message becomes the problem. "
+            "An admission of difficulty alone is a same_problem help request, not a skip. "
+            "A correction to a completed problem still belongs to the same instance."
+        )
     messages = [
-        _tutor_llm.SystemMessage(content=_SYSTEM_PROMPT),
+        _tutor_llm.SystemMessage(content=system),
         _tutor_llm.HumanMessage(
             content=json.dumps(payload, ensure_ascii=False, default=str)
         ),
@@ -202,7 +213,16 @@ def classify_problem_relationship(
         if relationship_type not in {"related_extension", "related_new_problem"}:
             bridge_text = ""
 
+        free_route = {}
+        if not course_mode:
+            span = data.get("new_problem_text")
+            if relationship_type in {"related_new_problem", "unrelated_new_problem"}:
+                if isinstance(span, str) and span.strip() and span.strip() in latest_student_message:
+                    free_route["new_problem_text"] = span.strip()
+            elif relationship_type == "same_problem" and data.get("skip_only") is True:
+                free_route["skip_only"] = True
         return {
+            **free_route,
             "relationship_type": relationship_type,
             "confidence": confidence,
             "reason": reason,

@@ -353,3 +353,207 @@ __all__ = [
     "is_question_like",
     "strip_student_wrapper",
 ]
+
+
+def _free_calculation(prompt: str) -> tuple[Fraction, str] | None:
+    """Recognize a whole, simple arithmetic question, with exact rational arithmetic."""
+    number = r"[+-]?\d+(?:\.\d+)?"
+    match = re.fullmatch(
+        rf"\s*(?:(?:what is|calculate|evaluate|compute|cuánto es|计算|求)\s*)?"
+        rf"({number})\s*(divided by|multiplied by|times|plus|minus|[+*/×÷−-])\s*({number})"
+        r"(?:\s*(?:等于多少|是多少))?\s*[?？.。=]*\s*", prompt.lstrip("¿"), re.I)
+    if not match:
+        return None
+    a, op, b = match.groups()
+    x, y = Fraction(a), Fraction(b)
+    if op.casefold() in {"/", "÷", "divided by"}:
+        return (x / y, f"{b} × □ = {a}") if y else None
+    if op.casefold() in {"*", "×", "times", "multiplied by"}:
+        return x * y, f"□ ÷ {b} = {a}" if y else ""
+    if op.casefold() in {"+", "plus"}:
+        return x + y, f"□ − {b} = {a}"
+    return x - y, f"□ + {b} = {a}"
+
+
+def _numbered_free_parts(problem: str) -> list[str]:
+    # Explicit ordered labels establish the number of required answers locally.
+    markers = list(re.finditer(
+        r"(?:^|\s)(?:[(（]([1-9]\d*|[a-z])[)）]|([1-9]\d*|[a-z])[.)](?=\s))\s*", problem, re.I))
+    labels = [(m[1] or m[2]).lower() for m in markers]
+    if len(labels) >= 2 and (labels == [str(i+1) for i in range(len(labels))]
+                              or labels == [chr(97+i) for i in range(len(labels))]):
+        parts = [problem[m.end():markers[i+1].start() if i+1 < len(markers) else None].strip()
+                 for i, m in enumerate(markers)]
+        if all(parts):
+            return parts
+    return []
+
+
+def _free_part_prompts(problem: str, proposed) -> list[str]:
+    if _free_calculation(problem):
+        return [problem]
+    if not isinstance(proposed, list) or not proposed:
+        return []
+    parts = []
+    offset = 0
+    for item in proposed:
+        text = item.strip() if isinstance(item, str) else ""
+        pos = problem.find(text, offset)
+        if not text or pos < 0:
+            return []
+        parts.append(text)
+        offset = pos + len(text)
+    return parts
+
+
+def _free_focus(value, count):
+    if not isinstance(value, dict):
+        return {}
+    i = value.get("part")
+    if type(i) is int and 1 <= i <= count and value.get("kind") in ("step", "part"):
+        return {"part": i, "kind": value["kind"]}
+    return {}
+
+
+def free_attempt_state(problem, previous, report, student_text, *, opening=False, solved=False):
+    """Merge evidence from this submission only. Earlier replies remain immutable."""
+    previous = previous if isinstance(previous, dict) and previous.get("problem") == problem else {}
+    report = report if isinstance(report, dict) else {}
+    parts = [dict(p) for p in previous.get("parts", [])]
+    if not parts:
+        explicit = _numbered_free_parts(problem)
+        parts = [{"prompt": p, "status": "missing", "literal_task": p == problem or p in explicit or p.endswith(("?", "？"))}
+                 for p in (explicit or _free_part_prompts(problem, report.get("parts")))]
+    count = len(parts)
+    focus = _free_focus(previous.get("focus"), count)
+    next_focus = _free_focus(report.get("next_focus"), count)
+    state = {"problem": problem, "parts": parts, "focus": {}}
+    action = report.get("action")
+    bare = _NUMBER_PATTERN.fullmatch(student_text.strip())
+    if opening or (not bare and action == "help"):
+        state["focus"] = next_focus
+        return state, "help"
+    if bare and not focus and (solved or count != 1 or previous.get("last_question")):
+        return state, "clarify"
+    if bare and focus.get("kind") == "part":
+        action = "answer"
+    if focus.get("kind") == "step" and (bare or action == "answer"):
+        # While a teaching question is open, require an explicit reference to
+        # the original question before using a reply as a final-task submission.
+        anchor = report.get("final_target_quote")
+        if bare or not isinstance(anchor, str) or not anchor.strip() or anchor not in student_text:
+            action = "step"
+    if action == "step":
+        i = focus.get("part")
+        if not i:
+            return state, "clarify"
+        verdict = report.get("step_verdict")
+        state["step_status"] = verdict if verdict in ("correct", "incorrect") else "uncertain"
+        pending = parts[i-1]["status"] != "correct"
+        state["focus"] = {"kind": "part", "part": i} if pending else {}
+        return state, "step"
+    if action not in ("answer", "revise") or not parts:
+        return state, "clarify"
+    updates = report.get("updates")
+    if bare and (focus.get("kind") == "part" or count == 1):
+        target = focus.get("part", 1)
+        if parts[target-1].get("literal_task") and _free_calculation(parts[target-1]["prompt"]):
+            updates = [{"part": target, "quote": student_text.strip()}]
+    if not isinstance(updates, list) or not updates:
+        return state, "clarify"
+    changes = {}
+    for update in updates:
+        if not isinstance(update, dict):
+            return state, "clarify"
+        i = update.get("part")
+        quote = update.get("quote")
+        if (type(i) is not int or not 1 <= i <= count or i in changes or
+                not isinstance(quote, str) or not quote.strip() or quote not in student_text):
+            return state, "clarify"
+        if bare and focus and i != focus["part"]:
+            return state, "clarify"
+        verdict = update.get("verdict")
+        calc = _free_calculation(parts[i-1]["prompt"]) if parts[i-1].get("literal_task") else None
+        if calc:
+            value = quote.strip()
+            if not _NUMBER_PATTERN.fullmatch(value):
+                # For a numeric task an inferred/model verdict cannot substitute for a value.
+                return state, "clarify"
+            tokens = [m.group() for m in _NUMBER_PATTERN.finditer(student_text)
+                      if not (student_text[:m.start()].endswith("(") and student_text[m.end():].startswith(")"))]
+            if value not in tokens:
+                return state, "clarify"
+            number = _fraction(value)
+            if number is None:
+                return state, "clarify"
+            verdict = "correct" if number == calc[0] else "incorrect"
+        if verdict not in ("correct", "incorrect"):
+            return state, "clarify"
+        changes[i] = {"quote": quote.strip(), "status": verdict}
+    for i, change in changes.items():
+        parts[i-1].update(change)
+    pending = next((i for i,p in enumerate(parts, 1) if p["status"] != "correct"), None)
+    state["focus"] = {"kind": "part", "part": pending} if pending else {}
+    if pending:
+        target = parts[pending-1]
+        if target["status"] == "incorrect" and not (target.get("literal_task") and _free_calculation(target["prompt"])):
+            state["focus"]["kind"] = "step"
+    return state, "incomplete" if pending else "complete"
+
+
+def free_attempt_feedback(state, outcome, language):
+    """Generate both languages from identical statuses, keeping the next result open."""
+    def pair(en, zh, es):
+        if language == "English/Chinese":
+            return "English: " + en + "\n\n中文: " + zh
+        if language == "English/Spanish":
+            return "English: " + en + "\n\nEspañol: " + es
+        return en
+
+    if outcome == "skip":
+        return pair("You can start a new question.", "你可以开始一道新题。", "Puedes empezar otra pregunta.")
+    if outcome == "clarify":
+        return pair("Which part are you answering or changing? Give the part and your answer.",
+                    "你想回答或修改哪一问？请告诉我是哪一问，以及你的答案。",
+                    "¿Qué parte quieres responder o cambiar? Indica la parte y tu respuesta.")
+    if outcome == "step":
+        status = state["step_status"]
+        en, zh, es = {
+            "correct": ("That step is correct.", "这一步答对了。", "Ese paso es correcto."),
+            "incorrect": ("Check that step again.", "请再检查刚才这一步。", "Revisa ese paso."),
+            "uncertain": ("Let's connect that step to the original question.", "我们把这一步和原题联系起来。", "Relacionemos ese paso con la pregunta original."),
+        }[status]
+        i = state["focus"].get("part")
+        if i:
+            en += f" Now try the original question in part {i}."
+            zh += f"现在试着回答原题的第 {i} 问。"
+            es += f" Ahora intenta responder la parte {i} del problema original."
+        return pair(en, zh, es)
+    if outcome == "complete":
+        return pair("Correct! You have finished the problem.", "答对了！这道题完成了。", "¡Correcto! Completaste el problema.")
+    parts = state["parts"]
+    correct = ", ".join(str(i) for i,p in enumerate(parts, 1) if p["status"] == "correct")
+    i = state["focus"]["part"]
+    p = parts[i-1]
+    en = f"Correct so far: {correct}. " if correct else ""
+    zh = f"已答对第 {correct} 问。" if correct else ""
+    es = f"Partes correctas: {correct}. " if correct else ""
+    if p["status"] == "incorrect":
+        en += f"Check your answer to part {i}."
+        zh += f"请再检查第 {i} 问。"
+        es += f"Revisa la parte {i}."
+        calc = _free_calculation(p["prompt"]) if p.get("literal_task") else None
+        if calc and calc[1]:
+            check = calc[1]
+            en += f" What value makes {check} true?"
+            zh += f"什么数能使 {check} 成立？"
+            es += f" ¿Qué número hace que se cumpla {check}?"
+        else:
+            en += " Use one of the given facts to check your reasoning. What would you change?"
+            zh += "用题目里的一条已知条件检查你的想法。你想调整哪一步？"
+            es += " Usa un dato del problema para comprobar tu razonamiento. ¿Qué cambiarías?"
+    else:
+        en += f"What is your answer to part {i}?"
+        zh += f"第 {i} 问，你的答案是什么？"
+        es += f"¿Cuál es tu respuesta a la parte {i}?"
+    return pair(en, zh, es)
