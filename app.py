@@ -448,12 +448,17 @@ if st.query_params.get("view") == "proposal" or os.getenv("MATHBRIDGE_PROPOSAL_D
     @st.cache_resource(show_spinner=False)
     def load_proposal_view(source_revision):
         from ui import proposal
+        if not hasattr(student, "_proposal_guest_record"):
+            reload(student)
         return reload(proposal).render_workspace
 
     source = Path(__file__).resolve().parent / "ui" / "proposal.py"
     load_proposal_view(source.stat().st_mtime_ns)()
     st.stop()
 
+# Returning from the guest workspace starts the usual authenticated application fresh.
+if "_proposal_guest" in st.session_state:
+    st.session_state.clear()
 login.require_login()
 login.render_user_panel()
 if os.getenv("MATHBRIDGE_SHOW_BACKEND_DEBUG", "0") == "1":

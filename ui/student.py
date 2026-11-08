@@ -44,7 +44,7 @@ from ai.free_fraction_bar_runtime_v1 import plan_structured_fraction_bar
 from memory.student_memory import (
     get_context_profile,
     list_student_ids,
-    load_student,
+    load_student as load_saved_student,
     save_session,
     update_context_profile,
     update_mastery,
@@ -92,6 +92,18 @@ from ui.voice_support import (
 # Student-authored chat messages are never rendered through the voice control.
 VOICE_AUTOREAD_KINDS.update(VOICE_MANUAL_KINDS)
 
+
+
+def _proposal_guest_record(student_id):
+    record = st.session_state.get("_proposal_guest")
+    if isinstance(record, dict) and record.get("student_id") == student_id:
+        return record
+    return None
+
+
+def load_student(student_id):
+    guest = _proposal_guest_record(student_id)
+    return guest if guest is not None else load_saved_student(student_id)
 
 
 def _course_text_submission_note(task: dict | None, language: str) -> str:
@@ -7119,10 +7131,35 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
         response_payload.get("turn_type") or ""
     ).strip()
 
+    # Carry the Tutor's committed decision into the same durable turn as the
+    # problem and learning signals. Later views must not grade it a second time.
+    outcome = response_payload.get("free_grade_outcome")
+    if outcome:
+        signals["grading_outcome"] = outcome
+        parts = (response_payload.get("free_grade_state") or {}).get("parts") or []
+        signals["part_statuses"] = [p["status"] for p in parts if isinstance(p, dict) and p.get("status")]
+    elif approved_validation.get("handled") and approved_validation.get("is_answer_attempt"):
+        if approved_validation.get("task_complete") is True:
+            signals["grading_outcome"] = "complete"
+        elif approved_validation.get("is_correct") is not None:
+            signals["grading_outcome"] = "incomplete"
+
     st.session_state.signals = signals
 
     if signals.get("concept"):
         st.session_state.current_topic = signals["concept"]
+
+    guest = _proposal_guest_record(student_id)
+    if guest is not None:
+        # Proposal visitors share views within one browser session only. Do not
+        # put anonymous work into the roster, student memory or assessment tables.
+        guest["current_signals"] = signals
+        guest["signals_history"].append({
+            **signals, "turn_type": turn_type, "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds")
+        })
+        _reply_turn_stage("complete")
+        st.rerun()
+        return
 
     update_signals(student_id, signals)
     if (
