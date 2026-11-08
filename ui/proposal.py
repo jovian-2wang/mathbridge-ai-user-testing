@@ -8,7 +8,7 @@ import streamlit as st
 from streamlit.components.v1 import declare_component
 from uuid import uuid4
 
-_view = declare_component("mathbridge_session_views", path=str(Path(__file__).with_name("proposal_view")))
+_view = declare_component("mathbridge_session_workspaces", path=str(Path(__file__).with_name("proposal_view")))
 
 
 def _picture(message):
@@ -93,6 +93,39 @@ def _recent_report(record, role):
             break
     report = dict(topic=_history_topic(last), turns=rows, hints=last.get("hints_used") or "",
                   engagement=last.get("engagement") or "")
+    # Count the latest graded snapshot of each exercise once. A correction
+    # replaces its earlier snapshot; a hint is not another graded attempt.
+    exercises = []
+    for entry in history:
+        if (not exercises or entry.get("turn_type") == "new_problem"
+                or exercises[-1]["problem"] != entry.get("problem_text")):
+            exercises.append({"problem": entry.get("problem_text"), "attempts": []})
+        if entry.get("grading_outcome") in {"complete", "incomplete"}:
+            exercises[-1]["attempts"].append(entry)
+    attempts = exercises[-1]["attempts"]
+    assessed = attempts[-1] if attempts else {}
+    parts = assessed.get("part_statuses") or []
+    count = parts.count("correct")
+    prev = attempts[-2].get("part_statuses") or [] if len(attempts) > 1 else []
+    report.update(correct=count, required=len(parts), solved=assessed.get("grading_outcome")=="complete",
+                  delta=count-prev.count("correct") if parts and len(prev)==len(parts) else None)
+    if role == "teacher":
+        skill_map = {}
+        for exercise in exercises:
+            if not exercise["attempts"]:
+                continue
+            sample = exercise["attempts"][-1]
+            statuses = sample.get("part_statuses") or []
+            if statuses:
+                totals = skill_map.setdefault(_history_topic(sample), [0, 0])
+                totals[0] += statuses.count("correct")
+                totals[1] += len(statuses)
+        diag = assessed.get("skill_diagnosis") or {}
+        report.update(skill_map=skill_map,
+                      support_parts=[i for i,status in enumerate(parts, 1) if status != "correct"],
+                      suggestion=diag.get("specific_teacher_action") or "",
+                      possible=diag.get("possible_misconceptions") if not report["solved"] else [],
+                      next_question=diag.get("next_diagnostic_question") or last.get("next_support") or "")
     if role == "teacher":
         report["problem"] = problem or ""
     return report

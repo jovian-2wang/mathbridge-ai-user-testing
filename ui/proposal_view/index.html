@@ -9,7 +9,7 @@ nav{gap:4px}nav a{color:var(--muted);text-decoration:none;padding:7px 15px;borde
 .fracrow{display:grid;grid-template-columns:2.6em 1fr;align-items:center;gap:8px;margin:12px 0}.fracrow strong{font:21px Georgia}.bar{height:33px;display:flex;border:1.5px solid #2a5468}.bar i{flex:1;border-right:2px solid #426b80;background:white}.bar i:last-child{border-right:0}.bar i.fill{background:#86bad6}.bar i.other{background:#bcd9e8}.bar.warm{border-color:#7c603b}.bar.warm i{border-color:#7c603b}.bar.warm i.fill{background:#e3c99d}
 .composer{display:flex;gap:8px;align-items:center;margin-top:14px}.composer input{width:0;flex:1;border:1px solid var(--line);border-radius:8px;padding:10px;color:var(--ink);font:inherit;font-size:14px;background:#fff}.composer .action{background:var(--accent);color:white}.composer .action:hover{background:#193e5a}.composer .action:disabled{opacity:.65}.draftlabel{margin-top:15px;font-size:12px;color:var(--muted)}footer{justify-content:space-between;border-top:1px solid var(--line);margin-top:20px;padding-top:10px;font-size:12px;color:var(--muted)}.divider{border-top:1px solid var(--line);margin:16px 0}.quote{font-size:25px;line-height:1.31;color:var(--accent);margin:8px 0 14px}.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}.step{display:flex;gap:12px;align-items:baseline;margin-top:12px}.step b{font:20px Georgia;color:var(--accent)}.step p{color:var(--ink)}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px}.metricNum{font-size:37px;color:var(--accent);line-height:1.15}.mtitle{font-size:13px;color:var(--muted);font-weight:600}.metrics .card{padding:13px 20px}.evidence{border-left:3px solid var(--accent);padding-left:15px;margin:12px 0 16px}.evidence .quote{font-size:21px}.extra[hidden]{display:none}.screen a:hover,.action:hover{background:var(--tint)}@media(max-width:740px){.screen{padding:0 15px 20px}header{height:auto;min-height:65px;flex-wrap:wrap;gap:7px;padding:8px 0}.brand{font-size:19px}nav a{padding:5px 8px}.grid,.two{grid-template-columns:1fr}.titleline{align-items:flex-start}.identity{font-size:12px}.msg{max-width:80%}.metrics{gap:6px}.metrics .card{padding:10px}.card{padding:16px}.metricNum{font-size:28px}h1{font-size:29px}.titleline{padding:18px 0}footer{gap:12px}}
 @page{size:1040px 760px;margin:0}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{background:var(--bg)}.screen,.screen.active{display:block;max-width:none;break-inside:avoid;break-after:page;padding:0 42px}.screen:last-child{break-after:auto}.extra,.sendline{display:none!important}.grid,.two{align-items:stretch}footer{margin-top:24px}}
-#conversation{max-height:425px;overflow-y:auto;overflow-wrap:anywhere}.draftlabel a{color:var(--accent);text-underline-offset:3px}.draftlabel{line-height:1.5}.student .grid{grid-template-columns:1fr}.student .msg{max-width:min(76%,680px)}.action[hidden]{display:none}#connection{margin:14px 0;font-size:14px;color:var(--muted)}.turn-text{white-space:pre-wrap;overflow-wrap:anywhere;color:inherit}.turn-text+.turn-text{margin-top:10px}.tutor-image{max-width:100%;max-height:310px;display:block;margin:8px auto}.msg{min-width:0}.msg.mine{max-width:83%}.evidence small{display:block;color:var(--muted);font-size:12px;margin:4px 0}.evidence p{overflow-wrap:anywhere;margin-top:4px}.card h3:not(:first-child){margin-top:12px}</style><main><section id="student" aria-labelledby="title-student" class="screen student active"><header><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>MathBridge AI</div><nav aria-label="Role views"><a href="#student" aria-current="page">Student</a><a href="#parent">Parent</a><a href="#teacher">Teacher</a></nav></header><div class="titleline"><div><div class="eyebrow">Free Math Help</div><h1 id="title-student">Math support</h1></div><div class="identity"><span class="avatar">S</span>Student</div></div><div class="grid"><article class="card"><div class="label">Student chat</div><div id="conversation" class="messages" role="log" aria-live="polite"></div><p id="connection" role="status"></p><form class="composer"><input id="draft" autocomplete="off" aria-label="Your math question" maxlength="4000" placeholder="Ask a math question…" disabled><button class="action" type="submit" disabled>Send</button></form></article></div><footer><span>MathBridge AI · Development proposal</span><span>Tutor workspace</span></footer></section><section id="parent" aria-labelledby="title-parent" class="screen parent"><header><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>MathBridge AI</div><nav aria-label="Role views"><a href="#student">Student</a><a href="#parent" aria-current="page">Parent</a><a href="#teacher">Teacher</a></nav></header><div class="titleline"><div><div class="eyebrow">Family summary</div><h1 id="title-parent">Learning at home</h1></div><div class="identity"><span class="avatar">F</span>This session</div></div><div id="parent-report" class="two" aria-live="polite"></div><footer><span>MathBridge AI · Development proposal</span><span>Current session</span></footer></section><section id="teacher" aria-labelledby="title-teacher" class="screen teacher"><header><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>MathBridge AI</div><nav aria-label="Role views"><a href="#student">Student</a><a href="#parent">Parent</a><a href="#teacher" aria-current="page">Teacher</a></nav></header><div class="titleline"><div><div class="eyebrow">Teacher dashboard</div><h1 id="title-teacher">Student learning evidence</h1></div><div class="identity"><span class="avatar">T</span>This session</div></div><div id="teacher-report" class="two" aria-live="polite"></div><footer><span>MathBridge AI · Development proposal</span><span>Current session</span></footer></section></main><script>
+#conversation{max-height:425px;overflow-y:auto;overflow-wrap:anywhere}.draftlabel a{color:var(--accent);text-underline-offset:3px}.draftlabel{line-height:1.5}.student .grid{grid-template-columns:1fr}.student .msg{max-width:min(76%,680px)}.action[hidden]{display:none}#connection{margin:14px 0;font-size:14px;color:var(--muted)}.turn-text{white-space:pre-wrap;overflow-wrap:anywhere;color:inherit}.turn-text+.turn-text{margin-top:10px}.tutor-image{max-width:100%;max-height:310px;display:block;margin:8px auto}.msg{min-width:0}.msg.mine{max-width:83%}.evidence small{display:block;color:var(--muted);font-size:12px;margin:4px 0}.evidence p{overflow-wrap:anywhere;margin-top:4px}.card h3:not(:first-child){margin-top:12px}.student .grid{grid-template-columns:minmax(0,2.25fr) minmax(230px,1fr)}.quick{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}.quick button{border:1px solid var(--line);background:white;color:var(--accent);padding:7px 10px;border-radius:16px;cursor:pointer}.quick button:disabled{opacity:.5;cursor:default}.report-top{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.report-top .card{padding:14px;border:0}.report-top h3{font-size:13px;color:var(--muted);margin:0 0 6px}.report-top p{font-weight:650;color:var(--ink)}.tile0{background:#deebfa}.tile1{background:#e3f3e8}.tile2{background:#fbf0c8}.tile3{background:#eee8f6}.mapbar{display:block;width:100%;accent-color:var(--accent);height:12px;margin:5px 0 12px}.insight{padding:12px 0;border-top:1px solid var(--line)}.insight h3{margin:0 0 4px}.parent-cards{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}@media(max-width:740px){.student .grid,.parent-cards{grid-template-columns:1fr}.report-top{grid-template-columns:1fr 1fr}}</style><main><section id="student" aria-labelledby="title-student" class="screen student active"><header><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>MathBridge AI</div><nav aria-label="Role views"><a href="#student" aria-current="page">Student</a><a href="#parent">Parent</a><a href="#teacher">Teacher</a></nav></header><div class="titleline"><div><div class="eyebrow">Free Math Help</div><h1 id="title-student">Math support</h1></div><div class="identity"><span class="avatar">S</span>Student</div></div><div class="grid"><article class="card"><div class="label">Student chat</div><div id="conversation" class="messages" role="log" aria-live="polite"></div><p id="connection" role="status"></p><div class="quick"><button data-prompt="Give me a hint for this problem.">Give me a hint</button><button data-prompt="Please show the steps for this problem.">Show steps</button><button data-prompt="Give me a similar practice problem.">Try similar problem</button></div><form class="composer"><input id="draft" autocomplete="off" aria-label="Your math question" maxlength="4000" placeholder="Ask a math question…" disabled><button class="action" type="submit" disabled>Send</button></form></article><aside class="card tint" id="signals"></aside></div><footer><span>MathBridge AI · Development proposal</span><span>Tutor workspace</span></footer></section><section id="parent" aria-labelledby="title-parent" class="screen parent"><header><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>MathBridge AI</div><nav aria-label="Role views"><a href="#student">Student</a><a href="#parent" aria-current="page">Parent</a><a href="#teacher">Teacher</a></nav></header><div class="titleline"><div><div class="eyebrow">Family summary</div><h1 id="title-parent">Learning at home</h1></div><div class="identity"><span class="avatar">F</span>This session</div></div><div id="parent-report" class="two" aria-live="polite"></div><footer><span>MathBridge AI · Development proposal</span><span>Current session</span></footer></section><section id="teacher" aria-labelledby="title-teacher" class="screen teacher"><header><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>MathBridge AI</div><nav aria-label="Role views"><a href="#student">Student</a><a href="#parent">Parent</a><a href="#teacher" aria-current="page">Teacher</a></nav></header><div class="titleline"><div><div class="eyebrow">Teacher dashboard</div><h1 id="title-teacher">Student learning evidence</h1></div><div class="identity"><span class="avatar">T</span>This session</div></div><div id="teacher-report" class="two" aria-live="polite"></div><footer><span>MathBridge AI · Development proposal</span><span>Current session</span></footer></section></main><script>
 function route(){const id=location.hash.slice(1);const key=['student','parent','teacher'].includes(id)?id:'student';for(const el of document.querySelectorAll('.screen')) el.classList.toggle('active',el.id===key);window.scrollTo(0,0)}
 window.addEventListener('hashchange',route);route();
 const withinApp=window.parent!==window;
@@ -30,8 +30,65 @@ function picture(node,url){const img=document.createElement('img');img.alt='Math
 function detail(node,tag,text){
   const element=document.createElement(tag);element.textContent=text;node.append(element);return element;
 }
+function block(node,title,text){
+  const box=detail(node,'div','');box.className='insight';detail(box,'h3',title);detail(box,'p',text);
+}
+function cards(host,title){
+  const el=detail(host,'article','');el.className='card';if(title)detail(el,'h2',title);return el;
+}
+function information(r){
+  const delta=r?.delta;
+  return {
+    trend:delta==null?'More attempts needed':delta>0?'More parts correct':delta<0?'Fewer parts correct':'Same number correct',
+    support:r?.solved?'Independent practice':r?.support_parts?.length?'Revisit part '+r.support_parts.join(', '):'Awaiting graded work',
+    possible:(Array.isArray(r?.possible)?r.possible.filter(Boolean).join(' '):'') || 'No current misconception identified.',
+    next:r?.solved?'Try a new problem on the same topic and explain one step.':r?.next_question||'Start with one math question.'
+  };
+}
+function showSignals(r){
+  const panel=document.getElementById('signals');panel.replaceChildren();
+  const info=information(r);detail(panel,'h2','Behind the scenes');
+  block(panel,'Current topic',r?.topic||'Waiting for a question');
+  block(panel,'Possible misconception',info.possible);
+  block(panel,'Hint usage',r?.hints||'No help requests yet');
+  block(panel,'Engagement signal',r?.engagement||'No activity yet');
+  block(panel,'Next support',info.next);
+}
+function showTeacher(host,r){
+  const info=information(r), top=detail(host,'div','');top.className='report-top';
+  for(const [i,[name,value]] of [['Topic focus',r?.topic||'Awaiting a question'],['Mastery trend',info.trend],['Support needed',info.support],['Engagement',r?.engagement||'No activity yet']].entries()){
+    const tile=cards(top);tile.classList.add('tile'+i);detail(tile,'h3',name);detail(tile,'p',value);
+  }
+  const map=cards(host,'Student mastery map');
+  detail(map,'p','Correct parts out of required parts on work graded this session.');
+  const skills=Object.entries(r?.skill_map||{});
+  if(!skills.length)detail(map,'p','Bars appear after a graded answer.');
+  for(const [skill,[n,total]] of skills){
+    detail(map,'h3',skill);detail(map,'p',n+' of '+total+' parts correct');
+    const bar=document.createElement('progress');bar.className='mapbar';bar.value=n;bar.max=total;bar.setAttribute('aria-label',skill);map.append(bar);
+  }
+  const insights=cards(host,'Key insights & suggested actions');
+  block(insights,'Misconception alert',info.possible);
+  block(insights,'Instructional suggestion',r?.solved?info.next:r?.suggestion||info.next);
+  block(insights,'Grouping suggestion',r?.support_parts?.length?'If peers show the same difficulty, practice the unfinished part together, then check individually.':'Decide on a group after comparing independent attempts.');
+  block(insights,'Question for co-design','Which of these signals would help you plan your next lesson?');
+}
+function showFamily(host,r){
+  const group=detail(host,'div','');group.className='parent-cards';
+  const attempted=Boolean(r?.required),completed=r?.solved, gain=r?.delta>0;
+  const values=[
+    ['What went well',completed?'Your child finished this problem.' :r?.correct?'Your child answered '+r.correct+' of '+r.required+' parts correctly.':r?.topic?'Your child started practicing '+r.topic+'.':'Practice in Student to see a strength here.'],
+    ['Needs support',completed?'Check whether your child can use the same idea independently.':attempted?'Revisit the unfinished parts together. Ask which step felt unclear.':'Support needs will be clearer after an answer.'],
+    ['Try at home',r?.topic?'Ask your child to demonstrate '+r.topic+' with a sketch, then explain what each mark represents.':'Start with a problem your child wants to explain.']
+  ];
+  for(const [i,[name,value]] of values.entries()){const tile=cards(group);tile.classList.add(['tile1','tile2','tile0'][i]);detail(tile,'h3',name);detail(tile,'p',value);}
+  const note=cards(host,'Encouragement note');
+  detail(note,'p',gain?'“You went back and improved your answer. What helped you decide what to change?”':completed?'“You finished the problem. Show me one step you’re proud of.”':'“Show me your thinking so far. We can work through one step together.”');
+}
+
 function renderReport(role,r){
   const host=document.getElementById(role+'-report');host.replaceChildren();
+  if(role==='teacher')showTeacher(host,r);else showFamily(host,r);
   const card=()=>{const el=document.createElement('article');el.className='card';host.append(el);return el;};
   const summary=card();detail(summary,'h2','Latest math activity');
   if(!r?.turns?.length){detail(summary,'p','Start in Student. Your learning activity will appear here after a Tutor turn.');return;}
@@ -60,6 +117,8 @@ function render(){
   if(waiting?.action==='send')paragraph(line('user',name),waiting.text);
   if(!turns.length&&!waiting?.text) paragraph(line('assistant','MathBridge'),'What math problem would you like to work on?');
   notice.textContent=waiting?'Waiting for MathBridge…':latest.notice;
+  showSignals(latest.reports?.teacher);
+  for(const button of document.querySelectorAll('[data-prompt]'))button.disabled=!turns.length||Boolean(waiting)||status!=='ready';
   for(const role of ['parent','teacher']) renderReport(role,latest.reports?.[role]);
   send.disabled=input.disabled=status!=='ready'||Boolean(waiting);
   transcript.scrollTop=transcript.scrollHeight;height();
@@ -69,6 +128,7 @@ function dispatch(action,text=''){
   waiting={id:crypto.randomUUID(),action,text};
   post('streamlit:setComponentValue',{value:waiting,dataType:'json'});render();
 }
+for(const button of document.querySelectorAll('[data-prompt]'))button.onclick=()=>{if(status==='ready'&&!waiting)dispatch('send',button.dataset.prompt);};
 form.addEventListener('submit',e=>{e.preventDefault();const text=input.value.trim();if(!text||waiting||status!=='ready')return;input.value='';dispatch('send',text);});
 
 if(withinApp){
