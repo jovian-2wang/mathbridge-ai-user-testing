@@ -89,7 +89,20 @@ def render_workspace():
             _component("role", "", [], "unavailable", "Sign in with a student account to use Tutor chat.")
             return
         if os.getenv("OPENAI_API_KEY"):
-            student.render(proposal=True)
+            # Authenticate before loading student memory or accepting a turn.
+            student_id = student.get_allowed_student_ids()[0]
+            if st.session_state.get("student_runtime_owner") != student_id:
+                login._clear_student_runtime_state()
+                st.session_state.active_student_id = student_id
+                st.session_state.student_runtime_owner = student_id
+            student._init_state()
+            record = student.load_student(student_id)
+            student._record_student_page_session_start(student_id)
+            student._recover_submitted_chat_turn()
+            student._recover_pending_reply()
+            prompt = student_chat(student_id, record.get("name") or student_id, st.session_state.chat_history)
+            if prompt:
+                student._reply(prompt, student_record=record)
             return
     ready = bool(os.getenv("OPENAI_API_KEY"))
     notice = ("Sign in with a MathBridge student account to ask a question." if ready

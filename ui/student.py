@@ -2565,7 +2565,7 @@ def render_student_overview_settings() -> None:
     )
 
 
-def render(*, proposal=False):
+def render():
     _init_state()
 
     student_ids = get_allowed_student_ids()
@@ -2599,8 +2599,7 @@ def render(*, proposal=False):
             "name",
             selected_student_id.capitalize(),
         )
-        if not proposal:
-            st.caption(f"Student Profile: {student_name}")
+        st.caption(f"Student Profile: {student_name}")
     else:
         default_index = (
             student_ids.index(st.session_state.active_student_id)
@@ -2669,15 +2668,6 @@ def render(*, proposal=False):
         st.session_state.random_skill_learning_states = {}
         st.session_state.student_runtime_owner = student_id
 
-
-    if proposal:
-        from ui.proposal import student_chat
-        _recover_submitted_chat_turn()
-        _recover_pending_reply()
-        prompt = student_chat(student_id, student_name, st.session_state.chat_history)
-        if prompt:
-            _reply(prompt, student_record=student)
-        return
 
     if os.getenv("DEBUG_UI", "0") == "1":
         st.caption(
