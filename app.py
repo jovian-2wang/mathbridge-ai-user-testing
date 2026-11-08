@@ -440,8 +440,18 @@ st.markdown(
 )
 # Optional proposal interface on this deployment, using its existing Tutor and login.
 if st.query_params.get("view") == "proposal" or os.getenv("MATHBRIDGE_PROPOSAL_DEFAULT") == "1":
-    from ui.proposal import render_workspace
-    render_workspace()
+    # Community Cloud may reuse the Python process after pulling new source.
+    # Load the proposal view once per file revision across concurrent sessions.
+    from pathlib import Path
+    from importlib import reload
+
+    @st.cache_resource(show_spinner=False)
+    def load_proposal_view(source_revision):
+        from ui import proposal
+        return reload(proposal).render_workspace
+
+    source = Path(__file__).resolve().parent / "ui" / "proposal.py"
+    load_proposal_view(source.stat().st_mtime_ns)()
     st.stop()
 
 login.require_login()
