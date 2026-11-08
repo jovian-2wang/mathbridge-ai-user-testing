@@ -438,6 +438,12 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+# Optional proposal interface on this deployment, using its existing Tutor and login.
+if st.query_params.get("view") == "proposal" or os.getenv("MATHBRIDGE_PROPOSAL_DEFAULT") == "1":
+    from ui.proposal import render_workspace
+    render_workspace()
+    st.stop()
+
 login.require_login()
 login.render_user_panel()
 if os.getenv("MATHBRIDGE_SHOW_BACKEND_DEBUG", "0") == "1":
