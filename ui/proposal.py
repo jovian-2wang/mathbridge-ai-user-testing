@@ -134,6 +134,19 @@ def _recent_report(record, role):
         report["listen_for"] = family_status["listen_for"]
         report["parent_question"] = family_status["parent_question"]
         report["latest_work"] = assessed.get("student_message") or ""
+        unanswered = [str(item["part"]) for item in progress if item["current"] != "correct"]
+        family_status["doing_well"] = (
+            f"Your child answered {count} of {len(parts)} parts correctly."
+            if count else "Your child has started working on this problem."
+        )
+        family_status["still_practicing"] = (
+            "Return to part " + ", ".join(unanswered) + " and explain the next step."
+            if unanswered else "Try the same skill on a new problem and explain the method."
+            if report["solved"] else "Talk through the first step together."
+        )
+        if report["solved"] and report["latest_work"]:
+            family_status["parent_question"] = f'You wrote “{report["latest_work"]}” How could you show me why that works?'
+        report["family_status"] = family_status
     if role == "teacher":
         report["practice"] = (assessed.get("skill_diagnosis") or {}).get("practice_task") or ""
         report["attempts"] = [
@@ -169,6 +182,55 @@ def _recent_report(record, role):
     return report
 
 
+def _render_guest_role(role, record):
+    """Show the platform's Streamlit sections using only this guest's learner record."""
+    if st.button("← Back to the three interfaces"):
+        st.session_state.pop("_proposal_role", None)
+        st.rerun()
+    student_id = record["student_id"]
+    signals = record.get("current_signals") or {}
+    if role == "teacher":
+        from ui import teacher
+        from ai.insights import _fallback_teacher_insights
+
+        progress = teacher._collect_database_micro_skill_progress(student_id=student_id, student=record, signals=signals)
+        selected = teacher._select_teacher_plan_progress(student_id=student_id, signals=signals, progress=progress)
+        context = teacher._teacher_plan_context(student_id=student_id, student=record, signals=signals, selected=selected)
+        insights = _fallback_teacher_insights(dict(record, teacher_plan_context=context)) if context["has_learning_activity"] else {}
+        # Prefer the current task's recorded move when there is no mapped course plan.
+        if not selected and insights:
+            diagnosis = signals.get("skill_diagnosis") or {}
+            for card, field in zip(insights["action_plan"], ("specific_teacher_action", "next_diagnostic_question", "practice_task")):
+                if diagnosis.get(field):
+                    card["body"] = diagnosis[field]
+        st.subheader("Teacher View: Student")
+        teacher._render_instructional_level_and_staar_plan(student_id=student_id, student=record, signals=signals,
+            teacher_insights=insights, progress=progress, selected_progress=selected)
+        st.divider()
+        teacher._render_micro_skill_progress(student_id=student_id, student=record, signals=signals,
+            progress=progress, selected_progress=selected)
+        return
+
+    from ui import parent
+
+    report = _recent_report(record, "parent")
+    st.subheader("Parent View: Student")
+    if not report:
+        st.info("Start a math conversation to see your child's learning and home practice.")
+        return
+    options = dict(student_id=student_id, language_mode="English")
+    status = report["family_status"]
+    parent._render_parent_encouragement(parent._parent_encouragement_items(record, {}), "English")
+    parent._render_numbered_learning_summary(record, **options, headline="",
+        topics=[item["topic"] for item in report["coverage"]])
+    st.divider()
+    parent._render_parent_overview(record, {}, **options, status=status)
+    st.divider()
+    parent._render_parent_help(record, {}, **options, status=status)
+    st.divider()
+    parent._render_home_practice(record, **options, practice=parent._fallback_practice_set(record))
+
+
 def render_workspace(*, connected=False):
     from ui import student
     st.markdown("<style>.block-container{max-width:1200px;padding:1.2rem 0}"
@@ -187,6 +249,9 @@ def render_workspace(*, connected=False):
     student._init_state()
     student._recover_submitted_chat_turn()
     student._recover_pending_reply()
+    if connected and st.session_state.get("_proposal_role") in ("teacher", "parent"):
+        _render_guest_role(st.session_state["_proposal_role"], record)
+        return
     notice = ""
     interruption = st.session_state.get("_reply_interruption") or {}
     if interruption.get("student_id") == guest_id and not interruption.get("has_reply"):
@@ -198,6 +263,9 @@ def render_workspace(*, connected=False):
                        connected=connected, interest_choices=student.INTEREST_OPTIONS,
                        selected_interest=next(iter(record.get("context_profile", {}).get("interests") or []), ""),
                        reports={role: _recent_report(record, role) for role in ("parent", "teacher")})
+    if connected and event and event.get("action") == "open_role" and event.get("role") in ("teacher", "parent"):
+        st.session_state["_proposal_role"] = event["role"]
+        st.rerun()
     if ready and event and event.get("action") == "send":
         text = event.get("text")
         if isinstance(text, str) and 0 < len(text.strip()) <= 4000:
