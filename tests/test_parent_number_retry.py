@@ -33,6 +33,10 @@ class ParentNumberRetryTest(unittest.TestCase):
             with self.subTest(changed=changed):
                 self.assertFalse(parent._preserves_math_tokens(source, f"Completa: {changed}."))
 
+    def test_variable_next_to_chinese_prose_is_still_math(self):
+        self.assertTrue(parent._preserves_math_tokens("Find x/5 = 6/10.", "求x/5 = 6/10。"))
+        self.assertFalse(parent._preserves_math_tokens("Find x/5 = 6/10.", "求y/5 = 6/10。"))
+
     def test_dropped_numeral_is_locked_only_in_the_existing_retry(self):
         source = {
             "note": "Rosa has been explaining Grade 7 math. Encourage Rosa to draw a diagram.",

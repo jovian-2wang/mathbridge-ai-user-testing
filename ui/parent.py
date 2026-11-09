@@ -148,7 +148,7 @@ _PARENT_UI_COPY = {
 # Bump this value whenever the translation contract changes.  It is passed
 # into the cached translator so a deploy never reuses output produced by an
 # older validation policy.
-_PARENT_TRANSLATION_VERSION = "family-audience-v20"
+_PARENT_TRANSLATION_VERSION = "family-audience-v21"
 
 
 def _ui_text(key: str, language_mode: str, **values) -> str:
@@ -550,11 +550,12 @@ def _has_required_language_sections(text: str, language_mode: str) -> bool:
 
 _MATH_NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 _MATH_BLANK = r"(?:[$€£¥]\s*)?(?<!\w)_+(?!\w)"
+# Latin letters and combining accents form words; Han text can touch an actual variable.
+_LATIN_WORD_CHAR = r"[A-Za-zÀ-ÖØ-öø-ɏḀ-ỿ\u0300-\u036f]"
 _MATH_ATOM = (
     rf"(?:[$€£¥]\s*)?[-+]?{_MATH_NUMBER}%?"
     rf"|{_MATH_BLANK}"
-    # A Latin variable must not be a letter inside a word, including accented words.
-    r"|(?<![^\W\d_])(?<![\u0300-\u036f])[A-Za-z](?![^\W\d_]|[\u0300-\u036f])"
+    rf"|(?<!{_LATIN_WORD_CHAR})[A-Za-z](?!{_LATIN_WORD_CHAR})"
 )
 _MATH_OPERATOR = r"(?:=|:|/|×|÷|\*|\+|−|-|\^|<|>|≤|≥|≠|≈)"
 _MATH_EXPRESSION = (
