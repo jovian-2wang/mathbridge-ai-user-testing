@@ -10,7 +10,11 @@ v2 change:
 
 from __future__ import annotations
 
+import json
 import re
+from functools import lru_cache
+from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Any
 
 from ai.curriculum_repository import CurriculumRepositoryError, _client
@@ -81,6 +85,33 @@ def resolve_target_micro_skill_id(
     )
 
 
+@lru_cache(maxsize=1)
+def _official_forms_by_document():
+    catalog = Path(__file__).resolve().parents[1] / "data/curriculum/staar_grade6_math_forms.json"
+    forms = json.loads(catalog.read_text(encoding="utf-8"))
+    return {document: item["form"] for item in forms for document in [item["form"], *item["references"]]}
+
+
+def official_practice_form(source_url):
+    """Resolve the registered document to its companion test, never by year alone."""
+    if not source_url:
+        return ""
+    parts = urlsplit(source_url.strip())
+    lookup = _official_forms_by_document()
+    source = parts._replace(fragment="").geturl()
+    if source in lookup:
+        return lookup[source]
+    # TEA moved the releases from /student-assessment/ to /data-reports/.
+    if parts.hostname == "tea.texas.gov":
+        alternate = source.replace("/student-assessment/staar/released-test-questions/",
+                                   "/data-reports/staar/released-test-questions/")
+        if alternate == source:
+            alternate = source.replace("/data-reports/staar/released-test-questions/",
+                                       "/student-assessment/staar/released-test-questions/")
+        return lookup.get(alternate, "")
+    return ""
+
+
 def _item_for_teacher(link: dict[str, Any], item: dict[str, Any]) -> dict[str, Any]:
     return {
         "staar_item_id": item.get("staar_item_id"),
@@ -91,6 +122,8 @@ def _item_for_teacher(link: dict[str, Any], item: dict[str, Any]) -> dict[str, A
         "micro_skill_id": link.get("micro_skill_id"),
         "title": item.get("canonical_title"),
         "task_summary": item.get("task_summary"),
+        "question_text": item.get("question_text") or item.get("prompt") or item.get("stem"),
+        "choices": item.get("choices") or item.get("options"),
         "source": item.get("source_name"),
         "source_url": item.get("source_url"),
         "reason": link.get("reason"),
@@ -102,22 +135,7 @@ def _item_for_teacher(link: dict[str, Any], item: dict[str, Any]) -> dict[str, A
 
 def _view_row_for_teacher(row: dict[str, Any]) -> dict[str, Any]:
     """Normalize one approval-gated runtime-view row for Teacher Dashboard."""
-    return {
-        "staar_item_id": row.get("staar_item_id"),
-        "year": row.get("assessment_year"),
-        "grade": row.get("grade_level"),
-        "question_number": row.get("item_number"),
-        "teks": row.get("teks_code"),
-        "micro_skill_id": row.get("micro_skill_id"),
-        "title": row.get("canonical_title"),
-        "task_summary": row.get("task_summary"),
-        "source": row.get("source_name"),
-        "source_url": row.get("source_url"),
-        "reason": row.get("reason"),
-        "match_type": row.get("match_type"),
-        "priority": row.get("priority"),
-        "link_id": row.get("link_id"),
-    }
+    return _item_for_teacher(row, row)
 
 
 def get_runtime_staar_recommendations(
@@ -148,11 +166,7 @@ def get_runtime_staar_recommendations(
         view_response = (
             client
             .table("curriculum_runtime_staar_recommendations")
-            .select(
-                "link_id,micro_skill_id,staar_item_id,assessment_year,"
-                "grade_level,item_number,teks_code,item_type,canonical_title,"
-                "task_summary,source_name,source_url,match_type,reason,priority"
-            )
+            .select("*")
             .eq("micro_skill_id", normalized)
             .order("priority")
             .order("assessment_year", desc=True)
@@ -208,11 +222,7 @@ def get_runtime_staar_recommendations(
         item_response = (
             client
             .table("curriculum_staar_items")
-            .select(
-                "staar_item_id,assessment_year,grade_level,item_number,"
-                "teks_code,item_type,canonical_title,task_summary,"
-                "source_name,source_url,teacher_review_status,runtime_enabled"
-            )
+            .select("*")
             .in_("staar_item_id", item_ids)
             .eq("teacher_review_status", _APPROVED)
             .eq("runtime_enabled", True)

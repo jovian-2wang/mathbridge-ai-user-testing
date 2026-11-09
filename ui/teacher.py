@@ -9,6 +9,7 @@ from ai.diagnostic_agent import classify_persisted_skill_state
 from ai.contextualization import get_context_profile
 from ai.staar_question_matcher import (
     StaarMatcherError,
+    official_practice_form,
     recommend_staar_for_learning_state,
 )
 from ai.curriculum_repository import CurriculumRepositoryError
@@ -371,9 +372,6 @@ def _render_staar_recommendation(item, index: int) -> None:
             item.get("why_recommended"),
             item.get("recommendation_reason"),
         )
-        if reason:
-            st.info(reason)
-
         question_text = _first_text(
             item.get("question_text"),
             item.get("prompt"),
@@ -381,15 +379,37 @@ def _render_staar_recommendation(item, index: int) -> None:
         task_summary = _first_text(item.get("task_summary"))
 
         if question_text:
-            with st.expander("View question", expanded=False):
-                st.write(question_text)
-        elif task_summary:
-            with st.expander("View item summary", expanded=False):
-                st.write(task_summary)
+            st.write(question_text)
+            choices = item.get("choices") or item.get("options") or []
+            if isinstance(choices, dict):
+                for label, value in choices.items():
+                    if isinstance(value, str):
+                        st.write(f"{label}. {value}")
+            elif isinstance(choices, list):
+                for choice in choices:
+                    if isinstance(choice, str):
+                        st.write(choice)
+                    elif isinstance(choice, dict) and choice.get("text"):
+                        st.write(_first_text(choice.get("label")), choice["text"])
 
         source_url = _first_text(item.get("source_url"))
-        if source_url:
-            st.link_button("Open official source", source_url)
+        form = official_practice_form(source_url)
+        if form:
+            if question_number:
+                st.caption(f"Find question {question_number} in the official test form.")
+            st.link_button("Open official practice questions", form)
+        elif not question_text:
+            st.caption("The question text and practice form are unavailable for this item.")
+
+        if reason or task_summary or (source_url and source_url != form):
+            with st.expander("Teacher reference", expanded=False):
+                if task_summary:
+                    st.write(task_summary)
+                if reason:
+                    st.write(reason)
+                if source_url and source_url != form:
+                    st.link_button("Open source reference", source_url)
+
 
 
 

@@ -1,0 +1,70 @@
+[
+  {
+    "form": "https://txpt.cambiumtds.com/student/?testId=TXPT-GEN-PRAC-UD-MA-2026-6&grade=6",
+    "references": [
+      "https://tea.texas.gov/data-reports/staar/released-test-questions/2026-staar-6-math-answer-key.pdf",
+      "https://tea.texas.gov/data-reports/staar/released-test-questions/2026-staar-6-math-rationales.pdf",
+      "https://tea.texas.gov/data-reports/staar/released-test-questions/2026-staar-6-math-student-expectations.xlsx"
+    ]
+  },
+  {
+    "form": "https://txpt.cambiumtds.com/student/?testId=TXPT-GEN-PRAC-UD-MA-2025-6&skipIntoTest=true&grade=6",
+    "references": [
+      "https://tea.texas.gov/data-reports/staar/released-test-questions/2025-staar-math-6-answer-key.pdf",
+      "https://tea.texas.gov/data-reports/staar/released-test-questions/2025-staar-math-6-rationale.pdf",
+      "https://tea.texas.gov/data-reports/staar/released-test-questions/2025-staar-6-math-student-expectations.xlsx"
+    ]
+  },
+  {
+    "form": "https://txpt.cambiumtds.com/student/?testId=TXPT-GEN-PRAC-UD-MA-2024-6&skipIntoTest=true&grade=6",
+    "references": [
+      "https://tea.texas.gov/data-reports/staar/released-test-questions/2024-staar-6-math-answer-key.pdf",
+      "https://tea.texas.gov/data-reports/staar/released-test-questions/2024-staar-6-math-rationale.pdf",
+      "https://tea.texas.gov/data-reports/staar/released-test-questions/2024-staar-6-math-student-expectations.xlsx"
+    ]
+  },
+  {
+    "form": "https://txpt.cambiumtds.com/student/?testId=TXPT-GEN-PRAC-UD-MA-2023-6&skipIntoTest=true&grade=6",
+    "references": [
+      "https://tea.texas.gov/data-reports/staar/released-test-questions/2023-staar-math-grade-6-answer-key.pdf",
+      "https://tea.texas.gov/data-reports/staar/released-test-questions/2023-staar-math-grade-6-rationale-0.pdf",
+      "https://tea.texas.gov/data-reports/staar/released-test-questions/2023-staar-grade-6-math-student-expectations.xlsx"
+    ]
+  },
+  {
+    "form": "https://tea.texas.gov/data-reports/staar/released-test-questions/2022-staar-mkay-grade-6-math-releasedtest.pdf",
+    "references": [
+      "https://tea.texas.gov/data-reports/staar/released-test-questions/may-2022-staar-math-6-answerkey-final-2.pdf",
+      "https://tea.texas.gov/data-reports/staar/released-test-questions/2022-staar-may-grade-6-math-rationales.pdf",
+      "https://tea.texas.gov/data-reports/staar/released-test-questions/staar-expectations-tested-2022-may-grade-6-math.xlsx"
+    ]
+  },
+  {
+    "form": "https://tea.texas.gov/data-reports/staar/released-test-questions/2021-staar-gr6-mathematics-test-tagged.pdf",
+    "references": [
+      "https://tea.texas.gov/data-reports/staar/released-test-questions/staar-2021-key-g6-math.pdf",
+      "https://tea.texas.gov/data-reports/staar/released-test-questions/staar-2021-grade-6-math-rationales.pdf",
+      "https://tea.texas.gov/data-reports/staar/released-test-questions/staar-expectations-tested-2021-may-grade-6-math.csv"
+    ]
+  },
+  {
+    "form": "https://tea.texas.gov/student-assessment/staar/released-test-questions/2019-staar-6-math-test.pdf",
+    "references": [
+      "https://tea.texas.gov/student-assessment/staar/released-test-questions/2019-staar-6-math-key.pdf",
+      "https://tea.texas.gov/student-assessment/staar/released-test-questions/2019-staar-6-math-rationales.pdf",
+      "https://tea.texas.gov/student-assessment/staar/released-test-questions/2019-staar-6-math-exptested.csv"
+    ]
+  },
+  {
+    "form": "https://tea.texas.gov/student-assessment/staar/released-test-questions/2023-staar-6-math-item-sampler.pdf",
+    "references": [
+      "https://tea.texas.gov/student-assessment/staar/released-test-questions/2023-staar-6-math-paper-sampler-key.pdf"
+    ]
+  },
+  {
+    "form": "https://tea.texas.gov/student-assessment/staar/released-test-questions/2023-staar-redesign-6-math-practice-test.pdf",
+    "references": [
+      "https://tea.texas.gov/student-assessment/staar/released-test-questions/2022-staar-redesign-6-math-paper-key.pdf"
+    ]
+  }
+]
