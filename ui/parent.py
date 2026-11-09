@@ -148,7 +148,7 @@ _PARENT_UI_COPY = {
 # Bump this value whenever the translation contract changes.  It is passed
 # into the cached translator so a deploy never reuses output produced by an
 # older validation policy.
-_PARENT_TRANSLATION_VERSION = "family-audience-v18"
+_PARENT_TRANSLATION_VERSION = "family-audience-v19"
 
 
 def _ui_text(key: str, language_mode: str, **values) -> str:
@@ -755,7 +755,10 @@ def _invoke_parent_translation(
             "use the same everyday register to tell the parent how to help. "
             "Keep numerals as digits and numbers written out as words in words. Do not introduce "
             "digits in place of words, including in unit-rate explanations. Keep each quantity "
-            "attached to its original object. "
+            "attached to its original object. In prose, a number can also label a level or a "
+            "position. Express it once, as an integral part of the Spanish phrase, with a "
+            "Spanish numeric ordinal if appropriate. Do not spell it out and then append "
+            "the digit as a second label. "
             "Translate each measure at the precision given in that English field. Ask whether "
             "your Spanish unit implies a particular utensil, size or conversion that the source "
             "never specifies. If so, use a neutral count of portions or measures instead. "
