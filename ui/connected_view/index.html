@@ -34,7 +34,7 @@ details{margin-top:13px;border-top:1px solid var(--rule);padding-top:9px}summary
 <div id="starter" class="starter"><p>Bring your own question or try one about unit rates.</p><button type="button" id="sample">Use a unit-rate question</button></div>
 <div id="conversation" class="dialog" role="log" aria-live="polite"></div>
 <form class="composer"><input id="draft" aria-label="Your math question or answer" maxlength="4000" placeholder="Type your math question…" autocomplete="off" disabled><button id="send" disabled>Send</button></form>
-<div class="help-actions"><button data-hint="Please give me one clue so I can try the next step myself." disabled>Give me a clue</button><button data-hint="I’m stuck. Can you break the current step into a smaller step for me to try?" disabled>Make the step smaller</button></div>
+<div class="help-actions"><button data-prompt="Please give me a hint so I can try the next step myself." disabled>Give a hint</button><button data-prompt="Give me a similar practice problem." disabled>Similar problem</button></div>
 <p id="status" role="status">Connecting to MathBridge…</p></section>
 <div class="connector" aria-hidden="true"><i class="trunk"></i><i class="fork"></i><i class="arm a"></i><i class="arm b"></i></div>
 <div class="outcomes" aria-live="polite"><section class="view teacher"><span class="role">Teacher interface</span><h2>Plan the next lesson</h2><p id="teacher-topic" class="topic"></p><p id="teacher-state" class="stat"></p><p id="teacher-parts"></p><section id="scaffold" class="observation"><h3>From the conversation</h3><div id="trail">The tutor’s guiding question and the learner’s attempt will appear here.</div></section><h3 class="follow-label">Teaching follow-up</h3><p id="teacher-next" class="question">Use the learner’s next attempt to decide what to practice.</p><p class="interest-note" id="teacher-context"></p><details id="teaching"><summary>Review work &amp; plan instruction</summary><div id="teaching-content">A graded response will add evidence here.</div></details></section>
@@ -187,7 +187,7 @@ function render(){
    choice.value=state.selected_interest||'';
  }
  choice.disabled=send.disabled;
- for(const button of document.querySelectorAll('[data-hint]'))button.disabled=send.disabled||!state.turns?.length;
+ for(const button of document.querySelectorAll('[data-prompt]'))button.disabled=send.disabled||!state.turns?.length;
  reports();log.scrollTop=log.scrollHeight;resize();
 }
 function submitTurn(value){
@@ -197,7 +197,7 @@ function submitTurn(value){
 }
 $('sample').onclick=()=>{if(input.disabled)return;if(!input.value.trim())input.value='What is the unit rate for 48 items in 6 minutes?';input.focus();};
 document.querySelector('form').addEventListener('submit',e=>{e.preventDefault();const value=input.value.trim();if(!value||pending||input.disabled)return;input.value='';submitTurn(value)});
-for(const button of document.querySelectorAll('[data-hint]'))button.onclick=()=>submitTurn(button.dataset.hint);
+for(const button of document.querySelectorAll('[data-prompt]'))button.onclick=()=>submitTurn(button.dataset.prompt);
 if(embedded && location.protocol!=='file:'){
  addEventListener('message',e=>{if(e.source!==parent||(parentOrigin!=='*'&&e.origin!==parentOrigin)||e.data?.type!=='streamlit:render')return;state=e.data.args;render()});
  new ResizeObserver(resize).observe(document.querySelector('main'));post('streamlit:componentReady',{apiVersion:1});
