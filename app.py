@@ -438,18 +438,8 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-if st.query_params.get("view") == "figure":
-    from pathlib import Path
-    from streamlit.components.v1 import html
-
-    st.markdown("<style>.block-container{max-width:1150px;padding:0 0 1rem}"
-                "[data-testid=stHeader]{height:0;background:transparent}</style>", unsafe_allow_html=True)
-    page = Path(__file__).resolve().parent / "ui" / "proposal_view" / "figure.html"
-    html(page.read_text(encoding="utf-8"), height=850, scrolling=True)
-    st.stop()
-
-# Optional proposal interface on this deployment, using its existing Tutor and login.
-if st.query_params.get("view") == "proposal" or os.getenv("MATHBRIDGE_PROPOSAL_DEFAULT") == "1":
+proposal_view = st.query_params.get("view")
+if proposal_view in {"proposal", "figure"} or os.getenv("MATHBRIDGE_PROPOSAL_DEFAULT") == "1":
     # Community Cloud may reuse the Python process after pulling new source.
     # Load the proposal view once per file revision across concurrent sessions.
     from pathlib import Path
@@ -463,7 +453,7 @@ if st.query_params.get("view") == "proposal" or os.getenv("MATHBRIDGE_PROPOSAL_D
         return reload(proposal).render_workspace
 
     source = Path(__file__).resolve().parent / "ui" / "proposal.py"
-    load_proposal_view(source.stat().st_mtime_ns)()
+    load_proposal_view(source.stat().st_mtime_ns)(connected=proposal_view == "figure")
     st.stop()
 
 # Returning from the guest workspace starts the usual authenticated application fresh.

@@ -11,6 +11,9 @@ from uuid import uuid4
 _view = declare_component("mathbridge_session_workspaces", path=str(Path(__file__).with_name("proposal_view")))
 
 
+_connected_view = declare_component("mathbridge_connected_view", path=str(Path(__file__).with_name("connected_view")))
+
+
 def _picture(message):
     if not message.get("needs_visual") or message.get("visual_hidden"):
         return None
@@ -48,10 +51,11 @@ def _transcript(history):
     return turns
 
 
-def _component(identity, name, turns, status, notice, **view_data):
+def _component(identity, name, turns, status, notice, *, connected=False, **view_data):
     key = "proposal_events_" + identity
     seen = st.session_state.setdefault(key, [])
-    event = _view(name=name, turns=turns, status=status, notice=notice,
+    component = _connected_view if connected else _view
+    event = component(name=name, turns=turns, status=status, notice=notice,
                   ack=seen[-1] if seen else "", **view_data, key="proposal_" + identity, default=None)
     if not isinstance(event, dict):
         return None
@@ -131,7 +135,7 @@ def _recent_report(record, role):
     return report
 
 
-def render_workspace():
+def render_workspace(*, connected=False):
     from ui import student
     st.markdown("<style>.block-container{max-width:1200px;padding:1.2rem 0}"
                 "[data-testid=stHeader]{height:1rem;background:transparent}</style>", unsafe_allow_html=True)
@@ -157,7 +161,7 @@ def render_workspace():
     event = _component(guest_id, "Student", _transcript(st.session_state.chat_history),
                        "ready" if ready else "unavailable",
                        notice if ready else "The Tutor is unavailable on this server.",
-                       reports={role: _recent_report(record, role) for role in ("parent", "teacher")})
+                       connected=connected, reports={role: _recent_report(record, role) for role in ("parent", "teacher")})
     if ready and event and event.get("action") == "send":
         text = event.get("text")
         if isinstance(text, str) and 0 < len(text.strip()) <= 4000:
