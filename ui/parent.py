@@ -148,7 +148,7 @@ _PARENT_UI_COPY = {
 # Bump this value whenever the translation contract changes.  It is passed
 # into the cached translator so a deploy never reuses output produced by an
 # older validation policy.
-_PARENT_TRANSLATION_VERSION = "family-audience-v9"
+_PARENT_TRANSLATION_VERSION = "family-audience-v10"
 
 
 def _ui_text(key: str, language_mode: str, **values) -> str:
@@ -711,7 +711,7 @@ def _invoke_parent_translation(
         f"Translate every natural-language English value completely into {target_section}.\n"
         "Each value is one complete field, so preserve its meaning and sentence order.\n"
         "Tokens such as ⟦MBMATH0000⟧ stand for locked source math. Copy every such token "
-        "exactly once, unchanged and in the same position. Do not translate or explain it.\n"
+        "exactly once, unchanged, attached to the same quantity and unit. Preserve the order of values in the math.\n"
         "Return ONLY one flat JSON object. Copy every supplied key exactly once and map "
         "it directly to one translated string. Do not return arrays or nested objects.\n"
         "Keep student names unchanged. Do not add, remove, solve, or reinterpret content."
@@ -719,6 +719,8 @@ def _invoke_parent_translation(
     if language_mode == "English/Spanish":
         system_prompt += (
             "\nWrite natural Spanish for families. The field key tells you who is speaking. "
+            "Use ordinary Spanish word order around each token, including numerals before counted nouns. "
+            "Observation notes tell the caregiver what to notice in the child’s reasoning. "
             "parent_question is what a caregiver asks the child. For a direct question, address "
             "the child as tú only where the original addresses the child. Keep the story itself in its original person. "
             "Each ⟦MBNAME…⟧ represents a person named in the English text. Copy it exactly once "
