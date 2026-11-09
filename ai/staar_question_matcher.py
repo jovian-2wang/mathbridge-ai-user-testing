@@ -1,20 +1,12 @@
-"""Approved micro-skill -> STAAR recommendation matcher for MathBridge.
-
-v2 change:
-- Reads the approval-gated BASE TABLES directly instead of depending on the
-  newly-created runtime view being visible to PostgREST immediately.
-- Still requires BOTH teacher_review_status='approved' and runtime_enabled=true.
-- Uses only exact structured Grade 6 micro-skill IDs such as G6.M2.R1.
-- No LLM, embedding, keyword, or fuzzy matching.
-"""
-
+"""Read teacher practice from approved skill links and verified STAAR originals in Supabase."""
 from __future__ import annotations
 
-import json
+import hashlib
+import io
+import threading
 import re
+from contextlib import closing
 from functools import lru_cache
-from pathlib import Path
-from urllib.parse import urlsplit
 from typing import Any
 
 from ai.curriculum_repository import CurriculumRepositoryError, _client
@@ -85,177 +77,91 @@ def resolve_target_micro_skill_id(
     )
 
 
-@lru_cache(maxsize=1)
-def _official_forms_by_document():
-    catalog = Path(__file__).resolve().parents[1] / "data/curriculum/staar_grade6_math_forms.json"
-    forms = json.loads(catalog.read_text(encoding="utf-8"))
-    return {document: item["form"] for item in forms for document in [item["form"], *item["references"]]}
+# PDFium is process-global; Streamlit can render several teacher sessions in parallel.
+_pdf_lock = threading.Lock()
 
 
-def official_practice_form(source_url):
-    """Resolve the registered document to its companion test, never by year alone."""
-    if not source_url:
-        return ""
-    parts = urlsplit(source_url.strip())
-    lookup = _official_forms_by_document()
-    source = parts._replace(fragment="").geturl()
-    if source in lookup:
-        return lookup[source]
-    # TEA moved the releases from /student-assessment/ to /data-reports/.
-    if parts.hostname == "tea.texas.gov":
-        alternate = source.replace("/student-assessment/staar/released-test-questions/",
-                                   "/data-reports/staar/released-test-questions/")
-        if alternate == source:
-            alternate = source.replace("/data-reports/staar/released-test-questions/",
-                                       "/student-assessment/staar/released-test-questions/")
-        return lookup.get(alternate, "")
-    return ""
+@lru_cache(maxsize=4)
+def _exam_pdf(bucket, path, digest):
+    data = _client().storage.from_(bucket).download(path)
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise StaarMatcherError("Original exam differs from its indexed edition.")
+    return data
 
 
-def _item_for_teacher(link: dict[str, Any], item: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "staar_item_id": item.get("staar_item_id"),
-        "year": item.get("assessment_year"),
-        "grade": item.get("grade_level"),
-        "question_number": item.get("item_number"),
-        "teks": item.get("teks_code"),
-        "micro_skill_id": link.get("micro_skill_id"),
-        "title": item.get("canonical_title"),
-        "task_summary": item.get("task_summary"),
-        "question_text": item.get("question_text") or item.get("prompt") or item.get("stem"),
-        "choices": item.get("choices") or item.get("options"),
-        "source": item.get("source_name"),
-        "source_url": item.get("source_url"),
-        "reason": link.get("reason"),
-        "match_type": link.get("match_type"),
-        "priority": link.get("priority"),
-        "link_id": link.get("link_id"),
-    }
+@lru_cache(maxsize=64)
+def _question_png(bucket, path, digest, page, top, bottom):
+    import pypdfium2 as pdfium
+    from PIL import ImageOps
+    data = _exam_pdf(bucket, path, digest)
+    with _pdf_lock, pdfium.PdfDocument(data) as pdf:
+        if not 1 <= page <= len(pdf):
+            raise StaarMatcherError("Invalid original exam page.")
+        with closing(pdf[page - 1]) as sheet:
+            height = sheet.get_height()
+            if not 0 <= top < bottom <= height:
+                raise StaarMatcherError("Invalid question bounds.")
+            with closing(sheet.render(scale=2, crop=(0, height-bottom, 0, top))) as bitmap:
+                image = bitmap.to_pil().convert("RGB")
+    bounds = ImageOps.invert(image.convert("L")).getbbox()
+    if not bounds:
+        raise StaarMatcherError("Original question region is blank.")
+    output = io.BytesIO()
+    ImageOps.expand(image.crop(bounds), border=12, fill="white").save(output, "PNG")
+    return output.getvalue()
 
 
-def _view_row_for_teacher(row: dict[str, Any]) -> dict[str, Any]:
-    """Normalize one approval-gated runtime-view row for Teacher Dashboard."""
-    return _item_for_teacher(row, row)
-
-
-def get_runtime_staar_recommendations(
-    micro_skill_id: str,
-    *,
-    limit: int = 6,
-) -> list[dict[str, Any]]:
-    """Read approved STAAR matches with runtime-view -> base-table fallback."""
-    normalized = str(micro_skill_id or "").strip().upper()
-    if not _G6_MICRO_SKILL_RE.fullmatch(normalized):
+def get_runtime_staar_recommendations(micro_skill_id: str, *, limit: int = 6):
+    """Select by approved skill first. Apply the limit only after loading real questions."""
+    skill = str(micro_skill_id or "").strip().upper()
+    if not _G6_MICRO_SKILL_RE.fullmatch(skill):
         return []
-
-    safe_limit = max(1, min(int(limit or 6), 12))
-
-    try:
-        client = _client()
-    except CurriculumRepositoryError:
-        raise
-    except Exception as exc:
-        raise StaarMatcherError(
-            f"Could not create STAAR Supabase client: {type(exc).__name__}: {exc}"
-        ) from exc
-
-    view_error: Exception | None = None
-
-    # Path 1: use the approval-gated runtime view.
-    try:
-        view_response = (
-            client
-            .table("curriculum_runtime_staar_recommendations")
-            .select("*")
-            .eq("micro_skill_id", normalized)
-            .order("priority")
-            .order("assessment_year", desc=True)
-            .limit(safe_limit)
-            .execute()
-        )
-
-        view_rows = [
-            row
-            for row in (getattr(view_response, "data", None) or [])
-            if isinstance(row, dict) and row.get("staar_item_id")
-        ]
-
-        if view_rows:
-            return [
-                _view_row_for_teacher(row)
-                for row in view_rows[:safe_limit]
-            ]
-
-    except Exception as exc:
-        view_error = exc
-
-    # Path 2: direct base-table fallback with both approval gates.
-    try:
-        link_response = (
-            client
-            .table("curriculum_staar_micro_skill_links")
-            .select(
-                "link_id,micro_skill_id,staar_item_id,match_type,"
-                "reason,priority,teacher_review_status,runtime_enabled"
-            )
-            .eq("micro_skill_id", normalized)
-            .eq("teacher_review_status", _APPROVED)
-            .eq("runtime_enabled", True)
-            .order("priority")
-            .limit(safe_limit)
-            .execute()
-        )
-
-        links = [
-            row
-            for row in (getattr(link_response, "data", None) or [])
-            if isinstance(row, dict) and row.get("staar_item_id")
-        ]
-
-        if not links:
-            return []
-
-        item_ids = list(
-            dict.fromkeys(str(row["staar_item_id"]) for row in links)
-        )
-
-        item_response = (
-            client
-            .table("curriculum_staar_items")
-            .select("*")
-            .in_("staar_item_id", item_ids)
-            .eq("teacher_review_status", _APPROVED)
-            .eq("runtime_enabled", True)
-            .execute()
-        )
-
-        items_by_id = {
-            str(row.get("staar_item_id")): row
-            for row in (getattr(item_response, "data", None) or [])
-            if isinstance(row, dict) and row.get("staar_item_id")
-        }
-
-        recommendations: list[dict[str, Any]] = []
-        for link in links:
-            item = items_by_id.get(str(link.get("staar_item_id")))
-            if item:
-                recommendations.append(_item_for_teacher(link, item))
-
-        return recommendations[:safe_limit]
-
-    except CurriculumRepositoryError:
-        raise
-    except Exception as base_exc:
-        view_detail = (
-            f"{type(view_error).__name__}: {view_error}"
-            if view_error is not None
-            else "no rows returned from runtime view"
-        )
-        raise StaarMatcherError(
-            "Could not read approved STAAR records. "
-            f"Runtime view: {view_detail}. "
-            f"Base tables: {type(base_exc).__name__}: {base_exc}"
-        ) from base_exc
+    client = _client()
+    links = (client.table("curriculum_staar_micro_skill_links").select("staar_item_id,priority")
+             .eq("micro_skill_id", skill).eq("teacher_review_status", "approved")
+             .eq("runtime_enabled", True).order("priority").order("staar_item_id").execute().data)
+    ids = list(dict.fromkeys(link["staar_item_id"] for link in links))
+    if not ids:
+        return []
+    rows = (client.table("curriculum_staar_items")
+            .select("staar_item_id,assessment_year,item_number,teks_code,payload")
+            .in_("staar_item_id", ids).eq("teacher_review_status", "approved")
+            .eq("runtime_enabled", True).execute().data)
+    originals = {r["staar_item_id"]: (r, r["payload"]["teacher_original"]) for r in rows
+                 if isinstance((r.get("payload") or {}).get("teacher_original"), dict)}
+    if not originals:
+        return []
+    source_ids = list({loc["source_id"] for _, loc in originals.values() if loc.get("source_id")})
+    if not source_ids:
+        return []
+    sources = {r["source_id"]: r["payload"] for r in client.table("curriculum_sources")
+               .select("source_id,payload").in_("source_id", source_ids).execute().data}
+    result = []
+    failed = False
+    for ident in ids:
+        if ident not in originals:
+            continue
+        item, loc = originals[ident]
+        src = sources.get(loc.get("source_id")) or {}
+        if (src.get("provider") != "TEA STAAR" or src.get("assessment_reference_type") != "released_test"
+                or not loc.get("sha256") or loc["sha256"] != src.get("sha256")):
+            failed = True
+            continue
+        try:
+            png = _question_png(src["storage_bucket"], src["storage_path"], loc["sha256"],
+                                loc["page"], loc["top_pt"], loc["bottom_pt"])
+        except Exception as exc:
+            print(f"STAAR original unavailable: {ident} ({type(exc).__name__})", flush=True)
+            failed = True
+            continue
+        result.append({"staar_item_id": ident, "year": item["assessment_year"],
+                       "question_number": item["item_number"], "teks": item.get("teks_code"),
+                       "micro_skill_id": skill, "image": png, "page": loc["page"]})
+        if len(result) >= max(1,min(12, int(limit))):
+            break
+    if failed and not result:
+        raise StaarMatcherError("The original exam source could not be loaded.")
+    return result
 
 
 def recommend_staar_for_learning_state(

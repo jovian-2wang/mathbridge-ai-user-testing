@@ -8,8 +8,6 @@ from ai.insights import generate_teacher_insights, teacher_report_plain_text
 from ai.diagnostic_agent import classify_persisted_skill_state
 from ai.contextualization import get_context_profile
 from ai.staar_question_matcher import (
-    StaarMatcherError,
-    official_practice_form,
     recommend_staar_for_learning_state,
 )
 from ai.curriculum_repository import CurriculumRepositoryError
@@ -226,191 +224,23 @@ def _current_diagnosis(signals: dict) -> dict:
 
 
 
-def _collect_staar_recommendations(
-    student: dict,
-    signals: dict,
-    diagnosis: dict,
-) -> list:
-    """Collect attached records, then fill from the approved STAAR matcher.
-
-    Existing attached recommendations remain supported for backward
-    compatibility. The new backend path reads only approved/runtime-enabled
-    micro-skill -> STAAR records from Supabase.
-    """
-    containers = [
-        diagnosis,
-        signals,
-        student.get("current_signals") or {},
-        student,
-    ]
-    keys = (
-        "recommended_staar_questions",
-        "recommended_staar_practice",
-        "staar_recommendations",
-        "staar_questions",
-        "recommended_questions",
-    )
-
-    recommendations = []
-    seen = set()
-
-    def add_item(item) -> None:
-        if isinstance(item, dict):
-            fingerprint = json.dumps(
-                item,
-                ensure_ascii=False,
-                sort_keys=True,
-                default=str,
-            )
-        else:
-            fingerprint = str(item)
-
-        if not fingerprint or fingerprint in seen:
-            return
-
-        seen.add(fingerprint)
-        recommendations.append(item)
-
-    # 1) Preserve any recommendation records already written into student data.
-    for container in containers:
-        if not isinstance(container, dict):
-            continue
-        for key in keys:
-            value = container.get(key)
-            if not value:
-                continue
-            items = value if isinstance(value, list) else [value]
-            for item in items:
-                add_item(item)
-
-    # 2) Fill remaining slots from exact micro-skill -> approved STAAR matches.
-    if len(recommendations) < 6:
-        try:
-            matched = recommend_staar_for_learning_state(
-                student=student,
-                signals=signals,
-                diagnosis=diagnosis,
-                limit=6 - len(recommendations),
-            )
-        except (StaarMatcherError, Exception) as exc:
-            # STAAR recommendations are supplemental teacher support.
-            # A read failure must never break the rest of Teacher Dashboard.
-            print("STAAR MATCHER READ ERROR:", repr(exc), flush=True)
-            matched = []
-
-        for item in matched:
-            add_item(item)
-
-    return recommendations[:6]
-
-def _render_staar_recommendation(item, index: int) -> None:
-    if not isinstance(item, dict):
-        with st.container(border=True):
-            st.markdown(f"#### {index}. STAAR Practice")
-            st.write(str(item))
+def _render_teacher_originals(student, signals, diagnosis):
+    st.markdown("### Recommended STAAR Practice")
+    try:
+        items = recommend_staar_for_learning_state(student=student, signals=signals, diagnosis=diagnosis)
+    except Exception as exc:
+        print(f"STAAR original lookup failed: {type(exc).__name__}", flush=True)
+        st.warning("The original exam questions could not be loaded. Please try again later.")
         return
-
-    year = _first_text(
-        item.get("year"),
-        item.get("test_year"),
-        item.get("staar_year"),
-    )
-    grade = _first_text(
-        item.get("grade"),
-        item.get("grade_level"),
-    )
-    question_number = _first_text(
-        item.get("question_number"),
-        item.get("question"),
-        item.get("item_number"),
-        item.get("item_id"),
-    )
-    title = _first_text(
-        item.get("title"),
-        item.get("canonical_title"),
-        item.get("label"),
-    )
-
-    if not title:
-        pieces = []
-        if year:
-            pieces.append(f"{year} STAAR")
-        else:
-            pieces.append("STAAR")
-        if grade:
-            pieces.append(f"Grade {grade}")
-        if question_number:
-            pieces.append(f"Question {question_number}")
-        title = " — ".join(pieces)
-
-    with st.container(border=True):
-        st.markdown(f"#### {index}. {title}")
-
-        meta = []
-        teks = _first_text(
-            item.get("teks"),
-            item.get("standard"),
-            item.get("student_expectation"),
-        )
-        skill_label = _first_text(
-            item.get("micro_skill_label"),
-            item.get("skill_label"),
-            item.get("canonical_name"),
-        )
-
-        if teks:
-            meta.append(f"TEKS: {teks}")
-        if skill_label:
-            meta.append(f"Skill: {skill_label}")
-
-        if meta:
-            st.caption(" · ".join(meta))
-
-        reason = _first_text(
-            item.get("reason"),
-            item.get("rationale"),
-            item.get("why_recommended"),
-            item.get("recommendation_reason"),
-        )
-        question_text = _first_text(
-            item.get("question_text"),
-            item.get("prompt"),
-        )
-        task_summary = _first_text(item.get("task_summary"))
-
-        if question_text:
-            st.write(question_text)
-            choices = item.get("choices") or item.get("options") or []
-            if isinstance(choices, dict):
-                for label, value in choices.items():
-                    if isinstance(value, str):
-                        st.write(f"{label}. {value}")
-            elif isinstance(choices, list):
-                for choice in choices:
-                    if isinstance(choice, str):
-                        st.write(choice)
-                    elif isinstance(choice, dict) and choice.get("text"):
-                        st.write(_first_text(choice.get("label")), choice["text"])
-
-        source_url = _first_text(item.get("source_url"))
-        form = official_practice_form(source_url)
-        if form:
-            if question_number:
-                st.caption(f"Find question {question_number} in the official test form.")
-            st.link_button("Open official practice questions", form)
-        elif not question_text:
-            st.caption("The question text and practice form are unavailable for this item.")
-
-        if reason or task_summary or (source_url and source_url != form):
-            with st.expander("Teacher reference", expanded=False):
-                if task_summary:
-                    st.write(task_summary)
-                if reason:
-                    st.write(reason)
-                if source_url and source_url != form:
-                    st.link_button("Open source reference", source_url)
-
-
+    if not items:
+        st.info("No verified original STAAR question is available for this saved skill yet.")
+        return
+    for item in items:
+        with st.container(border=True):
+            st.markdown(f"#### {item['year']} STAAR · Grade 6 · Question {item['question_number']}")
+            st.image(item["image"])
+            st.caption(" · ".join(filter(None, [item["micro_skill_id"], item.get("teks"),
+                f"Released exam, PDF page {item['page']}"])))
 
 
 def _progress_item_timestamp(item: dict) -> str:
@@ -504,12 +334,9 @@ def _render_grounded_historical_staar(
         progress=progress,
     )
 
-    st.markdown("### Recommended STAAR Practice")
-
     if staar_item is None:
         st.info(
-            "STAAR recommendations are still available in the Ratio STAAR Bank, "
-            "but this student does not yet have a saved course skill selected "
+             "This student does not yet have a saved course skill selected "
             "for matching."
         )
         return
@@ -530,21 +357,7 @@ def _render_grounded_historical_staar(
         + "."
     )
 
-    staar_items = _collect_staar_recommendations(
-        student,
-        source_signals,
-        diagnosis,
-    )
-
-    if staar_items:
-        for index, item in enumerate(staar_items, start=1):
-            _render_staar_recommendation(item, index)
-    else:
-        st.info(
-            "No approved STAAR items are currently mapped to this saved skill. "
-            "The Ratio STAAR Bank itself is still available."
-        )
-
+    _render_teacher_originals(student, source_signals, diagnosis)
 
 
 def _select_teacher_plan_progress(
@@ -1073,23 +886,7 @@ def _render_instructional_level_and_staar_plan(
             for item in missing[:5]:
                 st.markdown(f"- {item}")
 
-    st.markdown("### Recommended STAAR Practice")
-    staar_items = _collect_staar_recommendations(
-        student,
-        signals_for_current,
-        current_diagnosis,
-    )
-
-    if staar_items:
-        for index, item in enumerate(staar_items, start=1):
-            _render_staar_recommendation(item, index)
-    else:
-        st.info(
-            "No approved STAAR items are currently mapped to this student's "
-            "structured Grade 6 micro-skill. The dashboard will not invent a "
-            "STAAR year, item number, or skill match."
-        )
-
+    _render_teacher_originals(student, signals_for_current, current_diagnosis)
 
 
 def _structured_micro_skill_id(signals: dict) -> str:
