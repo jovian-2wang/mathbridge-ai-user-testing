@@ -148,7 +148,7 @@ _PARENT_UI_COPY = {
 # Bump this value whenever the translation contract changes.  It is passed
 # into the cached translator so a deploy never reuses output produced by an
 # older validation policy.
-_PARENT_TRANSLATION_VERSION = "family-audience-v15"
+_PARENT_TRANSLATION_VERSION = "family-audience-v16"
 
 
 def _ui_text(key: str, language_mode: str, **values) -> str:
@@ -679,7 +679,8 @@ def _invoke_parent_translation(
     source: dict[str, str],
     language_mode: str,
     student_name: str = "",
-) -> tuple[dict[str, Any], dict[str, dict[str, str]]]:
+    retry_context: dict | None = None,
+) -> tuple[dict[str, Any], dict[str, dict[str, str]], str]:
     """Translate complete fields while math remains locked behind placeholders."""
     target_section = _translation_section(language_mode)
     model_source: dict[str, str] = {}
@@ -704,7 +705,7 @@ def _invoke_parent_translation(
             passthrough[key] = protected_text
 
     if not model_source:
-        return passthrough, token_maps
+        return passthrough, token_maps, ""
 
     llm = ChatOpenAI(
         model=LLM_MODEL,
@@ -744,7 +745,9 @@ def _invoke_parent_translation(
             "Give each distinct observation its own short sentence. Use direct verbs and name "
             "the objects or numbers involved, so the parent knows what to notice. In parent_intro, "
             "use the same everyday register to tell the parent how to help. "
-            "Keep numerals as digits and quantities attached to the original objects. "
+            "Keep numerals as digits and numbers written out as words in words. Do not introduce "
+            "digits in place of words, including in unit-rate explanations. Keep each quantity "
+            "attached to its original object. "
             "Translate each measure at the precision given in that English field. Ask whether "
             "your Spanish unit implies a particular utensil, size or conversion that the source "
             "never specifies. If so, use a neutral count of portions or measures instead. "
@@ -760,12 +763,17 @@ def _invoke_parent_translation(
             "specific kitchen utensil would sound plausible. Use these choices in the translated "
             "questions and corresponding answer keys."
         )
-    response = llm.invoke([
-        SystemMessage(content=system_prompt),
-        HumanMessage(
-            content=json.dumps(model_source, ensure_ascii=False, indent=2)
-        ),
-    ])
+    messages = [SystemMessage(content=system_prompt)]
+    if retry_context and language_mode == "English/Spanish":
+        messages.append(HumanMessage(content=(
+            "These fields failed validation. Keep the measurement terms already chosen for the "
+            "related questions. For math_content_mismatch, preserve the digits and math in their "
+            "original order, including the distinction between number words and digits. For a "
+            "missing or duplicated token, copy each supplied token once. Prior terminology and "
+            "validation results: " + json.dumps(retry_context, ensure_ascii=False)
+        )))
+    messages.append(HumanMessage(content=json.dumps(model_source, ensure_ascii=False, indent=2)))
+    response = llm.invoke(messages)
     localized = _parse_json_object(response.content)
     if not isinstance(localized, dict):
         raise ValueError("translation_response_not_object")
@@ -773,7 +781,8 @@ def _invoke_parent_translation(
     translated: dict[str, Any] = dict(passthrough)
     for key in model_source:
         translated[key] = localized.get(key)
-    return translated, token_maps
+    note = localized.get("__measure_choices")
+    return translated, token_maps, note if isinstance(note, str) else ""
 
 
 @st.cache_data(show_spinner=False, ttl=600)
@@ -812,7 +821,7 @@ def _localized_parent_bundle(
     try:
         # translation_version deliberately participates in the cache key.
         _ = translation_version
-        localized, token_maps = _invoke_parent_translation(
+        localized, token_maps, terminology = _invoke_parent_translation(
             clean_source,
             language_mode,
             student_name,
@@ -841,10 +850,11 @@ def _localized_parent_bundle(
         if failed:
             retry_source = {key: clean_source[key] for key in failed}
             try:
-                retry_values, retry_tokens = _invoke_parent_translation(
+                retry_values, retry_tokens, _ = _invoke_parent_translation(
                     retry_source,
                     language_mode,
                     student_name,
+                    retry_context={"terminology": terminology, "field_errors": failed},
                 )
             except Exception as exc:
                 print(
