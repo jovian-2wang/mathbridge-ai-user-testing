@@ -8,6 +8,31 @@ from ui import parent
 
 
 class ParentNumberRetryTest(unittest.TestCase):
+    def test_fill_in_translation_protects_the_whole_expression(self):
+        for source_intro, translation, expression in (
+            ("Complete the equation", "Completa la ecuación", "2/3 = __/12"),
+            ("Complete the fraction", "Completa la fracción", "5/__ = 15/21"),
+            ("Complete the ratio", "Completa la proporción", "__:4 = 9:12"),
+            ("Complete the operation", "Completa la operacio\u0301n", "8 + __ = 13"),
+            ("Find the variable", "Resuelve la ecuación", "x/5 = 6/10"),
+            ("Fill in the price", "Completa el precio", "$___"),
+        ):
+            with self.subTest(expression=expression):
+                source = f"{source_intro}: {expression}."
+                masked, protected = parent._protect_parent_math(source)
+                self.assertEqual(list(protected.values()), [expression])
+                candidate = masked.replace(source_intro, translation)
+                self.assertEqual(
+                    parent._parent_translation_validation_error(source, candidate, "English/Spanish", protected),
+                    (f"{translation}: {expression}.", ""),
+                )
+
+    def test_translation_must_not_solve_move_or_remove_a_blank(self):
+        source = "Fill in the blank: 2/3 = __/12."
+        for changed in ("2/3 = 8/12", "2/3 = /12", "2/3 = 12/__", "2/3 = __/10"):
+            with self.subTest(changed=changed):
+                self.assertFalse(parent._preserves_math_tokens(source, f"Completa: {changed}."))
+
     def test_dropped_numeral_is_locked_only_in_the_existing_retry(self):
         source = {
             "note": "Rosa has been explaining Grade 7 math. Encourage Rosa to draw a diagram.",

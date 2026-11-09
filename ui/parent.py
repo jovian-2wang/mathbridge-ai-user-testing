@@ -148,7 +148,7 @@ _PARENT_UI_COPY = {
 # Bump this value whenever the translation contract changes.  It is passed
 # into the cached translator so a deploy never reuses output produced by an
 # older validation policy.
-_PARENT_TRANSLATION_VERSION = "family-audience-v19"
+_PARENT_TRANSLATION_VERSION = "family-audience-v20"
 
 
 def _ui_text(key: str, language_mode: str, **values) -> str:
@@ -549,9 +549,12 @@ def _has_required_language_sections(text: str, language_mode: str) -> bool:
 
 
 _MATH_NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
+_MATH_BLANK = r"(?:[$€£¥]\s*)?(?<!\w)_+(?!\w)"
 _MATH_ATOM = (
     rf"(?:[$€£¥]\s*)?[-+]?{_MATH_NUMBER}%?"
-    r"|(?<![A-Za-z])[A-Za-z](?![A-Za-z])"
+    rf"|{_MATH_BLANK}"
+    # A Latin variable must not be a letter inside a word, including accented words.
+    r"|(?<![^\W\d_])(?<![\u0300-\u036f])[A-Za-z](?![^\W\d_]|[\u0300-\u036f])"
 )
 _MATH_OPERATOR = r"(?:=|:|/|×|÷|\*|\+|−|-|\^|<|>|≤|≥|≠|≈)"
 _MATH_EXPRESSION = (
@@ -562,6 +565,7 @@ _TRANSLATION_PROTECTED_RE = re.compile(
     rf"(?:\[\s*{_MATH_NUMBER}(?:\s*,\s*{_MATH_NUMBER})+\s*\])|"
     rf"(?:\{{\s*{_MATH_NUMBER}(?:\s*,\s*{_MATH_NUMBER})+\s*\}})|"
     rf"(?:{_MATH_EXPRESSION})|"
+    rf"(?:{_MATH_BLANK})|"
     rf"(?:[$€£¥]\s*[-+]?{_MATH_NUMBER}%?)|"
     rf"(?:(?<![A-Za-z0-9_.])[-+]?{_MATH_NUMBER}%?(?![0-9]|\.\d))|"
     r"(?:=|×|÷|\+|−|\^|<|>|≤|≥|≠|≈)"
