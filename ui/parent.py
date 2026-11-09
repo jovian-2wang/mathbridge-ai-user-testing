@@ -148,7 +148,7 @@ _PARENT_UI_COPY = {
 # Bump this value whenever the translation contract changes.  It is passed
 # into the cached translator so a deploy never reuses output produced by an
 # older validation policy.
-_PARENT_TRANSLATION_VERSION = "family-audience-v16"
+_PARENT_TRANSLATION_VERSION = "family-audience-v17"
 
 
 def _ui_text(key: str, language_mode: str, **values) -> str:
@@ -736,6 +736,10 @@ def _invoke_parent_translation(
             "In parent_question and practice questions, keep the story in its original person; "
             "address the child only where the English does. If a caregiver is told to ask a question, "
             "keep the surrounding instruction addressed to the caregiver and the question to the child. "
+            "Construye cada pregunta a partir de la oración con la que se respondería en español. "
+            "Sustituye el dato desconocido por el interrogativo conservando su función en esa oración. "
+            "Conserva la preposición si la exige el verbo o la relación expresada; si la cantidad "
+            "es un sujeto o un objeto directo de cosa sin preposición, tampoco la lleva al preguntar. "
             "Practice encouragement is something the caregiver says to the child. Summaries describe "
             "the child to the caregiver. Preserve intentional first-person speech and every ⟦MBNAME…⟧ "
             "in its original role. "
