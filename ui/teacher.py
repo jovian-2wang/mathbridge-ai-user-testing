@@ -8,6 +8,8 @@ from ai.insights import generate_teacher_insights, teacher_report_plain_text
 from ai.diagnostic_agent import classify_persisted_skill_state
 from ai.contextualization import get_context_profile
 from ai.staar_question_matcher import (
+    list_teacher_bank,
+    teacher_bank_question,
     recommend_staar_for_learning_state,
 )
 from ai.curriculum_repository import CurriculumRepositoryError
@@ -1564,6 +1566,49 @@ def _render_recent_learning_history(
                             st.markdown(f"- {item}")
         else:
             st.caption("No mastery updates have been recorded yet.")
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _teacher_bank_catalog():
+    return list_teacher_bank()
+
+
+def render_question_bank():
+    st.subheader("STAAR Question Bank")
+    try:
+        rows = _teacher_bank_catalog()
+    except Exception as exc:
+        print(f"STAAR question bank read failed: {type(exc).__name__}", flush=True)
+        st.error("The question bank could not be loaded. Please try again.")
+        return
+    if not rows:
+        st.info("No released questions have been indexed yet.")
+        return
+    years = sorted({row["assessment_year"] for row in rows}, reverse=True)
+    st.caption(f"{len(rows)} original Grade 6 questions across {len(years)} released STAAR exams.")
+    left, right = st.columns(2)
+    year = left.selectbox("Exam year", ["All years", *years], key="bank_year")
+    by_year = [row for row in rows if year == "All years" or row["assessment_year"] == year]
+    codes = sorted({row["teks_code"] for row in by_year})
+    code = right.selectbox("TEKS standard", ["All standards", *codes], key="bank_teks")
+    found = [row for row in by_year if code == "All standards" or row["teks_code"] == code]
+    st.caption(f"{len(found)} matching questions. Select a question to open its original wording and diagrams.")
+    if not found:
+        return
+    keys = {(row["source_id"], row["item_number"]): row for row in found}
+    def label(k):
+        r = keys[k]
+        return f"{r['assessment_year']} · Question {r['item_number']} · TEKS {r['teks_code']}"
+    selected = st.selectbox("Question", list(keys), format_func=label, key="bank_question")
+    row = keys[selected]
+    try:
+        image = teacher_bank_question(row)
+    except Exception as exc:
+        print(f"STAAR question bank image failed: {type(exc).__name__}", flush=True)
+        st.warning("The original exam image is unavailable for this question.")
+        return
+    st.markdown(f"#### {label(selected)}")
+    st.image(image, caption=f"Source: TEA released exam · PDF page {row['pdf_page']}")
 
 
 def render():

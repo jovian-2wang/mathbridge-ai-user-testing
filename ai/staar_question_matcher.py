@@ -111,6 +111,31 @@ def _question_png(bucket, path, digest, page, top, bottom):
     return output.getvalue()
 
 
+def list_teacher_bank():
+    """The entire released-question catalog, independent of student and skill links."""
+    client = _client()
+    result = []
+    while True:
+        batch = (client.table("curriculum_teacher_staar_bank")
+                 .select("source_id,sha256,assessment_year,item_number,pdf_page,top_pt,bottom_pt,teks_code")
+                 .order("assessment_year", desc=True).order("source_id").order("item_number")
+                 .range(len(result), len(result) + 499).execute().data)
+        result.extend(batch)
+        if len(batch) < 500:
+            return result
+
+
+def teacher_bank_question(row):
+    source = (_client().table("curriculum_sources").select("payload")
+              .eq("source_id", row["source_id"]).execute().data)
+    src = source[0]["payload"] if source else {}
+    if (src.get("provider") != "TEA STAAR" or src.get("assessment_reference_type") != "released_test"
+            or not row["sha256"] or row["sha256"] != src.get("sha256")):
+        raise StaarMatcherError("The indexed exam edition is unavailable.")
+    return _question_png(src["storage_bucket"], src["storage_path"], row["sha256"],
+                         row["pdf_page"], row["top_pt"], row["bottom_pt"])
+
+
 def get_runtime_staar_recommendations(micro_skill_id: str, *, limit: int = 6):
     """Select by approved skill first. Apply the limit only after loading real questions."""
     skill = str(micro_skill_id or "").strip().upper()
