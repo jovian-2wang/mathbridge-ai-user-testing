@@ -148,7 +148,7 @@ _PARENT_UI_COPY = {
 # Bump this value whenever the translation contract changes.  It is passed
 # into the cached translator so a deploy never reuses output produced by an
 # older validation policy.
-_PARENT_TRANSLATION_VERSION = "family-audience-v13"
+_PARENT_TRANSLATION_VERSION = "family-audience-v14"
 
 
 def _ui_text(key: str, language_mode: str, **values) -> str:
@@ -716,7 +716,7 @@ def _invoke_parent_translation(
     system_prompt = (
         "You are the Parent localization layer for a Grade 6 math tutoring app.\n"
         f"Translate every natural-language English value completely into {target_section}.\n"
-        "Each value is one complete field, so preserve its meaning and sentence order.\n"
+        "Each value is one complete field. Preserve its meaning and the logical sequence of ideas.\n"
         "Tokens such as ⟦MBMATH0000⟧ stand for locked source math. Copy every such token "
         "exactly once, unchanged, attached to the same quantity and unit. Preserve the order of values in the math.\n"
         "Return ONLY one flat JSON object. Copy every supplied key exactly once and map "
@@ -734,10 +734,12 @@ def _invoke_parent_translation(
             "Practice encouragement is something the caregiver says to the child. Summaries describe "
             "the child to the caregiver. Preserve intentional first-person speech and every ⟦MBNAME…⟧ "
             "in its original role. "
-            "For listen_for, what_to_listen_for and parent_intro, imagine a teacher talking with a "
-            "parent after class. Express the intent of the guidance in everyday Spanish. Start "
-            "with what the child is explaining or what the parent can notice. You may split a "
-            "long sentence and reorganize it for natural speech. "
+            "For listen_for and what_to_listen_for, write a short note a teacher would actually say "
+            "to this parent. Treat the English lead-in as the purpose of the field, not as wording "
+            "to translate. Ground the note in the moment the child explains or shows their work. "
+            "Give each distinct observation its own short sentence. Use direct verbs and name "
+            "the objects or numbers involved, so the parent knows what to notice. In parent_intro, "
+            "use the same everyday register to tell the parent how to help. "
             "Keep numerals as digits and quantities attached to the original objects. "
             "Translate each measure at the precision given in that English field. Ask whether "
             "your Spanish unit implies a particular utensil, size or conversion that the source "
