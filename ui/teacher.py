@@ -1617,21 +1617,27 @@ def _render_missed_practice(student_id, name, student, progress):
         if not found:
             st.info("No released STAAR item is linked to this skill or its TEKS standards yet.")
             return
-        lookup = {(r["source_id"],r["item_number"]):r for r in found}
-        def item_label(k):
-            r = lookup[k]
-            return f"{r['assessment_year']} · Question {r['item_number']} · TEKS {r['teks_code']}"
-        sel = st.selectbox("Matching released questions", list(lookup), format_func=item_label,
+        lookup = {(r["source_id"], r["item_number"]): r for r in found}
+        kinds = {"released": "Released exam", "online": "Online released exam",
+                 "practice": "Official practice test", "sampler": "Official item sampler"}
+        def item_label(key):
+            r = lookup[key]
+            return f"{r['assessment_year']} · {kinds[r['form_kind']]} · Q{r['item_number']} · {r['teks_code']}"
+        st.caption(f"{len(found)} matching questions")
+        sel = st.selectbox("Matching STAAR questions", list(lookup), format_func=item_label,
                            key=f"teacher_missed_staar_{student_id}_{e['skill']}")
         row = lookup[sel]
-        image = teacher_bank_question(row)
+        reason = "Reviewed skill match" if row["direct"] else "Related practice in the same TEKS standard"
+        st.caption(reason)
+        if row["form_kind"] == "online":
+            st.write(f"Use question {row['item_number']} in the {row['assessment_year']} Grade 6 Mathematics released test.")
+            st.link_button(f"Open {row['assessment_year']} official online test", row["official_form_url"])
+        else:
+            image = teacher_bank_question(row)
+            st.image(image, caption=f"{item_label(sel)} · PDF page {row['pdf_page']}")
     except Exception as exc:
         print(f"Teacher practice lookup failed: {type(exc).__name__}", flush=True)
         st.warning("The original exam question could not be loaded. Please try again.")
-        return
-    reason = "Reviewed skill match" if row["direct"] else "Related practice in the same TEKS standard"
-    st.caption(f"{len(found)} matching items · {reason}")
-    st.image(image, caption=f"{item_label(sel)} · Released exam, PDF page {row['pdf_page']}")
 
 
 def render():

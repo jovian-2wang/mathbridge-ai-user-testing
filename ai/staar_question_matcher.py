@@ -117,7 +117,7 @@ def list_teacher_bank():
     result = []
     while True:
         batch = (client.table("curriculum_teacher_staar_bank")
-                 .select("source_id,sha256,assessment_year,item_number,pdf_page,top_pt,bottom_pt,teks_code")
+                 .select("source_id,sha256,assessment_year,item_number,pdf_page,top_pt,bottom_pt,teks_code,form_kind,official_form_url")
                  .order("assessment_year", desc=True).order("source_id").order("item_number")
                  .range(len(result), len(result) + 499).execute().data)
         result.extend(batch)
@@ -129,7 +129,9 @@ def teacher_bank_question(row):
     source = (_client().table("curriculum_sources").select("payload")
               .eq("source_id", row["source_id"]).execute().data)
     src = source[0]["payload"] if source else {}
-    if (src.get("provider") != "TEA STAAR" or src.get("assessment_reference_type") != "released_test"
+    source_kind = {"released": "released_test", "practice": "sample_or_practice",
+                   "sampler": "sample_or_practice"}.get(row.get("form_kind", "released"))
+    if (not source_kind or src.get("provider") != "TEA STAAR" or src.get("assessment_reference_type") != source_kind
             or not row["sha256"] or row["sha256"] != src.get("sha256")):
         raise StaarMatcherError("The indexed exam edition is unavailable.")
     return _question_png(src["storage_bucket"], src["storage_path"], row["sha256"],
@@ -157,11 +159,15 @@ def bank_matches_for_missed_skill(skill, teks_codes, bank):
     found = []
     for row in bank:
         key = row["assessment_year"], row["item_number"]
-        if key in direct or normalized(row["teks_code"]) in standards:
-            found.append({**row, "direct": key in direct})
-    return sorted(found, key=lambda r: (not r["direct"],
-                  direct.get((r["assessment_year"], r["item_number"]), 0),
-                  -r["assessment_year"], r["item_number"]))
+        released = row.get("form_kind", "released") in {"released", "online"}
+        reviewed = released and key in direct
+        if reviewed or normalized(row["teks_code"]) in standards:
+            found.append({**row, "direct": reviewed})
+    def display_order(row):
+        key = row["assessment_year"], row["item_number"]
+        return (not row["direct"], row.get("form_kind") == "online",
+                direct[key] if row["direct"] else 0, -row["assessment_year"], row["item_number"])
+    return sorted(found, key=display_order)
 
 
 def get_runtime_staar_recommendations(micro_skill_id: str, *, limit: int = 6):

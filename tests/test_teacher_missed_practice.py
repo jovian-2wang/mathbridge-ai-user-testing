@@ -43,10 +43,12 @@ class MissedPractice(unittest.TestCase):
                 if t.endswith("links"):
                     return Query([{**approved,"micro_skill_id":SKILL,"priority":1}])
                 return Query([{**approved,"assessment_year":2019,"item_number":3,"grade_level":6}])
-        rows=[dict(assessment_year=2021,item_number=3,teks_code="6.8(C)"),
+        rows=[dict(assessment_year=2019,item_number=3,teks_code="6.8(C)",form_kind="practice"),
+              dict(assessment_year=2025,item_number=8,teks_code="6.4(B)",form_kind="online"),
+              dict(assessment_year=2021,item_number=3,teks_code="6.8(C)"),
               dict(assessment_year=2022,item_number=8,teks_code="6.4(B)"),
               dict(assessment_year=2019,item_number=3,teks_code="6.4(C)")]
         with patch.object(matcher,"_client",return_value=Client()):
             found=matcher.bank_matches_for_missed_skill(SKILL,["6.4B"],rows)
         self.assertEqual([(r["assessment_year"],r["direct"]) for r in found],
-                         [(2019,True),(2022,False)])
+                         [(2019,True),(2022,False),(2025,False)])
