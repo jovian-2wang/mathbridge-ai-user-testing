@@ -448,7 +448,7 @@ if proposal_view in {"proposal", "figure"} or os.getenv("MATHBRIDGE_PROPOSAL_DEF
     @st.cache_resource(show_spinner=False)
     def load_proposal_view(source_revision):
         from ui import proposal
-        if not hasattr(student, "_proposal_guest_record"):
+        if not hasattr(student, "INTEREST_OPTIONS"):
             reload(student)
         return reload(proposal).render_workspace
 

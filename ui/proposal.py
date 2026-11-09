@@ -11,7 +11,7 @@ from uuid import uuid4
 _view = declare_component("mathbridge_session_workspaces", path=str(Path(__file__).with_name("proposal_view")))
 
 
-_connected_view = declare_component("mathbridge_connected_view", path=str(Path(__file__).with_name("connected_view")))
+_connected_view = declare_component("mathbridge_guided_view", path=str(Path(__file__).with_name("connected_view")))
 
 
 def _picture(message):
@@ -122,6 +122,10 @@ def _recent_report(record, role):
         progress.append(dict(part=i+1, first=tried[0] if tried else "missing", current=current,
                              corrected=current=="correct" and any(mark=="incorrect" for mark in tried[:-1])))
     report.update(progress=progress, submissions=len(attempts))
+    current = history[-1]
+    prior = history[-2] if len(history)>1 else {}
+    same = (current.get("turn_type") != "new_problem" and problem and prior.get("problem_text") == problem)
+    report["answered_after_prompt"] = bool(same and prior.get("displayed_prompt") and current.get("grading_outcome") in {"complete","incomplete","step"})
     if role == "teacher":
         report["practice"] = (assessed.get("skill_diagnosis") or {}).get("practice_task") or ""
         report["attempts"] = [
@@ -145,7 +149,15 @@ def _recent_report(record, role):
                       possible=diag.get("possible_misconceptions") if not report["solved"] else [],
                       next_question=diag.get("next_diagnostic_question") or last.get("next_support") or "")
     if role == "teacher":
+        # Pair a tutor prompt with the NEXT learner turn for the same exercise.
+        # Repeated problems, switched topics and skipped tasks must not inherit it.
+        report["guided_exchange"] = {
+            "prompt": prior.get("displayed_prompt", "") if same else "",
+            "reply": current.get("student_message", "") if same and prior.get("displayed_prompt") else "",
+            "next_step": current.get("displayed_prompt", ""),
+        }
         report["problem"] = problem or ""
+    report["example_interest"] = last.get("example_interest", "")
     return report
 
 
@@ -175,8 +187,23 @@ def render_workspace(*, connected=False):
     event = _component(guest_id, "Student", _transcript(st.session_state.chat_history),
                        "ready" if ready else "unavailable",
                        notice if ready else "The Tutor is unavailable on this server.",
-                       connected=connected, reports={role: _recent_report(record, role) for role in ("parent", "teacher")})
+                       connected=connected, interest_choices=student.INTEREST_OPTIONS,
+                       selected_interest=next(iter(record.get("context_profile", {}).get("interests") or []), ""),
+                       reports={role: _recent_report(record, role) for role in ("parent", "teacher")})
     if ready and event and event.get("action") == "send":
         text = event.get("text")
         if isinstance(text, str) and 0 < len(text.strip()) <= 4000:
+            if connected:
+                choice = event.get("interest", "")
+                if choice not in ["", *student.INTEREST_OPTIONS]:
+                    return
+                record["context_profile"].update(
+                    interests=[choice] if choice else [],
+                    personalization_mode="use_interests" if choice else "original",
+                    contextualization_strategy={
+                        "tone": "Guide one achievable mathematical step at a time. Respond to the learner's reasoning before asking the next question.",
+                        "example_style": "For an abstract question, use the selected interest for a concrete example when it fits. Preserve all original facts, units and targets. Keep any parallel example distinct from the learner's problem.",
+                        "visual_style": "Connect the guiding question to the diagram when useful. On a request for further help, make the next step smaller and leave it for the learner.",
+                    },
+                )
             student._reply(text.strip(), student_record=record)

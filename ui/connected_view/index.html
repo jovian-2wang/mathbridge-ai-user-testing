@@ -21,18 +21,21 @@ footer{border-top:1px solid var(--rule);margin-top:16px;padding-top:9px;font-siz
 .dialog{display:flex;flex-direction:column;max-height:420px;overflow:auto;overflow-wrap:anywhere;scrollbar-gutter:stable}.turn{align-self:flex-start}.turn.mine{align-self:flex-end}.bubble p{margin:0;white-space:pre-wrap}.bubble p+p{margin-top:9px}.bubble img{display:block;width:100%;max-height:265px;object-fit:contain;margin:8px 0}.composer{display:flex;gap:8px;margin:10px 0 0}.composer input{flex:1;min-width:0;padding:10px;border:1px solid var(--rule);border-radius:7px;font:inherit}.composer button{font:600 15px Arial;border:0;background:#264f65;color:white;padding:8px 15px;border-radius:7px;cursor:pointer}.composer button:disabled{opacity:.55}.view p+p{margin-top:8px}#status{font-size:13px;color:var(--muted);margin-top:9px}.stat{font-size:13px;font-weight:650;color:var(--ink)}.topic{font-size:14px;margin-top:8px}.intro p{max-width:75ch}.outcomes .question{line-height:1.3} .layout{align-items:start}.connector{align-self:stretch}
 
 details{margin-top:13px;border-top:1px solid var(--rule);padding-top:9px}summary{color:var(--ink);font-size:14px;font-weight:650;cursor:pointer}details section{margin-top:12px}details h3{margin:12px 0 5px;font-size:14px}details p,details li{font-size:14px}details ul{padding-left:20px}details select{font:inherit;max-width:100%;padding:4px;border:1px solid var(--rule);border-radius:5px;background:white;color:var(--ink)}.outcomes{grid-template-rows:auto auto;align-content:start}.view{min-width:0;overflow-wrap:anywhere}.evidence-table{width:100%;border-collapse:collapse;font-size:13px;text-align:left}.evidence-table th,.evidence-table td{border-bottom:1px solid var(--rule);padding:5px 3px}.activity-tabs{display:flex;gap:5px;flex-wrap:wrap;margin:10px 0 6px}.activity-tabs button{border:1px solid var(--rule);background:white;border-radius:12px;padding:4px 9px;cursor:pointer;color:var(--ink)}.activity-tabs button[aria-pressed=true]{background:#ede4d5;border-color:#997f5a}.scorebar{width:100%;height:9px;accent-color:var(--teacher);display:block;margin-bottom:6px}.detail-group{padding:8px 0;border-bottom:1px solid var(--rule)}summary:focus-visible,.activity-tabs button:focus-visible{outline:2px solid var(--student);outline-offset:2px}
+.context-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0 14px}.context-row label{font-size:14px;font-weight:650}.context-row select,.help-actions button{padding:6px 10px;font:inherit;font-size:14px;border:1px solid var(--rule);border-radius:7px;background:white;color:var(--ink)}.help-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}.help-actions button{cursor:pointer}.help-actions button:disabled{opacity:.5;cursor:default}.trail{border-left:2px solid var(--rule);padding-left:10px;margin:8px 0}.trail p{white-space:pre-wrap;font-size:14px}.trail b{display:block;font-size:12px;margin:8px 0 2px}.nextstep{border-left:2px solid #84a4ae;padding-left:8px;margin-top:10px}.view .interest-note{font-size:13px;color:var(--muted);margin:6px 0}
 </style></head>
 <body><main>
 <header class="mast"><span class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>MathBridge AI</span><span class="small">Preliminary prototype · Fig. 1</span></header>
-<section class="intro"><h1>One conversation, three perspectives</h1><p>Ask a math question. As you work with the tutor, the teacher and family views update from this session.</p></section>
+<section class="intro"><h1>One conversation, three perspectives</h1><p>Choose a familiar context and ask a math question. The tutor offers a hint, then leaves the next step to you.</p></section>
 <div class="layout">
 <section class="student" aria-label="Student interface"><div class="head"><span class="role">Student interface</span><span class="small">Live tutor</span></div><h2>Work through a math question</h2>
+<div class="context-row"><label for="interest">Example context</label><select id="interest" disabled><option value="">No preference</option></select></div>
 <div id="conversation" class="dialog" role="log" aria-live="polite"></div>
 <form class="composer"><input id="draft" aria-label="Your math question or answer" maxlength="4000" placeholder="Ask a question or reply to your tutor…" autocomplete="off" disabled><button id="send" disabled>Send</button></form>
+<div class="help-actions"><button data-hint="Please give me one clue so I can try the next step myself." disabled>Give me a clue</button><button data-hint="I’m stuck. Can you break the current step into a smaller step for me to try?" disabled>Make the step smaller</button></div>
 <p id="status" role="status">Connecting to MathBridge…</p></section>
 <div class="connector" aria-hidden="true"><i class="trunk"></i><i class="fork"></i><i class="arm a"></i><i class="arm b"></i></div>
-<div class="outcomes" aria-live="polite"><section class="view teacher"><span class="role">Teacher interface</span><h2>Plan the next lesson</h2><p id="teacher-topic" class="topic"></p><p id="teacher-state" class="stat"></p><p id="teacher-parts"></p><p id="teacher-next" class="question">Learning evidence will appear after the first exchange.</p><details id="teaching"><summary>Review work &amp; plan instruction</summary><div id="teaching-content">A graded response will add evidence here.</div></details></section>
-<section class="view parent"><span class="role">Parent interface</span><h2>Continue at home</h2><p id="parent-state" class="stat"></p><p id="parent-evidence"></p><p id="parent-next" class="question">Family feedback will appear here as the learner works.</p><details id="home"><summary>Progress &amp; home practice</summary><p id="family-progress"></p><div class="activity-tabs" role="group" aria-label="Family support"><button data-family="ask" aria-pressed="true">Ask</button><button data-family="try" aria-pressed="false">Try together</button><button data-family="listen" aria-pressed="false">Listen for</button></div><p id="family-support">Start a problem to see an activity.</p></details></section></div></div>
+<div class="outcomes" aria-live="polite"><section class="view teacher"><span class="role">Teacher interface</span><h2>Plan the next lesson</h2><p id="teacher-topic" class="topic"></p><p id="teacher-state" class="stat"></p><p id="teacher-parts"></p><p id="teacher-next" class="question">Learning evidence will appear after the first exchange.</p><p class="interest-note" id="teacher-context"></p><details id="scaffold"><summary>See the guided exchange</summary><div id="trail">Tutor prompts and learner responses will appear here.</div></details><details id="teaching"><summary>Review work &amp; plan instruction</summary><div id="teaching-content">A graded response will add evidence here.</div></details></section>
+<section class="view parent"><span class="role">Parent interface</span><h2>Continue at home</h2><p id="parent-state" class="stat"></p><p id="parent-evidence"></p><p id="parent-next" class="question">Family feedback will appear here as the learner works.</p><p class="interest-note" id="parent-context"></p><details id="home"><summary>Progress &amp; home practice</summary><p id="family-progress"></p><div class="activity-tabs" role="group" aria-label="Family support"><button data-family="ask" aria-pressed="true">Ask</button><button data-family="try" aria-pressed="false">Try together</button><button data-family="listen" aria-pressed="false">Listen for</button></div><p id="family-support">Start a problem to see an activity.</p></details></section></div></div>
 <footer><span>MathBridge AI · Current session</span><a target="_blank" rel="noopener" href="https://mathbridge-ai-user-testing-kxnpfqdx5vvzhyzuvhrnmw.streamlit.app/?view=proposal">Explore the individual role views ↗</a></footer></main>
 <script>
 const $=id=>document.getElementById(id);
@@ -47,7 +50,7 @@ function message(turn){
  const name=document.createElement('div');name.className='who';name.textContent=mine?'Learner':'MathBridge Tutor';
  const bubble=document.createElement('div');bubble.className='bubble';text(bubble,turn.text);
  if(turn.picture){const img=document.createElement('img');img.src=turn.picture;img.alt='Diagram from the tutor';img.onload=()=>{log.scrollTop=log.scrollHeight;resize()};bubble.append(img)}
- text(bubble,turn.question);text(bubble,turn.translation);row.append(name,bubble);log.append(row);
+ if(turn.question){const next=document.createElement('div');next.className='nextstep';text(next,turn.question);bubble.append(next);}text(bubble,turn.translation);row.append(name,bubble);log.append(row);
 }
 const node=(parent,tag,content)=>{const e=document.createElement(tag);e.textContent=content;parent.append(e);return e};
 function statuses(value){
@@ -109,7 +112,9 @@ function family(p){
    try:'Have your learner sketch '+focus+' and label the quantities. Let them choose the next step.',
    listen:'Listen for what each number represents and why the learner chose that first step.'
  };
- $('family-support').textContent=suggestions[familyMode];
+ const homeActivity=familyMode==='try'&&p.example_interest?
+    'Choose a familiar example from '+p.example_interest+'. Have your learner sketch it, then show how the same math works.':'';
+ $('family-support').textContent=homeActivity||suggestions[familyMode];
 }
 for(const button of document.querySelectorAll('[data-family]'))button.onclick=()=>{
  familyMode=button.dataset.family;
@@ -120,6 +125,13 @@ function reports(){
  const t=state.reports?.teacher,p=state.reports?.parent;
  if(!t?.turns?.length||!p?.turns?.length)return;
  teaching(t);family(p);
+ for(const [id,r] of [['teacher-context',t],['parent-context',p]])$(id).textContent=r.example_interest?'Learner’s chosen context · '+r.example_interest:'';
+ const trail=$('trail');trail.replaceChildren();trail.className='trail';
+ const guide=t.guided_exchange||{};
+ for(const [label,value] of [['Previous tutor prompt',guide.prompt],['Learner’s reply',guide.reply],['Next step to try',guide.next_step]]){
+   if(value){node(trail,'b',label);node(trail,'p',value.replace(/\*\*([^*]+)\*\*/g,'$1'));}
+ }
+ if(!trail.childElementCount)node(trail,'p','No guiding question recorded for this turn.');
  const turn=t.turns[0];
  $('teacher-topic').textContent=t.topic||'';
  $('teacher-state').textContent=turn.result;
@@ -127,6 +139,7 @@ function reports(){
  $('teacher-next').textContent=t.solved?'Try a new problem to check whether the learner can use this idea independently.':t.suggestion||t.next_question||'Use the next response to identify the learner’s reasoning.';
  $('parent-state').textContent=p.turns[0].result;
  $('parent-evidence').textContent=p.solved?'Your learner completed this problem.':p.required?'Your learner has answered '+p.correct+' of '+p.required+' parts correctly.':'Your learner is working on '+(p.topic||'a math problem')+'.';
+ if(p.answered_after_prompt)$('parent-evidence').textContent+=' This response followed a tutor prompt.';
  $('parent-next').textContent=p.delta>0?'Ask, “What helped you decide what to change?”':p.solved?'Ask, “How could you check your answer?”':'Ask, “Can you show me one step you understand?”';
 }
 function render(){
@@ -135,9 +148,22 @@ function render(){
  if(pending)message({role:'user',text:pending.text});
  const busy=Boolean(pending);input.disabled=send.disabled=state.status!=='ready'||busy;
  $('status').textContent=busy?'Waiting for the tutor…':state.notice||'';
+ const choice=$('interest');
+ if(choice.options.length===1&&state.interest_choices?.length){
+   for(const label of state.interest_choices)choice.add(new Option(label,label));
+   choice.value=state.selected_interest||'';
+ }
+ choice.disabled=send.disabled;
+ for(const button of document.querySelectorAll('[data-hint]'))button.disabled=send.disabled||!state.turns?.length;
  reports();log.scrollTop=log.scrollHeight;resize();
 }
-document.querySelector('form').addEventListener('submit',e=>{e.preventDefault();const value=input.value.trim();if(!value||!state||state.status!=='ready'||pending)return;input.value='';pending={id:crypto.randomUUID(),action:'send',text:value};post('streamlit:setComponentValue',{value:pending,dataType:'json'});render()});
+function submitTurn(value){
+ if(!value||!state||state.status!=='ready'||pending)return;
+ pending={id:crypto.randomUUID(),action:'send',text:value,interest:$('interest').value};
+ post('streamlit:setComponentValue',{value:pending,dataType:'json'});render();
+}
+document.querySelector('form').addEventListener('submit',e=>{e.preventDefault();const value=input.value.trim();if(!value||pending||input.disabled)return;input.value='';submitTurn(value)});
+for(const button of document.querySelectorAll('[data-hint]'))button.onclick=()=>submitTurn(button.dataset.hint);
 if(embedded && location.protocol!=='file:'){
  addEventListener('message',e=>{if(e.source!==parent||(parentOrigin!=='*'&&e.origin!==parentOrigin)||e.data?.type!=='streamlit:render')return;state=e.data.args;render()});
  new ResizeObserver(resize).observe(document.querySelector('main'));post('streamlit:componentReady',{apiVersion:1});

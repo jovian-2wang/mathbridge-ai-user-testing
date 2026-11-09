@@ -94,6 +94,22 @@ VOICE_AUTOREAD_KINDS.update(VOICE_MANUAL_KINDS)
 
 
 
+INTEREST_OPTIONS = [
+    "Basketball",
+    "Soccer",
+    "Games",
+    "Baking",
+    "Food / Cooking",
+    "Music",
+    "Animals",
+    "Technology",
+    "Shopping",
+    "Travel",
+    "Art / Design",
+    "Building Things",
+]
+
+
 def _proposal_guest_record(student_id):
     record = st.session_state.get("_proposal_guest")
     if isinstance(record, dict) and record.get("student_id") == student_id:
@@ -2355,20 +2371,7 @@ def _render_contextualization_setup(
         else {}
     )
 
-    interest_options = [
-        "Basketball",
-        "Soccer",
-        "Games",
-        "Baking",
-        "Food / Cooking",
-        "Music",
-        "Animals",
-        "Technology",
-        "Shopping",
-        "Travel",
-        "Art / Design",
-        "Building Things",
-    ]
+    interest_options = INTEREST_OPTIONS
 
     stored_interests = {
         str(item).strip().casefold()
@@ -7153,6 +7156,15 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
     if guest is not None:
         # Proposal visitors share views within one browser session only. Do not
         # put anonymous work into the roster, student memory or assessment tables.
+        # Capture the prompt actually displayed with this turn's evidence.
+        _, _, next_step = _split_instruction_for_visual(assistant_message.get("content", ""))
+        if not next_step and outcome in {"incomplete", "step", "clarify"}:
+            feedback = assistant_message.get("content") or ""
+            english = re.split(r"\n+(?:中文|Español):", feedback, maxsplit=1)[0].strip()
+            if english.endswith(("?", "？")):
+                next_step = english
+        signals["displayed_prompt"] = next_step
+        signals["example_interest"] = next(iter(guest.get("context_profile", {}).get("interests") or []), "")
         guest["current_signals"] = signals
         guest["signals_history"].append({
             **signals, "turn_type": turn_type, "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds")
