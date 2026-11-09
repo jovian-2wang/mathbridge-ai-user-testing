@@ -148,7 +148,7 @@ _PARENT_UI_COPY = {
 # Bump this value whenever the translation contract changes.  It is passed
 # into the cached translator so a deploy never reuses output produced by an
 # older validation policy.
-_PARENT_TRANSLATION_VERSION = "family-audience-v10"
+_PARENT_TRANSLATION_VERSION = "family-audience-v11"
 
 
 def _ui_text(key: str, language_mode: str, **values) -> str:
@@ -692,6 +692,13 @@ def _invoke_parent_translation(
         for token in protected:
             prose_only = prose_only.replace(token, "")
         if re.search(r"[A-Za-z]", prose_only):
+            if language_mode == "English/Spanish":
+                # A numeral needs to be recognizable as a quantity during translation.
+                # _preserves_math_tokens still checks it against the English afterward.
+                for token, literal in list(protected.items()):
+                    if token.startswith("⟦MBMATH") and re.fullmatch(_MATH_NUMBER, literal):
+                        protected_text = protected_text.replace(token, literal)
+                        del protected[token]
             model_source[key] = protected_text
         else:
             passthrough[key] = protected_text
@@ -719,7 +726,7 @@ def _invoke_parent_translation(
     if language_mode == "English/Spanish":
         system_prompt += (
             "\nWrite natural Spanish for families. The field key tells you who is speaking. "
-            "Use ordinary Spanish word order around each token, including numerals before counted nouns. "
+            "Keep literal numerals as digits, including in noun phrases. Use ordinary Spanish word order. "
             "Observation notes tell the caregiver what to notice in the child’s reasoning. "
             "parent_question is what a caregiver asks the child. For a direct question, address "
             "the child as tú only where the original addresses the child. Keep the story itself in its original person. "
