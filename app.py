@@ -448,12 +448,12 @@ if proposal_view in {"proposal", "figure"} or os.getenv("MATHBRIDGE_PROPOSAL_DEF
     @st.cache_resource(show_spinner=False)
     def load_proposal_view(source_revision):
         from ui import proposal
-        if not hasattr(student, "INTEREST_OPTIONS"):
-            reload(student)
+        reload(student)
         return reload(proposal).render_workspace
 
     source = Path(__file__).resolve().parent / "ui" / "proposal.py"
-    load_proposal_view(source.stat().st_mtime_ns)(connected=proposal_view == "figure")
+    revision = (source.stat().st_mtime_ns, source.with_name("student.py").stat().st_mtime_ns)
+    load_proposal_view(revision)(connected=proposal_view == "figure")
     st.stop()
 
 # Returning from the guest workspace starts the usual authenticated application fresh.
