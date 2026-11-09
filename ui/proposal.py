@@ -113,7 +113,21 @@ def _recent_report(record, role):
     prev = attempts[-2].get("part_statuses") or [] if len(attempts) > 1 else []
     report.update(correct=count, required=len(parts), solved=assessed.get("grading_outcome")=="complete",
                   delta=count-prev.count("correct") if parts and len(prev)==len(parts) else None)
+    # Compare graded evidence within this exercise only. A previously missing
+    # response is distinct from a wrong answer the learner subsequently fixed.
+    progress = []
+    for i, current in enumerate(parts):
+        observed = [a["part_statuses"][i] for a in attempts if i < len(a.get("part_statuses") or [])]
+        tried = [mark for mark in observed if mark != "missing"]
+        progress.append(dict(part=i+1, first=tried[0] if tried else "missing", current=current,
+                             corrected=current=="correct" and any(mark=="incorrect" for mark in tried[:-1])))
+    report.update(progress=progress, submissions=len(attempts))
     if role == "teacher":
+        report["practice"] = (assessed.get("skill_diagnosis") or {}).get("practice_task") or ""
+        report["attempts"] = [
+            {"number": i+1, "response": a.get("student_message") or "", "parts": a.get("part_statuses") or []}
+            for i, a in enumerate(attempts)
+        ]
         skill_map = {}
         for exercise in exercises:
             if not exercise["attempts"]:
