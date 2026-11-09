@@ -125,17 +125,42 @@ def list_teacher_bank():
             return result
 
 
-def teacher_bank_question(row):
+def _teacher_form(row):
     source = (_client().table("curriculum_sources").select("payload")
               .eq("source_id", row["source_id"]).execute().data)
     src = source[0]["payload"] if source else {}
     source_kind = {"released": "released_test", "practice": "sample_or_practice",
                    "sampler": "sample_or_practice"}.get(row.get("form_kind", "released"))
+    if row.get("form_kind") == "online":
+        form = src.get("teacher_readonly_form") or {}
+        if (src.get("provider") != "TEA STAAR" or not row.get("sha256") or row["sha256"] != src.get("sha256")
+                or not row.get("official_form_url") or form.get("official_form_url") != row["official_form_url"]
+                or form.get("assessment_year") != row["assessment_year"]
+                or form.get("storage_bucket") != src.get("storage_bucket")
+                or not form.get("storage_path") or not re.fullmatch(r"[0-9a-f]{64}", str(form.get("sha256")))
+                or not 1 <= row["item_number"] <= form.get("page_count", 0)):
+            raise StaarMatcherError("The read-only copy of this release is not available.")
+        return form
     if (not source_kind or src.get("provider") != "TEA STAAR" or src.get("assessment_reference_type") != source_kind
             or not row["sha256"] or row["sha256"] != src.get("sha256")):
         raise StaarMatcherError("The indexed exam edition is unavailable.")
-    return _question_png(src["storage_bucket"], src["storage_path"], row["sha256"],
-                         row["pdf_page"], row["top_pt"], row["bottom_pt"])
+    return src
+
+
+def teacher_bank_material(row):
+    """The selected original and its complete read-only paper, both from private storage."""
+    form = _teacher_form(row)
+    args = form["storage_bucket"], form["storage_path"], form["sha256"]
+    if row.get("form_kind") == "online":
+        page = row["item_number"]  # The archived release has one numbered item per page.
+        top, bottom = form["question_top_pt"], form["question_bottom_pt"]
+    else:
+        page, top, bottom = row["pdf_page"], row["top_pt"], row["bottom_pt"]
+    return _question_png(*args, page, top, bottom), _exam_pdf(*args), page
+
+
+def teacher_bank_question(row):
+    return teacher_bank_material(row)[0]
 
 
 def bank_matches_for_missed_skill(skill, teks_codes, bank):
