@@ -122,8 +122,8 @@ _PARENT_UI_COPY = {
         "still_practicing": "🎯 Sigue practicando",
         "recent_focus": "🧭 Enfoque reciente",
         "how_help": "Cómo puedes ayudar a {name} hoy",
-        "what_to_ask": "Qué preguntar",
-        "what_to_listen_for": "Qué escuchar",
+        "what_to_ask": "Qué preguntarle a tu hijo",
+        "what_to_listen_for": "En qué fijarte cuando responda",
         "help_tip": (
             "Si tu hijo se atasca, pregunta qué significa cada número o invítalo "
             "a hacer un dibujo sencillo antes de elegir una operación."
@@ -133,7 +133,7 @@ _PARENT_UI_COPY = {
         "estimated_time": "Tiempo estimado",
         "minutes": "minutos",
         "practice": "Práctica",
-        "practice_listen": "👂 Qué escuchar",
+        "practice_listen": "👂 En qué fijarte cuando responda",
         "you_can_say": "💛 Puedes decir",
         "answer_key": "🔒 Ver respuestas para la familia",
         "answer_key_tip": "Mantén esta sección cerrada mientras tu hijo trabaja.",
@@ -148,7 +148,7 @@ _PARENT_UI_COPY = {
 # Bump this value whenever the translation contract changes.  It is passed
 # into the cached translator so a deploy never reuses output produced by an
 # older validation policy.
-_PARENT_TRANSLATION_VERSION = "2026-09-30-v7"
+_PARENT_TRANSLATION_VERSION = "family-audience-v8"
 
 
 def _ui_text(key: str, language_mode: str, **values) -> str:
@@ -286,6 +286,8 @@ def _selected_parent_text(text: Any, language_mode: str) -> str:
     if language_mode in {"English/Chinese", "English/Spanish"} and second_text:
         return second_text
 
+    if language_mode == "English/Spanish" and str(text).lstrip().startswith("English:"):
+        return "Original en inglés: " + _english_only_parent_text(english_text or text)
     return _english_only_parent_text(english_text or text)
 
 
@@ -618,6 +620,12 @@ def _bilingual_parent_value(
     )
 
 
+def _parent_translation_fallback(original: str, language_mode: str) -> str:
+    if language_mode == "English/Spanish":
+        return f"English:\n{original}"
+    return _bilingual_parent_value(original, original, language_mode)
+
+
 def _parent_translation_validation_error(
     original: str,
     candidate: Any,
@@ -701,6 +709,18 @@ def _invoke_parent_translation(
         "it directly to one translated string. Do not return arrays or nested objects.\n"
         "Keep student names unchanged. Do not add, remove, solve, or reinterpret content."
     )
+    if language_mode == "English/Spanish":
+        system_prompt += (
+            "\nWrite natural Spanish for families. The field key tells you who is speaking. "
+            "parent_question is what a caregiver asks the child. For a direct question, address "
+            "the child as tú. If the source instructs the caregiver to ask a question, keep the "
+            "instruction addressed to the caregiver and the quoted question addressed to the child. "
+            "In practice questions, address the learner. Practice encouragement is something the "
+            "caregiver can say directly to the child. In listen_for, parent_intro and "
+            "what_to_listen_for, address the caregiver observing or helping the child. In summaries, "
+            "describe the child to the caregiver. Preserve who acts, whose thinking is described, "
+            "and any intentional first-person speech in a quotation or math story."
+        )
     response = llm.invoke([
         SystemMessage(content=system_prompt),
         HumanMessage(
@@ -804,11 +824,7 @@ def _localized_parent_bundle(
                     _log_parent_translation_failure(key, retry_error, 2)
                     # Keep the requested page language.  Only this field falls
                     # back to its safe English source.
-                    result[key] = _bilingual_parent_value(
-                        original,
-                        original,
-                        language_mode,
-                    )
+                    result[key] = _parent_translation_fallback(original, language_mode)
                 else:
                     result[key] = _bilingual_parent_value(
                         original,
@@ -1482,7 +1498,7 @@ def _parent_language_snapshot(student_id: str, requested: str, bundle: dict, pra
         # transport-level failure may fall back field-by-field to safe English,
         # but must never silently switch the whole page back to another mode.
         localized = {
-            name: _bilingual_parent_value(text, text, requested)
+            name: _parent_translation_fallback(text, requested)
             for name, text in source.items()
             if _clean_text(text)
         }
