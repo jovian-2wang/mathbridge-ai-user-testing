@@ -24,6 +24,7 @@ details{margin-top:13px;border-top:1px solid var(--rule);padding-top:9px}summary
 .context-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0 14px}.context-row label{font-size:14px;font-weight:650}.context-row select,.help-actions button{padding:6px 10px;font:inherit;font-size:14px;border:1px solid var(--rule);border-radius:7px;background:white;color:var(--ink)}.help-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}.help-actions button{cursor:pointer}.help-actions button:disabled{opacity:.5;cursor:default}.trail{border-left:2px solid var(--rule);padding-left:10px;margin:8px 0}.trail p{white-space:pre-wrap;font-size:14px}.trail b{display:block;font-size:12px;margin:8px 0 2px}.nextstep{border-left:2px solid #84a4ae;padding-left:8px;margin-top:10px}.view .interest-note{font-size:13px;color:var(--muted);margin:6px 0}
 .starter{padding:11px 12px;background:var(--soft);border-radius:8px;margin:8px 0}.starter p{color:var(--muted);font-size:14px}.starter button{margin-top:6px;background:white;border:1px solid var(--rule);border-radius:5px;color:var(--student);font:600 13px Arial;padding:6px 9px;cursor:pointer}.starter button:focus-visible{outline:2px solid var(--student)}.observation{border-top:1px solid var(--rule);margin:10px 0;padding-top:8px}.observation h3,.follow-label{font-size:13px;color:var(--muted);margin:8px 0 5px}.view .question{margin-top:3px}.trail{max-height:190px;overflow:auto}.lesson-label{display:block;font:650 12px Arial;color:var(--student);margin:10px 0 3px}.lesson-label:first-child{margin-top:0}.nextstep{background:#f5f8f8;padding:7px 9px}.context-row{margin-bottom:8px}
 .formula-block{display:block;max-width:100%;overflow-x:auto;margin:9px 0;padding:4px 0;white-space:normal}.formula-block math{font-size:1.18em;text-align:left;margin:0}.formula-inline{white-space:normal}.formula-inline math{font-size:1.05em}
+.role-metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:9px 0}.role-metrics div{border-left:2px solid #98b3a5;background:#f3f7f4;padding:7px 9px}.role-metrics dt{font-size:12px;color:var(--muted)}.role-metrics dd{font-size:14px;font-weight:650;margin:2px 0 0}.parent .role-metrics div{background:#f9f6f1;border-color:#c3aa8b}
 </style></head>
 <body><main>
 <header class="mast"><span class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>MathBridge AI</span><span class="small">Preliminary prototype · Fig. 1</span></header>
@@ -37,8 +38,8 @@ details{margin-top:13px;border-top:1px solid var(--rule);padding-top:9px}summary
 <div class="help-actions"><button data-prompt="Please give me a hint so I can try the next step myself." disabled>Give a hint</button><button data-prompt="Give me a similar practice problem." disabled>Similar problem</button></div>
 <p id="status" role="status">Connecting to MathBridge…</p></section>
 <div class="connector" aria-hidden="true"><i class="trunk"></i><i class="fork"></i><i class="arm a"></i><i class="arm b"></i></div>
-<div class="outcomes" aria-live="polite"><section class="view teacher"><span class="role">Teacher interface</span><h2>Plan the next lesson</h2><p id="teacher-topic" class="topic"></p><p id="teacher-state" class="stat"></p><p id="teacher-parts"></p><section id="scaffold" class="observation"><h3>From the conversation</h3><div id="trail">The tutor’s guiding question and the learner’s attempt will appear here.</div></section><h3 class="follow-label">Teaching follow-up</h3><p id="teacher-next" class="question">Use the learner’s next attempt to decide what to practice.</p><p class="interest-note" id="teacher-context"></p><details id="teaching"><summary>Review work &amp; plan instruction</summary><div id="teaching-content">A graded response will add evidence here.</div></details></section>
-<section class="view parent"><span class="role">Parent interface</span><h2>Continue at home</h2><p id="parent-state" class="stat"></p><p id="parent-evidence"></p><h3 class="follow-label">A question for home</h3><p id="parent-next" class="question">After the learner tries a step, a question to discuss together will appear here.</p><p class="interest-note" id="parent-context"></p><details id="home"><summary>Progress &amp; home practice</summary><p id="family-progress"></p><div class="activity-tabs" role="group" aria-label="Family support"><button data-family="ask" aria-pressed="true">Ask</button><button data-family="try" aria-pressed="false">Try together</button><button data-family="listen" aria-pressed="false">Listen for</button></div><p id="family-support">Start a problem to see an activity.</p></details></section></div></div>
+<div class="outcomes" aria-live="polite"><section class="view teacher"><span class="role">Teacher interface</span><h2>Skill progress &amp; teacher plan</h2><h3 class="follow-label">Current target skill</h3><p id="teacher-topic" class="topic">Start a problem to see the learning target.</p><dl class="role-metrics"><div><dt>This problem</dt><dd id="teacher-state">Awaiting practice</dd></div><div><dt>Graded submissions</dt><dd id="teacher-count">0</dd></div></dl><p id="teacher-parts"></p><section id="scaffold" class="observation"><h3>From the conversation</h3><div id="trail">The tutor’s guiding question and the learner’s attempt will appear here.</div></section><h3 class="follow-label">Next instructional move</h3><p id="teacher-next" class="question">Use the learner’s next attempt to decide what to practice.</p><p class="interest-note" id="teacher-context"></p><details id="teaching"><summary>Review skill progress &amp; student work</summary><div id="teaching-content">A graded response will add evidence here.</div></details></section>
+<section class="view parent"><span class="role">Parent interface</span><h2>Recent learning &amp; home support</h2><h3 class="follow-label">What your child practiced</h3><p id="family-focus">A learning summary will appear after practice.</p><p id="parent-state" class="stat"></p><p id="parent-evidence"></p><h3 class="follow-label">What to ask at home</h3><p id="parent-next" class="question">After the learner tries a step, a question to discuss together will appear here.</p><h3 class="follow-label">What to listen for</h3><p id="parent-listen">Listen for how your child explains a step.</p><p class="interest-note" id="parent-context"></p><details id="home"><summary>Progress &amp; home practice</summary><p id="family-progress"></p><div id="family-history"></div><div class="activity-tabs" role="group" aria-label="Family support"><button data-family="ask" aria-pressed="true">Ask</button><button data-family="try" aria-pressed="false">Try together</button><button data-family="listen" aria-pressed="false">Listen for</button></div><p id="family-support">Start a problem to see an activity.</p></details></section></div></div>
 <footer><span>MathBridge AI · Current session</span><a target="_blank" rel="noopener" href="https://mathbridge-ai-user-testing-kxnpfqdx5vvzhyzuvhrnmw.streamlit.app/?view=proposal">Explore the individual role views ↗</a></footer></main>
 <script src="math/katex-0.16.47.min.js"></script>
 <script>
@@ -124,8 +125,7 @@ function teaching(t){
   }
  }
  if(t.possible?.length){node(host,'h3','Possible misconception');node(host,'p',t.possible.join(' '));}
- node(host,'h3','Next instructional move');
- node(host,'p',t.solved?'Give another problem on the same skill. Ask the learner to explain the choice of method.':t.suggestion||t.next_question||'Ask the learner to show the first step before choosing a follow-up.');
+ if(t.next_question&&!t.solved){node(host,'h3','Next diagnostic question');node(host,'p',t.next_question);}
  if(t.practice&&!t.solved){node(host,'h3','Practice task');node(host,'p',t.practice);}
 }
 let familyMode='ask';
@@ -146,7 +146,9 @@ function family(p){
  };
  const homeActivity=familyMode==='try'&&p.example_interest?
     'Choose a familiar example from '+p.example_interest+'. Have your learner sketch it, then show how the same math works.':'';
- mathText($('family-support'),homeActivity||suggestions[familyMode]);
+ mathText($('family-support'),familyMode==='listen'?(p.listen_for||suggestions.listen):homeActivity||suggestions[familyMode]);
+ const history=$('family-history');history.replaceChildren();
+ if(p.coverage?.length){node(history,'h3','Topics in this session');for(const item of p.coverage)node(history,'p',item.topic+' · '+item.turn_count+(item.turn_count===1?' turn':' turns'));}
 }
 for(const button of document.querySelectorAll('[data-family]'))button.onclick=()=>{
  familyMode=button.dataset.family;
@@ -166,13 +168,16 @@ function reports(){
  if(!trail.childElementCount)node(trail,'p','No guiding question recorded for this turn.');
  const turn=t.turns[0];
  mathText($('teacher-topic'),t.topic||'');
- $('teacher-state').textContent=turn.result;
+ $('teacher-state').textContent=turn.result; $('teacher-count').textContent=String(t.submissions);
  $('teacher-parts').textContent=(turn.parts||[]).map((v,i)=>'Part '+(i+1)+' · '+v.replaceAll('_',' ')).join(' / ');
- mathText($('teacher-next'),t.solved?'Try a new problem to check whether the learner can use this idea independently.':t.suggestion||t.next_question||'Use the next response to identify the learner’s reasoning.');
+ mathText($('teacher-next'),t.suggestion||(t.solved?'Try a new problem to check whether the learner can use this idea independently.':t.next_question||'Use the next response to identify the learner’s reasoning.'));
  $('parent-state').textContent=p.turns[0].result;
  $('parent-evidence').textContent=p.solved?'Your learner completed this problem.':p.required?'Your learner has answered '+p.correct+' of '+p.required+' parts correctly.':'Your learner is working on '+(p.topic||'a math problem')+'.';
  if(p.answered_after_prompt)$('parent-evidence').textContent+=' This response followed a tutor prompt.';
- mathText($('parent-next'),p.delta>0?'Ask, “What helped you decide what to change?”':p.solved?'Ask, “How could you check your answer?”':'Ask, “Can you show me one step you understand?”');
+ mathText($('family-focus'),p.family_focus||p.topic);
+ const homeQuestion=p.solved&&p.latest_work?'You wrote “'+p.latest_work+'” How could you show me why that works?':p.parent_question||'Can you show me one step you understand?';
+ mathText($('parent-next'),homeQuestion);
+ mathText($('parent-listen'),p.listen_for||'Listen for how your child explains the reasoning.');
 }
 function render(){
  if(pending&&state.ack===pending.id)pending=null;

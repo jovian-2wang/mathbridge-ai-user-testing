@@ -74,7 +74,7 @@ _OUTCOMES = {
 
 
 def _recent_report(record, role):
-    from ui.parent import _history_topic
+    from ui.parent import _build_learning_history_summary, _history_topic, _parent_status
     history = [r for r in (record.get("signals_history") or []) if isinstance(r, dict)]
     if not history and record.get("current_signals"):
         history = [record["current_signals"]]
@@ -126,6 +126,14 @@ def _recent_report(record, role):
     prior = history[-2] if len(history)>1 else {}
     same = (current.get("turn_type") != "new_problem" and problem and prior.get("problem_text") == problem)
     report["answered_after_prompt"] = bool(same and prior.get("displayed_prompt") and current.get("grading_outcome") in {"complete","incomplete","step"})
+    if role == "parent":
+        # The public family view only summarizes the guest's own session.
+        family_status = _parent_status(dict(record, current_signals=last), {})
+        report["coverage"] = _build_learning_history_summary(record)["coverage"]
+        report["family_focus"] = family_status["recent_focus"]
+        report["listen_for"] = family_status["listen_for"]
+        report["parent_question"] = family_status["parent_question"]
+        report["latest_work"] = assessed.get("student_message") or ""
     if role == "teacher":
         report["practice"] = (assessed.get("skill_diagnosis") or {}).get("practice_task") or ""
         report["attempts"] = [
@@ -142,7 +150,7 @@ def _recent_report(record, role):
                 totals = skill_map.setdefault(_history_topic(sample), [0, 0])
                 totals[0] += statuses.count("correct")
                 totals[1] += len(statuses)
-        diag = assessed.get("skill_diagnosis") or {}
+        diag = assessed.get("skill_diagnosis") or last.get("skill_diagnosis") or {}
         report.update(skill_map=skill_map,
                       support_parts=[i for i,status in enumerate(parts, 1) if status != "correct"],
                       suggestion=diag.get("specific_teacher_action") or "",
