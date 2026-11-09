@@ -148,7 +148,7 @@ _PARENT_UI_COPY = {
 # Bump this value whenever the translation contract changes.  It is passed
 # into the cached translator so a deploy never reuses output produced by an
 # older validation policy.
-_PARENT_TRANSLATION_VERSION = "family-audience-v17"
+_PARENT_TRANSLATION_VERSION = "family-audience-v18"
 
 
 def _ui_text(key: str, language_mode: str, **values) -> str:
@@ -686,6 +686,7 @@ def _invoke_parent_translation(
     model_source: dict[str, str] = {}
     token_maps: dict[str, dict[str, str]] = {}
     passthrough: dict[str, str] = {}
+    retry_errors = (retry_context or {}).get("field_errors", {})
     for key, value in source.items():
         protected_text, protected = _protect_parent_math(value, student_name if language_mode == "English/Spanish" else "")
         token_maps[key] = protected
@@ -694,12 +695,15 @@ def _invoke_parent_translation(
             prose_only = prose_only.replace(token, "")
         if re.search(r"[A-Za-z]", prose_only):
             if language_mode == "English/Spanish":
-                # A numeral needs to be recognizable as a quantity during translation.
-                # _preserves_math_tokens still checks it against the English afterward.
                 for token, literal in list(protected.items()):
                     if token.startswith("⟦MBMATH") and re.fullmatch(_MATH_NUMBER, literal):
-                        protected_text = protected_text.replace(token, literal)
                         del protected[token]
+                        replacement = literal
+                        if retry_errors.get(key) == "math_content_mismatch":
+                            # Keep the value readable, but require the exact numeral on retry.
+                            replacement = f"{token[:-1]}:{literal}⟧"
+                            protected[replacement] = literal
+                        protected_text = protected_text.replace(token, replacement)
             model_source[key] = protected_text
         else:
             passthrough[key] = protected_text
@@ -772,7 +776,9 @@ def _invoke_parent_translation(
         messages.append(HumanMessage(content=(
             "These fields failed validation. Keep the measurement terms already chosen for the "
             "related questions. For math_content_mismatch, preserve the digits and math in their "
-            "original order, including the distinction between number words and digits. For a "
+            "original order, including the distinction between number words and digits. A token "
+            "ending in a colon and a number stands for that literal number. Keep the entire token "
+            "where the numeral belongs in the translated sentence. For a "
             "missing or duplicated token, copy each supplied token once. Prior terminology and "
             "validation results: " + json.dumps(retry_context, ensure_ascii=False)
         )))
