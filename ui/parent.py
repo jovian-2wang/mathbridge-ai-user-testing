@@ -148,7 +148,7 @@ _PARENT_UI_COPY = {
 # Bump this value whenever the translation contract changes.  It is passed
 # into the cached translator so a deploy never reuses output produced by an
 # older validation policy.
-_PARENT_TRANSLATION_VERSION = "family-audience-v11"
+_PARENT_TRANSLATION_VERSION = "family-audience-v12"
 
 
 def _ui_text(key: str, language_mode: str, **values) -> str:
@@ -725,19 +725,24 @@ def _invoke_parent_translation(
     )
     if language_mode == "English/Spanish":
         system_prompt += (
-            "\nWrite natural Spanish for families. The field key tells you who is speaking. "
-            "Keep literal numerals as digits, including in noun phrases. Use ordinary Spanish word order. "
-            "Observation notes tell the caregiver what to notice in the child’s reasoning. "
-            "parent_question is what a caregiver asks the child. For a direct question, address "
-            "the child as tú only where the original addresses the child. Keep the story itself in its original person. "
-            "Each ⟦MBNAME…⟧ represents a person named in the English text. Copy it exactly once "
-            "with the same role in the sentence. If the source instructs the caregiver to ask a question, keep the "
-            "instruction addressed to the caregiver and the quoted question addressed to the child. "
-            "In practice questions, address the learner. Practice encouragement is something the "
-            "caregiver can say directly to the child. In listen_for, parent_intro and "
-            "what_to_listen_for, address the caregiver observing or helping the child. In summaries, "
-            "describe the child to the caregiver. Preserve who acts, whose thinking is described, "
-            "and any intentional first-person speech in a quotation or math story."
+            "\nWrite conversational Spanish that a family can read aloud. Keep the source facts, "
+            "but phrase each idea as it would be spoken in Spanish. Use a consistent, familiar tú "
+            "when speaking directly to the caregiver or child. "
+            "In parent_question and practice questions, keep the story in its original person; "
+            "address the child only where the English does. If a caregiver is told to ask a question, "
+            "keep the surrounding instruction addressed to the caregiver and the question to the child. "
+            "Practice encouragement is something the caregiver says to the child. Summaries describe "
+            "the child to the caregiver. Preserve intentional first-person speech and every ⟦MBNAME…⟧ "
+            "in its original role. "
+            "For listen_for, what_to_listen_for and parent_intro, write as a teacher talking to a "
+            "family at home. Tell the caregiver plainly what to notice as the child explains. "
+            "Describe the specific reasoning in short, idiomatic sentences. Avoid evaluation jargon "
+            "and a literal translation of an English lead-in. "
+            "Keep numerals as digits in natural Spanish word order. Preserve what is counted or "
+            "measured, including the original degree of precision. If a portion, container or "
+            "measure has no stated size or capacity, choose an ordinary term that leaves it "
+            "unspecified. If the source names a unit or size, retain that unit or size. "
+            "Keep separate amounts attached to their original objects. Do not convert units."
         )
     response = llm.invoke([
         SystemMessage(content=system_prompt),
