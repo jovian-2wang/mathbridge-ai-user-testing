@@ -148,7 +148,7 @@ _PARENT_UI_COPY = {
 # Bump this value whenever the translation contract changes.  It is passed
 # into the cached translator so a deploy never reuses output produced by an
 # older validation policy.
-_PARENT_TRANSLATION_VERSION = "family-audience-v8"
+_PARENT_TRANSLATION_VERSION = "family-audience-v9"
 
 
 def _ui_text(key: str, language_mode: str, **values) -> str:
@@ -581,16 +581,20 @@ def _preserves_math_tokens(source: str, localized: str) -> bool:
     return _math_tokens(source) == _math_tokens(localized)
 
 
-def _protect_parent_math(value: str) -> tuple[str, dict[str, str]]:
-    """Lock math locally while leaving the complete sentence intact."""
+def _protect_parent_math(value: str, student_name: str = "") -> tuple[str, dict[str, str]]:
+    """Lock math and any explicit mention of the selected student before translation."""
     protected: dict[str, str] = {}
 
     def replace(match: re.Match) -> str:
-        token = f"⟦MBMATH{len(protected):04d}⟧"
+        kind = "NAME" if match.lastgroup == "student" else "MATH"
+        token = f"⟦MB{kind}{len(protected):04d}⟧"
         protected[token] = match.group(0)
         return token
 
-    return _TRANSLATION_PROTECTED_RE.sub(replace, value), protected
+    pattern = _TRANSLATION_PROTECTED_RE
+    if student_name:
+        pattern = re.compile(rf"(?P<student>(?<!\w){re.escape(student_name)}(?!\w))|(?:{pattern.pattern})")
+    return pattern.sub(replace, value), protected
 
 
 def _restore_parent_math(value: str, protected: dict[str, str]) -> str:
@@ -598,6 +602,8 @@ def _restore_parent_math(value: str, protected: dict[str, str]) -> str:
     restored = str(value or "")
     for token, original in protected.items():
         if restored.count(token) != 1:
+            if token.startswith("⟦MBNAME"):
+                raise ValueError("student_name_missing_or_duplicated")
             raise ValueError("protected_math_token_missing_or_duplicated")
         restored = restored.replace(token, original)
     return restored
@@ -672,6 +678,7 @@ def _log_parent_translation_failure(field: str, rule: str, attempt: int) -> None
 def _invoke_parent_translation(
     source: dict[str, str],
     language_mode: str,
+    student_name: str = "",
 ) -> tuple[dict[str, Any], dict[str, dict[str, str]]]:
     """Translate complete fields while math remains locked behind placeholders."""
     target_section = _translation_section(language_mode)
@@ -679,7 +686,7 @@ def _invoke_parent_translation(
     token_maps: dict[str, dict[str, str]] = {}
     passthrough: dict[str, str] = {}
     for key, value in source.items():
-        protected_text, protected = _protect_parent_math(value)
+        protected_text, protected = _protect_parent_math(value, student_name if language_mode == "English/Spanish" else "")
         token_maps[key] = protected
         prose_only = protected_text
         for token in protected:
@@ -713,7 +720,9 @@ def _invoke_parent_translation(
         system_prompt += (
             "\nWrite natural Spanish for families. The field key tells you who is speaking. "
             "parent_question is what a caregiver asks the child. For a direct question, address "
-            "the child as tú. If the source instructs the caregiver to ask a question, keep the "
+            "the child as tú only where the original addresses the child. Keep the story itself in its original person. "
+            "Each ⟦MBNAME…⟧ represents a person named in the English text. Copy it exactly once "
+            "with the same role in the sentence. If the source instructs the caregiver to ask a question, keep the "
             "instruction addressed to the caregiver and the quoted question addressed to the child. "
             "In practice questions, address the learner. Practice encouragement is something the "
             "caregiver can say directly to the child. In listen_for, parent_intro and "
@@ -742,6 +751,7 @@ def _localized_parent_bundle(
     bundle_json: str,
     language_mode: str,
     translation_version: str = _PARENT_TRANSLATION_VERSION,
+    student_name: str = "",
 ) -> dict:
     """Localize all main Parent summary strings in ONE cached LLM call.
 
@@ -775,6 +785,7 @@ def _localized_parent_bundle(
         localized, token_maps = _invoke_parent_translation(
             clean_source,
             language_mode,
+            student_name,
         )
         result: dict[str, str] = {}
         failed: dict[str, str] = {}
@@ -803,6 +814,7 @@ def _localized_parent_bundle(
                 retry_values, retry_tokens = _invoke_parent_translation(
                     retry_source,
                     language_mode,
+                    student_name,
                 )
             except Exception as exc:
                 print(
@@ -1474,7 +1486,7 @@ def _translated_practice(value, translations: dict, path=()):
     return translations.get("practice:" + json.dumps(path), value) if isinstance(value, str) else value
 
 
-def _parent_language_snapshot(student_id: str, requested: str, bundle: dict, practice: dict) -> dict:
+def _parent_language_snapshot(student_id: str, requested: str, bundle: dict, practice: dict, student_name: str = "") -> dict:
     source = {**bundle, **_practice_translation_fields(practice)}
     source_json = json.dumps(source, ensure_ascii=False, sort_keys=True)
     key = f"parent_language_snapshot::{student_id}"
@@ -1484,6 +1496,7 @@ def _parent_language_snapshot(student_id: str, requested: str, bundle: dict, pra
             source_json,
             requested,
             _PARENT_TRANSLATION_VERSION,
+            student_name,
         )
     except RuntimeError:
         st.warning("Some translated content could not be loaded; safe source text is shown for those fields. / 部分翻译暂时无法加载，相应位置保留安全原文。 / Parte de la traducción no pudo cargarse; esos campos muestran el texto original.")
@@ -1975,7 +1988,7 @@ def render():
         raw_parent_bundle[f"encouragement_{index}"] = item
 
     practice = _cached_practice_set(_student_json_for_agent(student))
-    snapshot = _parent_language_snapshot(student_id, language_mode, raw_parent_bundle, practice)
+    snapshot = _parent_language_snapshot(student_id, language_mode, raw_parent_bundle, practice, student_name=_clean_text(name))
     language_mode = snapshot["language"]
     localized_parent_bundle = snapshot["bundle"]
     st.subheader(_ui_text("parent_view", language_mode, name=name))
