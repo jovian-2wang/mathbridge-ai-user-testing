@@ -1580,7 +1580,8 @@ def _practice_task_prompts(task_ids):
 
 
 def _render_missed_practice(student_id, name, student, progress):
-    st.markdown(f"### STAAR practice for {name}")
+    st.markdown("### Recommended STAAR Practice")
+    st.caption(f"Released questions matched to {name}’s recorded mistakes.")
     task_ids = tuple(sorted({r["source_task_id"] for skill in progress for r in skill["evidence_rows"]
                              if r.get("source_task_id") and _practice_verdict(r) == "incorrect"}))
     try:
@@ -1707,8 +1708,6 @@ def render():
         "Live and saved learning signals from the student's tutoring activity."
     )
 
-    _render_missed_practice(student_id, student_name, student, progress)
-
     _render_instructional_level_and_staar_plan(
         student_id=student_id,
         student=student,
@@ -1717,6 +1716,8 @@ def render():
         progress=progress,
         selected_progress=selected_progress,
     )
+
+    _render_missed_practice(student_id, student_name, student, progress)
 
     # Render the section even without a mapped skill. Its existing empty-state
     # message explains the limit without hiding the rest of the dashboard.
