@@ -593,6 +593,16 @@ def get_runtime_student_learning_evidence(
             ) from exc
 
 
+def teacher_task_prompts(ids):
+    """Recover recorded course question wording only from reviewed source tasks."""
+    if not ids:
+        return {}
+    rows = _read_rows("curriculum_runtime_source_tasks", "source_task_id,canonical_student_prompt",
+                      ids=ids)
+    return {r["source_task_id"]: r["canonical_student_prompt"] for r in rows
+            if isinstance(r.get("canonical_student_prompt"), str) and r["canonical_student_prompt"].strip()}
+
+
 def get_runtime_micro_skills(
     micro_skill_ids: Iterable[str],
 ) -> list[dict[str, Any]]:

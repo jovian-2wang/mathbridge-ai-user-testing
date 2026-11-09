@@ -21,7 +21,6 @@ VIEW_LABELS = {
     "student": "Student Chat",
     "teacher": "Teacher Dashboard",
     "class_overview": "Class Overview",
-    "teacher_bank": "STAAR Question Bank",
     "parent": "Parent Summary",
 }
 
@@ -497,7 +496,6 @@ ROLE_VIEWS = {
     # Teacher should not have the generic Overview button.
     "Teacher": [
         "teacher",
-        "teacher_bank",
         "class_overview",
     ],
     # Parent should go directly to Parent Summary.
@@ -547,8 +545,6 @@ elif view == "student":
     student.render()
 elif view == "teacher":
     teacher.render()
-elif view == "teacher_bank":
-    teacher.render_question_bank()
 elif view == "class_overview":
     class_overview.render()
 elif view == "parent":

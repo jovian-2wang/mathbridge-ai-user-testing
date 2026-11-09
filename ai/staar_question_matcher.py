@@ -136,6 +136,34 @@ def teacher_bank_question(row):
                          row["pdf_page"], row["top_pt"], row["bottom_pt"])
 
 
+def bank_matches_for_missed_skill(skill, teks_codes, bank):
+    """Prefer reviewed item links; otherwise identify related practice by verified TEKS."""
+    if not _G6_MICRO_SKILL_RE.fullmatch(skill):
+        return []
+    client = _client()
+    links = (client.table("curriculum_staar_micro_skill_links").select("staar_item_id,priority")
+             .eq("micro_skill_id", skill).eq("teacher_review_status", "approved")
+             .eq("runtime_enabled", True).execute().data)
+    priorities = {link["staar_item_id"]: link["priority"] for link in links}
+    direct = {}
+    if priorities:
+        items = (client.table("curriculum_staar_items").select("staar_item_id,assessment_year,item_number")
+                 .in_("staar_item_id", list(priorities)).eq("grade_level", 6)
+                 .eq("teacher_review_status", "approved").eq("runtime_enabled", True).execute().data)
+        direct = {(r["assessment_year"], r["item_number"]): priorities[r["staar_item_id"]] for r in items}
+    def normalized(code):
+        return re.sub(r"[()\s]", "", str(code)).upper()
+    standards = {normalized(c) for c in teks_codes if c}
+    found = []
+    for row in bank:
+        key = row["assessment_year"], row["item_number"]
+        if key in direct or normalized(row["teks_code"]) in standards:
+            found.append({**row, "direct": key in direct})
+    return sorted(found, key=lambda r: (not r["direct"],
+                  direct.get((r["assessment_year"], r["item_number"]), 0),
+                  -r["assessment_year"], r["item_number"]))
+
+
 def get_runtime_staar_recommendations(micro_skill_id: str, *, limit: int = 6):
     """Select by approved skill first. Apply the limit only after loading real questions."""
     skill = str(micro_skill_id or "").strip().upper()

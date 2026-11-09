@@ -10,11 +10,12 @@ from ai.contextualization import get_context_profile
 from ai.staar_question_matcher import (
     list_teacher_bank,
     teacher_bank_question,
-    recommend_staar_for_learning_state,
+    bank_matches_for_missed_skill,
 )
 from ai.curriculum_repository import CurriculumRepositoryError
 from ai.source_task_repository import (
     get_runtime_micro_skills,
+    teacher_task_prompts,
     get_runtime_student_learning_evidence,
 )
 from memory.student_memory import load_student, list_student_ids
@@ -226,25 +227,6 @@ def _current_diagnosis(signals: dict) -> dict:
 
 
 
-def _render_teacher_originals(student, signals, diagnosis):
-    st.markdown("### Recommended STAAR Practice")
-    try:
-        items = recommend_staar_for_learning_state(student=student, signals=signals, diagnosis=diagnosis)
-    except Exception as exc:
-        print(f"STAAR original lookup failed: {type(exc).__name__}", flush=True)
-        st.warning("The original exam questions could not be loaded. Please try again later.")
-        return
-    if not items:
-        st.info("No verified original STAAR question is available for this saved skill yet.")
-        return
-    for item in items:
-        with st.container(border=True):
-            st.markdown(f"#### {item['year']} STAAR · Grade 6 · Question {item['question_number']}")
-            st.image(item["image"])
-            st.caption(" · ".join(filter(None, [item["micro_skill_id"], item.get("teks"),
-                f"Released exam, PDF page {item['page']}"])))
-
-
 def _progress_item_timestamp(item: dict) -> str:
     candidates = []
 
@@ -322,44 +304,6 @@ def _grounded_staar_progress_item(
         return progress[0]
 
     return None
-
-
-def _render_grounded_historical_staar(
-    *,
-    student_id: str,
-    student: dict,
-    progress: list[dict],
-) -> None:
-    """Keep STAAR visible even when the latest chat turn is unstructured."""
-    staar_item = _grounded_staar_progress_item(
-        student_id=student_id,
-        progress=progress,
-    )
-
-    if staar_item is None:
-        st.info(
-             "This student does not yet have a saved course skill selected "
-            "for matching."
-        )
-        return
-
-    label = str(staar_item.get("label") or "").strip()
-    source_signals = staar_item.get("source_signals")
-    source_signals = (
-        source_signals
-        if isinstance(source_signals, dict)
-        else {}
-    )
-    diagnosis = staar_item.get("diagnosis")
-    diagnosis = diagnosis if isinstance(diagnosis, dict) else {}
-
-    st.caption(
-        "Matched from the student's saved skill"
-        + (f": {label}" if label else "")
-        + "."
-    )
-
-    _render_teacher_originals(student, source_signals, diagnosis)
 
 
 def _select_teacher_plan_progress(
@@ -538,12 +482,6 @@ def _render_general_teacher_plan(
                     st.markdown("#### Watch Next")
                     st.text(teacher_report_plain_text(watch))
 
-    st.markdown("### Recommended STAAR Practice")
-    st.info(
-        "Automatic STAAR matching is not available for this student yet because "
-        "no reviewed course-skill link is saved. No match has been inferred from "
-        "the topic alone."
-    )
 
 
 def _render_teacher_action_cards(teacher_insights: dict) -> None:
@@ -888,7 +826,6 @@ def _render_instructional_level_and_staar_plan(
             for item in missing[:5]:
                 st.markdown(f"- {item}")
 
-    _render_teacher_originals(student, signals_for_current, current_diagnosis)
 
 
 def _structured_micro_skill_id(signals: dict) -> str:
@@ -1299,6 +1236,7 @@ def _collect_database_micro_skill_progress(
             {
                 "micro_skill_id": mid,
                 "label": label,
+                "teks_codes": skill_record.get("teks_codes") or [],
                 "status": diagnosis_state["status"],
                 "status_reason": diagnosis_state["reason"],
                 "diagnosis": diagnosis,
@@ -1573,42 +1511,126 @@ def _teacher_bank_catalog():
     return list_teacher_bank()
 
 
-def render_question_bank():
-    st.subheader("STAAR Question Bank")
+def _practice_verdict(record):
+    """Use the recorded grade; an incomplete or supported turn alone is not an error."""
+    grade = record.get("grading_outcome")
+    if grade == "complete":
+        return "correct"
+    if grade == "incomplete":
+        if "part_statuses" in record:
+            return "incorrect" if "incorrect" in record["part_statuses"] else ""
+        # Course validators also mark incomplete attempts with no wrong action.
+    elif grade:
+        return ""
+    if record.get("student_intent") in {"request_hint", "concept_question", "visual_support", "language_support"}:
+        return ""
+    diagnosis = _current_diagnosis(record)
+    gap = record.get("gap_summary") or diagnosis.get("gap_summary") or {}
+    if gap and gap.get("turn_has_evidence") is not False and gap.get("contradicted_actions"):
+        return "incorrect"
+    outcome = _teacher_answer_outcome(record, diagnosis)
+    return outcome if outcome in {"incorrect", "correct"} else ""
+
+
+def _missed_problems(student, progress, prompts=None):
+    """Group historical errors by this student's recorded problem and skill."""
+    attempts = {}
+    def add(record, skill):
+        verdict = _practice_verdict(record)
+        if not verdict:
+            return
+        prompt = str(record.get("problem_text") or "").strip()
+        source_id = str(record.get("source_task_id") or "").strip()
+        prompt = prompt or (prompts or {}).get(source_id, "")
+        stamp = str(record.get("timestamp") or record.get("created_at") or "")
+        identity = (skill, prompt or source_id or stamp)
+        entry = attempts.setdefault(identity, {"skill": skill, "prompt": prompt, "source": source_id,
+                                              "last_wrong": None, "last_correct": None, "parts": []})
+        if verdict == "incorrect" and (entry["last_wrong"] is None or stamp >= entry["last_wrong"]):
+            entry["last_wrong"] = stamp
+            entry["parts"] = [n for n, status in enumerate(record.get("part_statuses") or [], 1)
+                              if status == "incorrect"]
+        elif verdict == "correct" and (entry["last_correct"] is None or stamp > entry["last_correct"]):
+            entry["last_correct"] = stamp
+    history = student.get("signals_history") or []
+    for r in history or [student.get("current_signals")]:
+        if isinstance(r, dict):
+            add(r, _first_text(r.get("micro_skill_id"), r.get("target_micro_skill_id"), _structured_micro_skill_id(r)))
+    for item in progress:
+        for r in item["evidence_rows"]:
+            add(r, item["micro_skill_id"])
+    mistakes = [e for e in attempts.values() if e["last_wrong"] is not None]
+    # Older records sometimes kept counts without the wording or date of an attempt.
+    for item in progress:
+        skill = item["micro_skill_id"]
+        if (item["evidence_summary"]["incorrect"] and not any(e["skill"] == skill for e in mistakes)):
+            mistakes.append({"skill": skill, "prompt": "", "source": "", "parts": [],
+                             "last_wrong": "", "last_correct": None})
+    return sorted(mistakes, key=lambda e: e["last_wrong"], reverse=True)
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _practice_candidates(skill, teks_codes):
+    return bank_matches_for_missed_skill(skill, teks_codes, _teacher_bank_catalog())
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _practice_task_prompts(task_ids):
+    return teacher_task_prompts(task_ids)
+
+
+def _render_missed_practice(student_id, name, student, progress):
+    st.markdown(f"### STAAR practice for {name}")
+    task_ids = tuple(sorted({r["source_task_id"] for skill in progress for r in skill["evidence_rows"]
+                             if r.get("source_task_id") and _practice_verdict(r) == "incorrect"}))
     try:
-        rows = _teacher_bank_catalog()
-    except Exception as exc:
-        print(f"STAAR question bank read failed: {type(exc).__name__}", flush=True)
-        st.error("The question bank could not be loaded. Please try again.")
+        prompts = _practice_task_prompts(task_ids) if task_ids else {}
+    except CurriculumRepositoryError:
+        prompts = {}
+    misses = _missed_problems(student, progress, prompts)
+    if not misses:
+        st.caption("No recorded incorrect answers to match to released STAAR practice yet.")
         return
-    if not rows:
-        st.info("No released questions have been indexed yet.")
+    by_skill = {item["micro_skill_id"]: item for item in progress}
+    def label(index):
+        e = misses[index]
+        return e["prompt"] or e["source"] or by_skill.get(e["skill"], {}).get("label") or "Question wording not saved"
+    n = st.selectbox("Previously missed question", range(len(misses)), format_func=label,
+                     key=f"teacher_missed_problem_{student_id}")
+    e = misses[n]
+    if e["prompt"]:
+        st.write(e["prompt"])
+    else:
+        st.caption("The original question wording was not saved with this record.")
+    if e["parts"]:
+        st.caption("Marked incorrect at that attempt: part " + ", ".join(map(str, e["parts"])))
+    if e["last_correct"] and e["last_correct"] > e["last_wrong"]:
+        st.caption("Later answered correctly; these items are available for review.")
+    skill = by_skill.get(e["skill"])
+    if not skill:
+        st.info("No reviewed course skill is linked to this missed question yet.")
         return
-    years = sorted({row["assessment_year"] for row in rows}, reverse=True)
-    st.caption(f"{len(rows)} original Grade 6 questions across {len(years)} released STAAR exams.")
-    left, right = st.columns(2)
-    year = left.selectbox("Exam year", ["All years", *years], key="bank_year")
-    by_year = [row for row in rows if year == "All years" or row["assessment_year"] == year]
-    codes = sorted({row["teks_code"] for row in by_year})
-    code = right.selectbox("TEKS standard", ["All standards", *codes], key="bank_teks")
-    found = [row for row in by_year if code == "All standards" or row["teks_code"] == code]
-    st.caption(f"{len(found)} matching questions. Select a question to open its original wording and diagrams.")
-    if not found:
-        return
-    keys = {(row["source_id"], row["item_number"]): row for row in found}
-    def label(k):
-        r = keys[k]
-        return f"{r['assessment_year']} · Question {r['item_number']} · TEKS {r['teks_code']}"
-    selected = st.selectbox("Question", list(keys), format_func=label, key="bank_question")
-    row = keys[selected]
+    st.caption("Practice focus: " + skill["label"])
     try:
+        found = _practice_candidates(e["skill"], tuple(skill["teks_codes"]))
+        if not found:
+            st.info("No released STAAR item is linked to this skill or its TEKS standards yet.")
+            return
+        lookup = {(r["source_id"],r["item_number"]):r for r in found}
+        def item_label(k):
+            r = lookup[k]
+            return f"{r['assessment_year']} · Question {r['item_number']} · TEKS {r['teks_code']}"
+        sel = st.selectbox("Matching released questions", list(lookup), format_func=item_label,
+                           key=f"teacher_missed_staar_{student_id}_{e['skill']}")
+        row = lookup[sel]
         image = teacher_bank_question(row)
     except Exception as exc:
-        print(f"STAAR question bank image failed: {type(exc).__name__}", flush=True)
-        st.warning("The original exam image is unavailable for this question.")
+        print(f"Teacher practice lookup failed: {type(exc).__name__}", flush=True)
+        st.warning("The original exam question could not be loaded. Please try again.")
         return
-    st.markdown(f"#### {label(selected)}")
-    st.image(image, caption=f"Source: TEA released exam · PDF page {row['pdf_page']}")
+    reason = "Reviewed skill match" if row["direct"] else "Related practice in the same TEKS standard"
+    st.caption(f"{len(found)} matching items · {reason}")
+    st.image(image, caption=f"{item_label(sel)} · Released exam, PDF page {row['pdf_page']}")
 
 
 def render():
@@ -1684,6 +1706,8 @@ def render():
     st.caption(
         "Live and saved learning signals from the student's tutoring activity."
     )
+
+    _render_missed_practice(student_id, student_name, student, progress)
 
     _render_instructional_level_and_staar_plan(
         student_id=student_id,
