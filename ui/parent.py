@@ -713,10 +713,14 @@ def _invoke_parent_translation(
         timeout=60,
         max_retries=0,
     )
+    field_guidance = (
+        "Preserve the meaning and logical sequence of ideas."
+        if language_mode == "English/Spanish" else "Preserve the meaning and sentence order."
+    )
     system_prompt = (
         "You are the Parent localization layer for a Grade 6 math tutoring app.\n"
         f"Translate every natural-language English value completely into {target_section}.\n"
-        "Each value is one complete field. Preserve its meaning and the logical sequence of ideas.\n"
+        f"Each value is one complete field. {field_guidance}\n"
         "Tokens such as ⟦MBMATH0000⟧ stand for locked source math. Copy every such token "
         "exactly once, unchanged, attached to the same quantity and unit. Preserve the order of values in the math.\n"
         "Return ONLY one flat JSON object. Copy every supplied key exactly once and map "
