@@ -5946,6 +5946,16 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
                 if isinstance(message, dict) and message.get("role") == "user"
             ]
 
+        if _proposal_guest_record(turn_student_id) is not None:
+            requested = (turn_student.get("context_profile") or {}).get("interests") or []
+            if requested and (is_new_problem_turn or not force_answer_attempt):
+                agent_user_text += (
+                    "\nLearner's example request for this lesson: use a familiar scene from "
+                    + str(requested[0]) + " in the instructional example. Name a concrete object or "
+                    "activity and explain how it represents the math in both answer and matched_hint. "
+                    "Keep the original problem and its units intact. If its scene is already specified, "
+                    "make this a separate analogy. Ask for one next step without computing the final answer."
+                )
         response_payload, retrieval = (
             get_tutor_response_payload_with_context(
                 agent_user_text,
