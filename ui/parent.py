@@ -148,7 +148,7 @@ _PARENT_UI_COPY = {
 # Bump this value whenever the translation contract changes.  It is passed
 # into the cached translator so a deploy never reuses output produced by an
 # older validation policy.
-_PARENT_TRANSLATION_VERSION = "family-audience-v14"
+_PARENT_TRANSLATION_VERSION = "family-audience-v15"
 
 
 def _ui_text(key: str, language_mode: str, **values) -> str:
@@ -752,7 +752,13 @@ def _invoke_parent_translation(
             "términos de volumen convencional, como «cucharaditas» o «cucharadas», solo son "
             "adecuados cuando el original especifica esa unidad. Con una unidad explícita, "
             "consérvala, también cuando en la misma frase haya otra medida sin tamaño definido. "
-            "Use the same meaning when that quantity is mentioned in the question or its answer."
+            "Before translating the fields, put a brief terminology note in the first JSON key "
+            "__measure_choices. In that string list the actual measurement terms in these exercises, "
+            "whether each is a defined unit or an unspecified count, and the Spanish term you chose "
+            "at that same precision. Leave it empty when there are no measurement terms. For an "
+            "undefined portion of an ingredient, choose a neutral measuring word even if a more "
+            "specific kitchen utensil would sound plausible. Use these choices in the translated "
+            "questions and corresponding answer keys."
         )
     response = llm.invoke([
         SystemMessage(content=system_prompt),
