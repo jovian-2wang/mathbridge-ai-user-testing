@@ -2876,7 +2876,7 @@ def render():
                     )
 
                     if svg:
-                        _render_svg(svg, height=360)
+                        _render_svg(svg, height=360, representation_type=message.get("representation_type", ""))
                         english_caption, translated_caption = _split_visual_caption(caption, voice_language)
                         if english_caption:
                             st.caption(english_caption)
@@ -4749,12 +4749,16 @@ def _svg_label_layout_script() -> str:
 </script>'''
 
 
-def _render_svg(svg: str, height: int = 360) -> None:
+def _render_svg(svg: str, height: int = 360, representation_type: str = "") -> None:
     try:
         from ai.visual_planner import record_svg_stages
         record_svg_stages({"render_input": svg}, iframe_height=height)
     except Exception:
         pass
+    # An existing semantic field selects this display-only adaptation. No new
+    # model call and no inference from a particular pair of fractions.
+    if representation_type == "fraction_comparison":
+        svg = svg.replace("<svg", '<svg data-mathbridge-fraction-comparison="true"', 1)
     # Keep the whole diagram available; the reading view scales the same SVG
     # uniformly inside a two-axis scroll region, without editing its contents.
     document = (
@@ -4792,6 +4796,7 @@ def _render_svg(svg: str, height: int = 360) -> None:
         svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
         view = svg.viewBox.baseVal;
     }
+    view = {x:view.x, y:view.y, width:view.width, height:view.height};
     svg.dataset.mathbridgeDiagram = '';
     svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
     document.documentElement.style.height = 'auto';
@@ -4825,7 +4830,93 @@ def _render_svg(svg: str, height: int = 360) -> None:
     overview.append(svg);
     overview.after(help, viewport);
     let reading = false, unitFont = Infinity, scheduled = false;
+    let fractionState = null;
     const readablePixels = 16;
+
+    // Keep both wholes on one canvas at one scale. Only prose is flowed into
+    // HTML; mathematical marks stay attached to their original geometry.
+    function fractionBox(el) {
+        const b=el.getBBox(), m=svg.getCTM().inverse().multiply(el.getCTM());
+        const p=[[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]]
+            .map(([x,y])=>({x:m.a*x+m.c*y+m.e,y:m.b*x+m.d*y+m.f}));
+        const x=Math.min(...p.map(p=>p.x)), y=Math.min(...p.map(p=>p.y));
+        return {x,y,w:Math.max(...p.map(p=>p.x))-x,h:Math.max(...p.map(p=>p.y))-y};
+    }
+    function fractionUnion(boxes) {
+        const x=Math.min(...boxes.map(b=>b.x)), y=Math.min(...boxes.map(b=>b.y));
+        return {x,y,w:Math.max(...boxes.map(b=>b.x+b.w))-x,h:Math.max(...boxes.map(b=>b.y+b.h))-y};
+    }
+    function initFraction() {
+        if (svg.dataset.mathbridgeFractionComparison !== 'true') return;
+        const texts=[...svg.querySelectorAll('text')];
+        // Leave unsupported artwork on the existing complete-diagram reader.
+        if (texts.length>80 || texts.filter(t=>/^\s*\d+\s*\/\s*\d+\s*$/.test(t.textContent)).length<2) return;
+        const shapes=[...svg.querySelectorAll('rect,circle,ellipse,path,line,polygon,polyline,use')]
+            .filter(el=>!el.closest('defs,clipPath,mask,marker,symbol') && getComputedStyle(el).display!=='none')
+            .filter(el=>{
+                if(el.tagName!=='rect')return true;
+                const b=fractionBox(el);
+                return !(b.x<=view.x && b.y<=view.y && b.x+b.w>=view.x+view.width && b.y+b.h>=view.y+view.height);
+            });
+        if(!shapes.length || shapes.length>1200)return;
+        const ink=fractionUnion(shapes.map(fractionBox));
+        const entries=texts.map(el=>({el,style:el.getAttribute('style'),font:parseFloat(getComputedStyle(el).fontSize),box:fractionBox(el)}));
+        const flowed=entries.filter(({el,box:b})=>{
+            const t=(el.textContent||'').trim();
+            if(!/\p{L}/u.test(t))return false;
+            // Titles, outside notes and sentence-length prose can wrap without
+            // relocating a point, fraction, tick, cell or coloured region.
+            return b.y+b.h<=ink.y || b.y>=ink.y+ink.h || t.split(/\s+/).length>=2;
+        });
+        const before=document.createElement('div'), after=document.createElement('div');
+        for(const box of [before,after]){
+            box.style.cssText='font:16px/1.45 system-ui,sans-serif;overflow-wrap:anywhere;color:#243746';
+            box.hidden=true;
+        }
+        before.dataset.mathbridgeFractionNotes='title'; after.dataset.mathbridgeFractionNotes='notes';
+        for(const entry of flowed){
+            const p=document.createElement('p'); p.textContent=entry.el.textContent;
+            p.style.margin='6px 0';
+            (entry.box.y+entry.box.h<=ink.y?before:after).append(p);
+        }
+        overview.before(before);overview.after(after);
+        fractionState={entries,flowed,shapes,before,after,originalView:svg.getAttribute('viewBox')};
+    }
+    function restoreFraction() {
+        const s=fractionState;
+        for(const {el,style} of s.entries){if(style===null)el.removeAttribute('style');else el.setAttribute('style',style);}
+        svg.setAttribute('viewBox',s.originalView);
+        delete svg.dataset.mathbridgeFractionFit;
+        s.before.hidden=s.after.hidden=true;
+    }
+    function fitFraction(available) {
+        const s=fractionState, live=s.entries.filter(e=>!s.flowed.includes(e));
+        try {
+            for(const {el} of s.flowed)el.style.display='none';
+            const ink=s.shapes.map(fractionBox);
+            let b=fractionUnion([...ink,...live.map(e=>fractionBox(e.el))]);
+            // Fixed-point fit: fonts affect the envelope; the envelope affects
+            // the shared scale. Geometry coordinates are never rewritten.
+            for(let i=0;i<12;i++){
+                const scale=(available-16)/b.w;
+                for(const {el,font} of live){
+                    const m=svg.getCTM().inverse().multiply(el.getCTM());
+                    const localScale=Math.min(Math.hypot(m.a,m.b),Math.hypot(m.c,m.d));
+                    if(!(localScale>0))throw Error('unsupported text transform');
+                    el.style.fontSize=Math.max(font,readablePixels/(scale*localScale))+'px';
+                }
+                const next=fractionUnion([...ink,...live.map(e=>fractionBox(e.el))]);
+                if(Math.abs(next.w-b.w)<0.01){b=next;break;}b=next;
+            }
+            const pad=8*b.w/(available-16);
+            svg.setAttribute('viewBox',`${b.x-pad} ${b.y-pad} ${b.w+pad*2} ${b.h+pad*2}`);
+            svg.style.setProperty('width',available+'px','important');
+            svg.style.setProperty('height',available*(b.h+pad*2)/(b.w+pad*2)+'px','important');
+            svg.dataset.mathbridgeFractionFit='true';
+            s.before.hidden=s.after.hidden=false;
+            return true;
+        }catch(_){restoreFraction();return false;}
+    }
 
     function setSize(width) {
         svg.style.setProperty('width', `${width}px`, 'important');
@@ -4849,6 +4940,15 @@ def _render_svg(svg: str, height: int = 360) -> None:
         const available = document.body.clientWidth;
         if (available <= 0) return;
         const fitWidth = Math.min(available, view.width);
+        if (fractionState) {
+            restoreFraction();
+            if (available < view.width && unitFont * fitWidth / view.width < readablePixels && fitFraction(fitWidth)) {
+                controls.hidden = help.hidden = viewport.hidden = true;
+                svg.style.cursor = '';
+                syncFrame();
+                return;
+            }
+        }
         const factor = Number.isFinite(unitFont) && unitFont > 0
             ? Math.max(1, readablePixels / (unitFont * fitWidth / view.width)) : 1;
         const cx = (viewport.scrollLeft + viewport.clientWidth / 2) / (viewport.scrollWidth || 1);
@@ -4941,7 +5041,7 @@ def _render_svg(svg: str, height: int = 360) -> None:
     window.addEventListener('resize', schedule);
     layout(true);
     const ready = document.fonts ? document.fonts.ready : Promise.resolve();
-    ready.then(() => requestAnimationFrame(() => { measureText(); prepareDetail(); layout(true); }));
+    ready.then(() => requestAnimationFrame(() => { measureText(); prepareDetail(); initFraction(); layout(true); }));
 })();
 </script>''' + _svg_label_layout_script()
     )

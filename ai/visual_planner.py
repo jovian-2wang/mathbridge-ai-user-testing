@@ -916,10 +916,23 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                     shaded, remainder = divmod(total * n, d)
                     if remainder:
                         raise ValueError('fraction_not_representable_by_whole_cells')
-                    fill=color(spec); empty=color({'fill':spec['empty_fill']})
-                    if fill.lower()==empty.lower():
+                    # Compare resolved solid colours, not their spelling. The SVG
+                    # may use CSS names, short hex, RGB or HSL for the same paint.
+                    # Keep this normalization scoped to fraction grids; contextual
+                    # paints (url/var/currentColor) cannot be inferred here.
+                    from PIL import ImageColor
+                    def grid_color(value):
+                        try:
+                            rgba = ImageColor.getcolor(str(value).strip(), 'RGBA')
+                        except (ValueError, TypeError) as exc:
+                            raise ValueError('unsupported_grid_color') from exc
+                        channels = rgba[:3] if rgba[3] == 255 else rgba
+                        return '#' + ''.join(f'{channel:02x}' for channel in channels)
+                    fill = grid_color(spec['fill'])
+                    empty = grid_color(spec['empty_fill'])
+                    if fill == empty:
                         raise ValueError('indistinguishable_grid_fills')
-                    paints = [el.get('fill','').lower() for el in cells]
+                    paints = [grid_color(el.get('fill', 'black')) for el in cells]
                     # A correct bar and a correct multi-row grid may have the same
                     # area fraction. Keep the actual layout when all units agree.
                     if (len(cells) != total or
