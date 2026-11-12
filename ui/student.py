@@ -4757,7 +4757,7 @@ def _render_svg(svg: str, height: int = 360, representation_type: str = "") -> N
         pass
     # An existing semantic field selects this display-only adaptation. No new
     # model call and no inference from a particular pair of fractions.
-    if representation_type == "fraction_comparison":
+    if str(representation_type or "").strip().lower().startswith("fraction_"):
         svg = svg.replace("<svg", '<svg data-mathbridge-fraction-comparison="true"', 1)
     # Keep the whole diagram available; the reading view scales the same SVG
     # uniformly inside a two-axis scroll region, without editing its contents.
