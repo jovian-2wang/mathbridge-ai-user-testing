@@ -459,6 +459,89 @@ if proposal_view in {"proposal", "figure"} or os.getenv("MATHBRIDGE_PROPOSAL_DEF
 # Returning from the guest workspace starts the usual authenticated application fresh.
 if "_proposal_guest" in st.session_state:
     st.session_state.clear()
+st.markdown(
+    """
+    <style>
+    /* Reflow using the available content width, including an open sidebar. */
+    [data-testid="stMainBlockContainer"], .main .block-container {
+        container-type: inline-size;
+        container-name: mathbridge-content;
+    }
+    [data-testid="stChatMessageContent"] { min-width: 0; }
+    [data-testid="stMarkdownContainer"] { overflow-wrap: anywhere; }
+    [data-testid="stMarkdownContainer"] .katex-display {
+        max-width: 100%;
+        overflow-x: auto;
+        overflow-y: hidden;
+        padding-block: 0.25rem;
+    }
+    [data-testid="stMarkdownContainer"] table {
+        display: block;
+        max-width: 100%;
+        overflow-x: auto;
+    }
+    @container mathbridge-content (max-width: 1000px) {
+        [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+        [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+            flex: 1 1 calc(50% - 1rem) !important;
+            min-width: min(100%, 14rem) !important;
+            width: auto !important;
+        }
+    }
+    @container mathbridge-content (max-width: 550px) {
+        [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+            flex-basis: 100% !important;
+        }
+    }
+    /* Keep a paragraph and its speaker together when other cards stack. */
+    @container mathbridge-content (max-width: 1000px) {
+        [data-testid="stHorizontalBlock"]:has([class*="st-key-parent_speaker_"]) {
+            flex-wrap: nowrap;
+        }
+        [data-testid="stHorizontalBlock"]:has([class*="st-key-parent_speaker_"]) > [data-testid="stColumn"] {
+            min-width: 0 !important;
+            flex: 1 1 0% !important;
+        }
+        [data-testid="stHorizontalBlock"]:has([class*="st-key-parent_speaker_"]) > [data-testid="stColumn"]:last-child {
+            flex: 0 0 2.75rem !important;
+        }
+    }
+    @media (max-width: 1024px) {
+        [data-testid="stMainBlockContainer"], .main .block-container {
+            padding-inline: 1rem !important;
+        }
+        [data-testid="stSidebar"] { max-width: 85vw; }
+        [data-testid="stMain"] h1 { font-size: 30px !important; }
+        [data-testid="stMain"] h2 { font-size: 25px !important; }
+        [data-testid="stMain"] h3 { font-size: 21px !important; }
+        [data-testid="stMain"] [data-testid="stMarkdownContainer"] p,
+        [data-testid="stMain"] [data-testid="stMarkdownContainer"] li {
+            font-size: 16px !important;
+            line-height: 1.55 !important;
+        }
+        [data-testid="stMain"] button p {
+            white-space: normal;
+            overflow-wrap: anywhere;
+        }
+        [data-testid="stMetricValue"] { font-size: 26px !important; }
+        [data-testid="stMetricLabel"] p { white-space: normal; }
+        .mathbridge-login-hero { padding: 20px !important; }
+        .mathbridge-processing-card {
+            box-sizing: border-box;
+            min-width: 0 !important;
+            width: min(420px, calc(100vw - 32px));
+            padding: 22px !important;
+        }
+    }
+    @media (max-width: 550px) {
+        [data-testid="stChatMessage"] { padding-inline: 0.5rem !important; gap: 0.5rem; }
+        [data-testid="stBottomBlockContainer"] { padding-inline: 1rem !important; }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 login.require_login()
 login.render_user_panel()
 if os.getenv("MATHBRIDGE_SHOW_BACKEND_DEBUG", "0") == "1":
