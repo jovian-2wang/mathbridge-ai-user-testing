@@ -4848,10 +4848,19 @@ def _render_svg(svg: str, height: int = 360, representation_type: str = "", repr
         return {x,y,w:Math.max(...boxes.map(b=>b.x+b.w))-x,h:Math.max(...boxes.map(b=>b.y+b.h))-y};
     }
     function initFraction() {
-        if (svg.dataset.mathbridgeFractionComparison !== 'true') return;
         const texts=[...svg.querySelectorAll('text')];
         // Leave unsupported artwork on the existing complete-diagram reader.
         if (texts.length>80 || texts.filter(t=>/^\s*\d+\s*\/\s*\d+\s*$/.test(t.textContent)).length<2) return;
+        if(svg.dataset.mathbridgeFractionComparison !== 'true'){
+            // Some existing payloads call a fraction number line a coordinate
+            // plane. Recognize only a one-dimensional line with fraction labels;
+            // keep Cartesian axes on their existing reader.
+            const lines=[...svg.querySelectorAll('line')].filter(e=>!e.closest('defs,marker,clipPath,mask'));
+            const boxes=lines.map(fractionBox);
+            const horizontal=Math.max(0,...boxes.filter(b=>b.h<1e-6).map(b=>b.w));
+            const vertical=Math.max(0,...boxes.map(b=>b.h));
+            if(!horizontal || vertical>=horizontal/4 || texts.some(t=>/^[xy]$/i.test(t.textContent.trim())))return;
+        }
         const shapes=[...svg.querySelectorAll('rect,circle,ellipse,path,line,polygon,polyline,use')]
             .filter(el=>!el.closest('defs,clipPath,mask,marker,symbol') && getComputedStyle(el).display!=='none')
             .filter(el=>{
