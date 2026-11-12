@@ -99,8 +99,6 @@ def _render_svg(bars: list[dict[str, Any]]) -> str:
         f'<rect x="0" y="0" width="{SVG_WIDTH}" height="{SVG_HEIGHT}" fill="#ffffff"/>',
         '<text x="360" y="48" text-anchor="middle" font-size="24" '
         'font-weight="700" fill="#1a202c">Fraction Bar</text>',
-        '<text x="360" y="78" text-anchor="middle" font-size="15" '
-        'fill="#4a5568">Each whole is divided into equal-size parts.</text>',
     ]
 
     for row_index, bar in enumerate(bars):
@@ -122,15 +120,13 @@ def _render_svg(bars: list[dict[str, Any]]) -> str:
             x = BAR_X + index * cell_width
             fill = "#90cdf4" if index < numerator else "#ffffff"
             pieces.append(
-                f'<rect x="{x:.4f}" y="{y:.4f}" '
-                f'width="{cell_width:.4f}" height="{CELL_HEIGHT:.4f}" '
+                f'<rect x="{x}" y="{y}" '
+                f'width="{cell_width}" height="{CELL_HEIGHT}" '
                 f'fill="{fill}" stroke="#2b6cb0" stroke-width="2"/>'
             )
 
-    pieces.append(
-        '<text x="360" y="326" text-anchor="middle" font-size="14" '
-        'fill="#4a5568">Equal partitions represent the denominator; shaded parts represent the numerator.</text>'
-    )
+    # Explanations belong in the wrapping caption, not in SVG label nodes.
+    # Keep the same structural checks and the fraction geometry unchanged.
     pieces.append("</svg>")
     return "".join(pieces)
 
@@ -213,8 +209,9 @@ def plan_structured_fraction_bar(
         "visual_data": {
             "svg": svg,
             "caption": (
-                "A fraction bar with equal partitions; the denominator controls "
-                "the number of parts and the numerator controls the shaded parts."
+                "Each whole is divided into equal-size parts. "
+                "Equal partitions represent the denominator; shaded parts "
+                "represent the numerator."
             ),
         },
         "reason": "Deterministic equal-part fraction bar passed structural quality checks.",
