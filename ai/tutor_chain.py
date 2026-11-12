@@ -1705,22 +1705,29 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
     raw = str(raw_content or "").strip()
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE)
     parse_error = None
+    parse_status = "ok"
     try:
         parsed = json.loads(cleaned)
     except json.JSONDecodeError as exc:
         parse_error = {"message": exc.msg, "line": exc.lineno, "column": exc.colno, "position": exc.pos}
         first, last = cleaned.find("{"), cleaned.rfind("}")
         try:
-            parsed = json.loads(cleaned[first:last + 1]) if first >= 0 and last > first else {}
+            if first < 0 or last <= first:
+                raise exc
+            parsed = json.loads(cleaned[first:last + 1])
+            parse_status = "extracted"
         except json.JSONDecodeError:
             parsed = {}
+            parse_status = "invalid_json"
     if not isinstance(parsed, dict):
         parsed = {}
+        parse_status = "non_object"
 
     # Keep the same-call response available when parsing would silently discard
     # both the instructional answer and its SVG. Diagnostics never call a model.
     visual = parsed.get("visual_output")
     diagnostic = {
+        "parse_status": parse_status,
         "parse_error": parse_error,
         "raw_type": type(raw_content).__name__,
         "raw_chars": len(raw),
@@ -1751,10 +1758,12 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
     if not answer:
         answer = _safe_answer_from_malformed_json(cleaned)
     if not answer:
-        answer = (
-            "Let's work on the current math problem together. "
-            "Tell me one quantity, relationship, or step you notice first."
-        )
+        # Localized error text avoids a separate translation request on failure.
+        answer = _format_visual_caption({
+            "en": "I couldn't read the generated explanation correctly. Please try your request again; your question has been kept.",
+            "es": "No pude leer correctamente la explicación generada. Intenta enviar tu solicitud otra vez; tu pregunta se ha conservado.",
+            "zh": "这次生成的讲解无法正确读取。请重试，你的问题已保留。",
+        }, response_language)
     evidence_signal = str(parsed.get("curriculum_evidence_signal") or "unknown").strip().lower()
     if evidence_signal not in {"correct", "incorrect", "unknown"}:
         evidence_signal = "unknown"
@@ -1835,6 +1844,9 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
         raw_visual_output if isinstance(raw_visual_output, dict) else {}
     )
     visual_output = _normalize_tutor_visual_output(raw_visual_output, response_language, formula, symbol_notes)
+    if parse_status in {"invalid_json", "non_object"}:
+        # A broken response is not a pedagogical decision to omit the picture.
+        visual_output["reason"] = "Tutor response could not be parsed: " + parse_status
 
     return {
         "answer": answer,
@@ -2060,7 +2072,10 @@ def _call_tutor(
             support_request_context=support_request_context,
             textbook_references=textbook_references,
         )
-        response = llm.invoke(tutor_messages)
+        # Hint, SVG and grading metadata share one object. Enforce its JSON
+        # syntax in this existing call instead of discarding all fields when
+        # unconstrained output contains an unmatched brace or invalid escape.
+        response = llm.invoke(tutor_messages, response_format={"type": "json_object"})
         payload = _parse_json_response(response.content, response_language, textbook_references,
                                        getattr(response, "response_metadata", None))
         payload["_tutor_prompt_chars"] = sum(
