@@ -1416,8 +1416,6 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                     raise ValueError('circle_count_mismatch_requires_review')
                 if any(el.tag.rsplit('}',1)[-1]!='circle' for el in target) or any(el.get('transform') or el.get('style') for el in target.iter()):
                     raise ValueError('unsupported_circle_group_content')
-                if any(not math.isclose(number(el.attrib,'r'),r) for el in actual):
-                    raise ValueError('circle_radius_metadata_mismatch')
                 circle_ids=spec.get('circle_ids')
                 if circle_ids is not None:
                     if not isinstance(circle_ids,list) or len(circle_ids)!=count or any(not isinstance(k,str) or not k for k in circle_ids) or len(set(circle_ids))!=count:
@@ -1427,6 +1425,37 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                         raise ValueError('circle_id_conflict')
                     if [el.get('id') for el in actual]!=circle_ids:
                         raise ValueError('circle_ids_do_not_match_actual_order')
+                invalid_radii = []
+                for el in actual:
+                    try:
+                        actual_radius = number(el.attrib, 'r')
+                    except (KeyError, ValueError, TypeError):
+                        actual_radius = None
+                    if actual_radius is None or actual_radius <= 0:
+                        invalid_radii.append(el)
+                    elif not math.isclose(actual_radius, r):
+                        raise ValueError('circle_radius_metadata_mismatch')
+                if invalid_radii:
+                    # Restore only an invalid attribute on an explicitly owned
+                    # existing circle. Never infer a count or add a missing ball.
+                    if circle_ids is None or any(len(by_id.get(k, [])) != 1 for k in circle_ids):
+                        raise ValueError('radius_repair_requires_unique_circle_ids')
+                    for el in actual:
+                        if any(k in el.attrib for k in ('style', 'class', 'transform', 'clip-path', 'mask', 'filter')):
+                            raise ValueError('unsupported_circle_radius_override')
+                    for el in invalid_radii:
+                        cx, cy = number(el.attrib, 'cx'), number(el.attrib, 'cy')
+                        stroke = number({'v': el.get('stroke-width', '1')}, 'v')
+                        if stroke < 0:
+                            raise ValueError('invalid_circle_stroke')
+                        pad = stroke / 2
+                        bounds(cx-r-pad, cy-r-pad, 2*(r+pad), 2*(r+pad))
+                    for el in invalid_radii:
+                        el.set('r', f'{r:.12g}')
+                    actions.append(f'{kind}:{ident}'); used.add(ident)
+                    record.update(status='applied', reason='invalid_radius_attribute_restored',
+                                  element_ids=[el.get('id') for el in invalid_radii])
+                    continue
                 for i in range(count):
                     cx=x+(i%cols)*(2*r+gap);cy=y+(i//cols)*(2*r+gap)
                     bounds(cx-r-2,cy-r-2,2*r+4,2*r+4)

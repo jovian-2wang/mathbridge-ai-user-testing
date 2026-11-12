@@ -1,3 +1,4 @@
+import base64
 import json
 import re
 from pathlib import Path
@@ -22,6 +23,58 @@ from memory.student_memory import load_student, list_student_ids
 
 
 EXCLUDED_STUDENT_IDS = {"demo_users", "skill_buckets"}
+
+
+def _wrapped_choice(label, options, *, key, format_func, index=0, button_func=None):
+    """Keep long database labels readable without widening the mobile page."""
+    options = list(options)
+    if key in st.session_state and st.session_state[key] not in options:
+        st.session_state.pop(key, None)
+    current = st.session_state.get(key, options[index])
+    st.markdown("""<style>
+    [data-testid="stPopover"] button p {white-space:normal;overflow-wrap:anywhere;text-align:left}
+    [data-testid="stPopoverBody"] {max-width:calc(100vw - 24px);max-height:60vh;overflow:auto}
+    [data-testid="stPopoverBody"] [data-testid="stMarkdownContainer"] p {white-space:normal;overflow-wrap:anywhere}
+    </style>""", unsafe_allow_html=True)
+    st.caption(label)
+    with st.popover((button_func or format_func)(current), use_container_width=True):
+        return st.radio(label, options, index=index, format_func=format_func,
+                        key=key, label_visibility="collapsed")
+
+
+def _render_original_question_reader(image):
+    """Read the original raster at native resolution in a bounded scroll area."""
+    import streamlit.components.v1 as components
+    encoded = base64.b64encode(image).decode("ascii")
+    with st.expander("Read original question", expanded=False):
+        st.caption("The same original question, enlarged. Scroll to reach every edge.")
+        document = r'''<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;width:100%;font:16px/1.4 system-ui,sans-serif;color:#243746;overflow:hidden}
+body{height:100vh;display:flex;flex-direction:column}
+.controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 8px;flex-shrink:0}
+button{font:inherit;min-height:44px;padding:6px 12px;background:white;border:1px solid #8995a3;border-radius:8px;color:inherit}
+button:focus-visible,#question-viewport:focus-visible{outline:2px solid #245d8a;outline-offset:-2px}
+#question-viewport{width:100%;flex:1;min-height:120px;overflow:auto;border:1px solid #b8c4cc;box-sizing:border-box;touch-action:pan-x pan-y}
+img{display:block;max-width:none}
+</style></head><body><div class="controls" role="group" aria-label="Original question zoom">
+<button id="out" aria-label="Zoom out">−</button><output id="scale" aria-live="polite"></output>
+<button id="in" aria-label="Zoom in">+</button><button id="fit">Fit width</button><button id="native">Actual size</button>
+</div><div id="question-viewport" tabindex="0" role="region" aria-label="Original question; scroll to explore">
+<img id="question" alt="Original released exam question" draggable="false" src="data:image/png;base64,''' + encoded + r'''"></div>
+<script>(()=>{const img=document.getElementById('question'),port=document.getElementById('question-viewport');let zoom=1,fit=false;
+function layout(){if(!img.naturalWidth)return;let scale=fit?port.clientWidth/img.naturalWidth:zoom;
+const cx=(port.scrollLeft+port.clientWidth/2)/(img.width||1),cy=(port.scrollTop+port.clientHeight/2)/(img.height||1);
+img.style.width=img.naturalWidth*scale+'px';img.style.height=img.naturalHeight*scale+'px';
+document.getElementById('scale').textContent=Math.round(scale*100)+'%';
+port.scrollTo(Math.max(0,cx*img.width-port.clientWidth/2),Math.max(0,cy*img.height-port.clientHeight/2));}
+function adjust(delta){if(fit)zoom=port.clientWidth/img.naturalWidth;fit=false;zoom=Math.max(.25,Math.min(3,zoom+delta));layout();}
+document.getElementById('out').onclick=()=>adjust(-.25);document.getElementById('in').onclick=()=>adjust(.25);
+document.getElementById('fit').onclick=()=>{fit=true;layout();port.scrollTo(0,0)};
+document.getElementById('native').onclick=()=>{fit=false;zoom=1;layout();port.scrollTo(0,0)};
+img.onload=()=>{layout();port.scrollTo(0,0)};if(img.complete){layout();port.scrollTo(0,0)};
+new ResizeObserver(layout).observe(port);})();</script></body></html>'''
+        components.html(document, height=510, scrolling=False)
 
 
 def _format_delta(value) -> str:
@@ -1301,17 +1354,7 @@ def _render_micro_skill_progress(
     # One dropdown only.  Its rows are actual student micro-skills from the DB,
     # sorted so Mastered is last rather than being the first fixed option.
     option_ids = [item["micro_skill_id"] for item in progress]
-    display_lookup = {
-        item["micro_skill_id"]: (
-            f"{item['label']} — {item['status']}"
-            + (
-                f" ({item['status_reason']})"
-                if str(item.get("status_reason") or "").strip()
-                else ""
-            )
-        )
-        for item in progress
-    }
+    display_lookup = {item["micro_skill_id"]: item["label"] for item in progress}
 
     selector_key = (
         f"teacher_database_micro_skill_selector_{student_id}"
@@ -1329,7 +1372,7 @@ def _render_micro_skill_progress(
         student_id=student_id, signals=signals, progress=progress,
     )
     preferred_id = str((preferred or {}).get("micro_skill_id") or "")
-    selected_id = st.selectbox(
+    selected_id = _wrapped_choice(
         "Skill",
         options=option_ids,
         index=option_ids.index(preferred_id) if preferred_id in option_ids else 0,
@@ -1596,8 +1639,9 @@ def _render_missed_practice(student_id, name, student, progress):
     def label(index):
         e = misses[index]
         return e["prompt"] or e["source"] or by_skill.get(e["skill"], {}).get("label") or "Question wording not saved"
-    n = st.selectbox("Previously missed question", range(len(misses)), format_func=label,
-                     key=f"teacher_missed_problem_{student_id}")
+    n = _wrapped_choice("Previously missed question", range(len(misses)), format_func=label,
+                        button_func=lambda i: f"Question {i+1} · " + str(by_skill.get(misses[i]["skill"], {}).get("label") or "Recorded attempt"),
+                        key=f"teacher_missed_problem_{student_id}")
     e = misses[n]
     if e["prompt"]:
         st.write(e["prompt"])
@@ -1642,6 +1686,7 @@ def _render_missed_practice(student_id, name, student, progress):
         st.caption("Reviewed skill match" if row["direct"] else "Related practice in the same TEKS standard")
         image, pdf, page = teacher_bank_material(row)
         st.image(image, caption=f"{row['assessment_year']} · {item_label(num)} · PDF page {page}")
+        _render_original_question_reader(image)
         st.download_button("Download complete exam (PDF)", data=pdf,
             file_name=f"STAAR-Grade6-Math-{row['assessment_year']}-{row['form_kind']}.pdf",
             mime="application/pdf", key=f"teacher_form_download_{scope}_{selected_form}", on_click="ignore")
