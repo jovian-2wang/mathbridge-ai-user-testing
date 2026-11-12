@@ -1456,12 +1456,67 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                     record.update(status='applied', reason='invalid_radius_attribute_restored',
                                   element_ids=[el.get('id') for el in invalid_radii])
                     continue
-                for i in range(count):
-                    cx=x+(i%cols)*(2*r+gap);cy=y+(i//cols)*(2*r+gap)
-                    bounds(cx-r-2,cy-r-2,2*r+4,2*r+4)
-                    node=ElementTree.fromstring(ElementTree.tostring(actual[i],encoding='unicode'))
-                    node.set('cx',str(cx));node.set('cy',str(cy))
-                    children.append(node)
+                # The descriptor's gap can disagree with actual centre spacing.
+                # Do not rebuild an already usable arrangement from that value.
+                positions = [(number(el.attrib, 'cx'), number(el.attrib, 'cy')) for el in actual]
+                strokes = [number({'v': el.get('stroke-width', '1')}, 'v') for el in actual]
+                if any(v < 0 for v in strokes):
+                    raise ValueError('invalid_circle_stroke')
+                radii = [r + v/2 for v in strokes]
+                clearance = max(strokes, default=0)
+                def collide(points):
+                    return any(math.hypot(ax-bx, ay-by) <= radii[i]+radii[j]
+                               for i,(ax,ay) in enumerate(points)
+                               for j,(bx,by) in enumerate(points[:i]))
+                if not collide(positions):
+                    record.update(status='unchanged', reason='existing_circle_layout_clear')
+                    continue
+                if circle_ids is None or any(len(by_id.get(k, [])) != 1 for k in circle_ids):
+                    raise ValueError('spacing_repair_requires_unique_circle_ids')
+                parents = {id(child): parent for parent in root.iter() for child in parent}
+                def plain_circle(el):
+                    node = el
+                    while node is not None:
+                        if any(k in node.attrib for k in ('style','class','transform','clip-path','mask','filter')):
+                            raise ValueError('unsupported_circle_spacing_geometry')
+                        node = parents.get(id(node))
+                for el in actual:
+                    plain_circle(el)
+                desired = list(positions)
+                for start in range(0, count, cols):
+                    row = positions[start:start+cols]
+                    if any(not math.isclose(cy,row[0][1],abs_tol=1e-5) for cx,cy in row) or any(row[i][0] <= row[i-1][0] for i in range(1,len(row))):
+                        raise ValueError('spacing_requires_explicit_ordered_rows')
+                    for i in range(start+1, min(start+cols,count)):
+                        desired[i] = (max(positions[i][0], desired[i-1][0]+radii[i-1]+radii[i]+clearance), positions[i][1])
+                if collide(desired):
+                    raise ValueError('spacing_requires_unmapped_row_change')
+                owned = {id(el) for el in actual}
+                obstacles = []
+                for el in root.iter():
+                    if el.tag.rsplit('}',1)[-1] == 'circle' and id(el) not in owned:
+                        plain_circle(el)
+                        other_r = number(el.attrib, 'r')
+                        other_stroke = number({'v':el.get('stroke-width','1')}, 'v')
+                        if other_r <= 0 or other_stroke < 0:
+                            raise ValueError('invalid_external_circle_geometry')
+                        obstacles.append((number(el.attrib,'cx'), number(el.attrib,'cy'), other_r+other_stroke/2))
+                # Validate every proposed movement before changing any element.
+                for i,((cx,cy),old) in enumerate(zip(desired,positions)):
+                    if (cx,cy) == old:
+                        continue
+                    extent = radii[i]
+                    bounds(cx-extent,cy-extent,2*extent,2*extent)
+                    if any(math.hypot(cx-ox,cy-oy) < extent+orr+clearance for ox,oy,orr in obstacles):
+                        raise ValueError('spacing_would_touch_another_group')
+                moved=[]
+                for el,(cx,cy),old in zip(actual,desired,positions):
+                    if (cx,cy) != old:
+                        el.set('cx', f'{cx:.12g}')
+                        moved.append(el.get('id'))
+                actions.append(f'{kind}:{ident}'); used.add(ident)
+                record.update(status='applied', reason='overlapping_circles_shifted_minimally', element_ids=moved)
+                continue
             elif kind == 'fraction_bars':
                 x,y,w,h,gap,whole_gap=(number(spec,k) for k in ('x','y','width','height','row_gap','whole_gap'))
                 bars=spec['bars']
