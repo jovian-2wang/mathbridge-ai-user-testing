@@ -1701,12 +1701,14 @@ def _whole_problem_signal(required_count: Any, results: Any, overall: str) -> st
     return "unknown"
 
 
-def _parse_json_response(raw_content: Any, response_language: str | None = None, textbook_references: list | None = None) -> dict[str, Any]:
+def _parse_json_response(raw_content: Any, response_language: str | None = None, textbook_references: list | None = None, response_metadata: dict | None = None) -> dict[str, Any]:
     raw = str(raw_content or "").strip()
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE)
+    parse_error = None
     try:
         parsed = json.loads(cleaned)
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as exc:
+        parse_error = {"message": exc.msg, "line": exc.lineno, "column": exc.colno, "position": exc.pos}
         first, last = cleaned.find("{"), cleaned.rfind("}")
         try:
             parsed = json.loads(cleaned[first:last + 1]) if first >= 0 and last > first else {}
@@ -1714,6 +1716,26 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
             parsed = {}
     if not isinstance(parsed, dict):
         parsed = {}
+
+    # Keep the same-call response available when parsing would silently discard
+    # both the instructional answer and its SVG. Diagnostics never call a model.
+    visual = parsed.get("visual_output")
+    diagnostic = {
+        "parse_error": parse_error,
+        "raw_type": type(raw_content).__name__,
+        "raw_chars": len(raw),
+        "parsed_keys": sorted(parsed),
+        "answer_type": type(parsed.get("answer")).__name__,
+        "svg_chars": len(str(visual.get("svg") or "")) if isinstance(visual, dict) else 0,
+        "finish_reason": (response_metadata or {}).get("finish_reason"),
+    }
+    print("[TUTOR_PAYLOAD_PARSE]", json.dumps(diagnostic), flush=True)
+    if parse_error or not parsed.get("answer"):
+        try:
+            from ai.visual_planner import record_svg_stages
+            record_svg_stages({"tutor_raw_response": raw}, **diagnostic)
+        except Exception:
+            pass
 
     references = textbook_references or []
     selected = parsed.get("formula_reference_id")
@@ -2038,8 +2060,9 @@ def _call_tutor(
             support_request_context=support_request_context,
             textbook_references=textbook_references,
         )
-        raw = llm.invoke(tutor_messages).content
-        payload = _parse_json_response(raw, response_language, textbook_references)
+        response = llm.invoke(tutor_messages)
+        payload = _parse_json_response(response.content, response_language, textbook_references,
+                                       getattr(response, "response_metadata", None))
         payload["_tutor_prompt_chars"] = sum(
             len(str(getattr(message, "content", "") or ""))
             for message in tutor_messages
