@@ -4755,12 +4755,51 @@ def _render_svg(svg: str, height: int = 360) -> None:
         record_svg_stages({"render_input": svg}, iframe_height=height)
     except Exception:
         pass
-    # Fit the SVG viewport; the bounded pass below changes conflicting text only.
-    # The default body margin otherwise clips a 360px SVG inside a 360px frame.
+    # Size the existing drawing and its iframe together when the available width
+    # changes. Geometry remains in the SVG's original coordinate system.
     document = (
         '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden}'
-        'body>svg{display:block;width:100% !important;height:100% !important;'
-        'max-width:100%;max-height:100%}</style>' + svg + _svg_label_layout_script()
+        'body>svg{display:block;margin-inline:auto;width:100% !important;'
+        'height:100% !important;max-width:100%}</style>' + svg + r'''<script>
+(() => {
+    const svg = document.querySelector('body > svg');
+    if (!svg) return;
+    let view = svg.viewBox.baseVal;
+    if (!(view.width > 0 && view.height > 0)) {
+        // Percentage or absent dimensions do not define drawing coordinates.
+        if (!svg.hasAttribute('width') || !svg.hasAttribute('height') ||
+            svg.width.baseVal.unitType === 2 || svg.height.baseVal.unitType === 2) return;
+        const width = svg.width.baseVal.value;
+        const height = svg.height.baseVal.value;
+        if (!(width > 0 && height > 0)) return;
+        svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+        view = svg.viewBox.baseVal;
+    }
+    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    document.documentElement.style.height = 'auto';
+    document.body.style.height = 'auto';
+    svg.style.setProperty('width', `min(100%, ${view.width}px)`, 'important');
+    svg.style.setProperty('height', 'auto', 'important');
+    svg.style.aspectRatio = `${view.width} / ${view.height}`;
+    function resizeFrame() {
+        const frame = window.frameElement;
+        if (!frame) return;
+        const height = Math.ceil(svg.getBoundingClientRect().height);
+        if (height <= 0) return;
+        frame.style.height = `${height}px`;
+        frame.setAttribute('height', String(height));
+        // Streamlit reserves the Python height on the outer element as well.
+        const container = frame.closest('[data-testid="stElementContainer"], .element-container');
+        if (container) {
+            container.style.height = `${height}px`;
+            container.style.flexBasis = `${height}px`;
+        }
+    }
+    new ResizeObserver(resizeFrame).observe(svg);
+    window.addEventListener('resize', resizeFrame);
+    resizeFrame();
+})();
+</script>''' + _svg_label_layout_script()
     )
     components.html(document, height=height, scrolling=False)
 
