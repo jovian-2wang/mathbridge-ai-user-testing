@@ -467,6 +467,11 @@ st.markdown(
         container-type: inline-size;
         container-name: mathbridge-content;
     }
+    /* A translated-offscreen sidebar must not reserve a flex column. */
+    [data-testid="stSidebar"][aria-expanded="false"],
+    [data-testid="stSidebar"][data-collapsed="true"] {
+        position: absolute !important;
+    }
     [data-testid="stChatMessageContent"] { min-width: 0; }
     [data-testid="stMarkdownContainer"] { overflow-wrap: anywhere; }
     [data-testid="stMarkdownContainer"] .katex-display {
