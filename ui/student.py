@@ -2876,7 +2876,7 @@ def render():
                     )
 
                     if svg:
-                        _render_svg(svg, height=360, representation_type=message.get("representation_type", ""))
+                        _render_svg(svg, height=360, representation_type=message.get("representation_type", ""), representation_hint=message.get("visual_representation_hint", ""))
                         english_caption, translated_caption = _split_visual_caption(caption, voice_language)
                         if english_caption:
                             st.caption(english_caption)
@@ -4749,7 +4749,7 @@ def _svg_label_layout_script() -> str:
 </script>'''
 
 
-def _render_svg(svg: str, height: int = 360, representation_type: str = "") -> None:
+def _render_svg(svg: str, height: int = 360, representation_type: str = "", representation_hint: str = "") -> None:
     try:
         from ai.visual_planner import record_svg_stages
         record_svg_stages({"render_input": svg}, iframe_height=height)
@@ -4757,7 +4757,8 @@ def _render_svg(svg: str, height: int = 360, representation_type: str = "") -> N
         pass
     # An existing semantic field selects this display-only adaptation. No new
     # model call and no inference from a particular pair of fractions.
-    if str(representation_type or "").strip().lower().startswith("fraction_"):
+    if any(str(value or "").strip().lower().startswith("fraction_")
+           for value in (representation_type, representation_hint)):
         svg = svg.replace("<svg", '<svg data-mathbridge-fraction-comparison="true"', 1)
     # Keep the whole diagram available; the reading view scales the same SVG
     # uniformly inside a two-axis scroll region, without editing its contents.
@@ -4860,7 +4861,7 @@ def _render_svg(svg: str, height: int = 360, representation_type: str = "") -> N
             });
         if(!shapes.length || shapes.length>1200)return;
         const ink=fractionUnion(shapes.map(fractionBox));
-        const entries=texts.map(el=>({el,style:el.getAttribute('style'),font:parseFloat(getComputedStyle(el).fontSize),box:fractionBox(el)}));
+        const entries=texts.map(el=>({el,style:el.getAttribute('style'),transform:el.getAttribute('transform'),font:parseFloat(getComputedStyle(el).fontSize),box:fractionBox(el)}));
         const flowed=entries.filter(({el,box:b})=>{
             const t=(el.textContent||'').trim();
             if(!/\p{L}/u.test(t))return false;
@@ -4884,7 +4885,10 @@ def _render_svg(svg: str, height: int = 360, representation_type: str = "") -> N
     }
     function restoreFraction() {
         const s=fractionState;
-        for(const {el,style} of s.entries){if(style===null)el.removeAttribute('style');else el.setAttribute('style',style);}
+        for(const {el,style,transform} of s.entries){
+            if(style===null)el.removeAttribute('style');else el.setAttribute('style',style);
+            if(transform===null)el.removeAttribute('transform');else el.setAttribute('transform',transform);
+        }
         svg.setAttribute('viewBox',s.originalView);
         delete svg.dataset.mathbridgeFractionFit;
         s.before.hidden=s.after.hidden=true;
@@ -4908,6 +4912,26 @@ def _render_svg(svg: str, height: int = 360, representation_type: str = "") -> N
                 const next=fractionUnion([...ink,...live.map(e=>fractionBox(e.el))]);
                 if(Math.abs(next.w-b.w)<0.01){b=next;break;}b=next;
             }
+            // Move only mathematical labels straddling an ink boundary.
+            // Labels deliberately inside a region stay there; shapes never move.
+            const gap=4*b.w/(available-16);
+            for(const {el} of live){
+                const t=fractionBox(el), cx=t.x+t.w/2, cy=t.y+t.h/2;
+                const hits=ink.filter(k=>Math.min(t.x+t.w,k.x+k.w)>=Math.max(t.x,k.x) &&
+                    Math.min(t.y+t.h,k.y+k.h)>=Math.max(t.y,k.y));
+                if(!hits.length)continue;
+                const k=fractionUnion(hits), moves=[];
+                if(cx<=k.x)moves.push([k.x-gap-t.x-t.w,0]);
+                if(cx>=k.x+k.w)moves.push([k.x+k.w+gap-t.x,0]);
+                if(cy<=k.y)moves.push([0,k.y-gap-t.y-t.h]);
+                if(cy>=k.y+k.h)moves.push([0,k.y+k.h+gap-t.y]);
+                if(!moves.length)continue;
+                const [dx,dy]=moves.sort((a,b)=>Math.hypot(...a)-Math.hypot(...b))[0];
+                const m=svg.getCTM().inverse().multiply(el.parentElement.getCTM()).inverse();
+                const tx=m.a*dx+m.c*dy, ty=m.b*dx+m.d*dy;
+                el.setAttribute('transform',`translate(${tx} ${ty}) ${el.getAttribute('transform')||''}`);
+            }
+            b=fractionUnion([...ink,...live.map(e=>fractionBox(e.el))]);
             const pad=8*b.w/(available-16);
             svg.setAttribute('viewBox',`${b.x-pad} ${b.y-pad} ${b.w+pad*2} ${b.h+pad*2}`);
             svg.style.setProperty('width',available+'px','important');
@@ -7253,6 +7277,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
         "visual_type": visual_type,
         "visual_data": visual_data,
         "visual_variant_id": visual_plan.get("visual_variant_id", ""),
+        "visual_representation_hint": tutor_visual_representation,
         "visual_summary": visual_plan.get("visual_summary", ""),
         "visual_problem_text": visual_user_text,
         "reason": visual_plan.get("reason", ""),
