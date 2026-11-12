@@ -4676,7 +4676,7 @@ def _svg_label_layout_script() -> str:
     return r'''<script>
 (() => {
   function placeLabels() {
-    const svg = document.querySelector('body > svg');
+    const svg = document.querySelector('svg[data-mathbridge-diagram], body > svg');
     if (!svg || !svg.viewBox.baseVal.width) return;
     const view = svg.viewBox.baseVal, inverse = svg.getCTM().inverse();
     const matrix = el => inverse.multiply(el.getCTM());
@@ -4755,12 +4755,30 @@ def _render_svg(svg: str, height: int = 360) -> None:
         record_svg_stages({"render_input": svg}, iframe_height=height)
     except Exception:
         pass
-    # Size the existing drawing and its iframe together when the available width
-    # changes. Geometry remains in the SVG's original coordinate system.
+    # Keep the whole diagram available; the reading view scales the same SVG
+    # uniformly inside a two-axis scroll region, without editing its contents.
     document = (
         '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden}'
-        'body>svg{display:block;margin-inline:auto;width:100% !important;'
-        'height:100% !important;max-width:100%}</style>' + svg + r'''<script>
+        'body>svg,[data-mathbridge-overview]>svg{display:block;margin-inline:auto;'
+        'width:100% !important;height:100% !important;max-width:100%}'
+        '[data-mathbridge-controls]{display:flex;flex-wrap:wrap;gap:8px;padding:4px 0 8px;'
+        'font-family:system-ui,sans-serif}'
+        '[data-mathbridge-controls][hidden],[data-mathbridge-help][hidden]{display:none}'
+        '[data-mathbridge-controls] button{font:inherit;font-size:16px;line-height:1.3;'
+        'min-height:44px;padding:8px 12px;border:1px solid #8995a3;border-radius:8px;'
+        'background:white;color:#243746;cursor:pointer}'
+        '[data-mathbridge-controls] button[aria-pressed="true"]{background:#edf2f6;'
+        'border-color:#243746}'
+        '[data-mathbridge-controls] button:focus-visible,[data-mathbridge-viewport]:focus-visible'
+        '{outline:2px solid #245d8a;outline-offset:-2px}'
+        '[data-mathbridge-viewport]{width:100%;overflow:auto;box-sizing:border-box}'
+        '[data-mathbridge-viewport]::-webkit-scrollbar{width:10px;height:10px}'
+        '[data-mathbridge-viewport]::-webkit-scrollbar-track{background:#edf2f6}'
+        '[data-mathbridge-viewport]::-webkit-scrollbar-thumb{background:#8496a7;border-radius:5px}'
+        '[data-mathbridge-viewport][hidden]{display:none}'
+        '[data-mathbridge-viewport]>img{display:block;max-width:none}'
+        '[data-mathbridge-help]{font:14px/1.4 system-ui,sans-serif;color:#465565;margin:8px 0 4px}'
+        '</style>' + svg + r'''<script>
 (() => {
     const svg = document.querySelector('body > svg');
     if (!svg) return;
@@ -4769,35 +4787,161 @@ def _render_svg(svg: str, height: int = 360) -> None:
         // Percentage or absent dimensions do not define drawing coordinates.
         if (!svg.hasAttribute('width') || !svg.hasAttribute('height') ||
             svg.width.baseVal.unitType === 2 || svg.height.baseVal.unitType === 2) return;
-        const width = svg.width.baseVal.value;
-        const height = svg.height.baseVal.value;
+        const width = svg.width.baseVal.value, height = svg.height.baseVal.value;
         if (!(width > 0 && height > 0)) return;
         svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
         view = svg.viewBox.baseVal;
     }
+    svg.dataset.mathbridgeDiagram = '';
     svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
     document.documentElement.style.height = 'auto';
     document.body.style.height = 'auto';
-    svg.style.setProperty('width', `min(100%, ${view.width}px)`, 'important');
-    svg.style.setProperty('height', 'auto', 'important');
-    svg.style.aspectRatio = `${view.width} / ${view.height}`;
-    function resizeFrame() {
+    const controls = document.createElement('div');
+    controls.dataset.mathbridgeControls = '';
+    controls.hidden = true;
+    controls.setAttribute('role', 'group');
+    controls.setAttribute('aria-label', 'Diagram display');
+    const whole = document.createElement('button'), read = document.createElement('button');
+    whole.type = read.type = 'button';
+    whole.textContent = 'Whole diagram';
+    read.textContent = 'Read labels';
+    controls.append(whole, read);
+    const overview = document.createElement('div');
+    overview.dataset.mathbridgeOverview = '';
+    const viewport = document.createElement('div');
+    viewport.dataset.mathbridgeViewport = '';
+    const detail = document.createElement('img');
+    detail.alt = 'Enlarged detail of the same math diagram';
+    detail.draggable = false;
+    viewport.append(detail);
+    viewport.setAttribute('role', 'region');
+    viewport.setAttribute('aria-label', 'Math diagram');
+    const help = document.createElement('p');
+    help.dataset.mathbridgeHelp = '';
+    help.id = 'mathbridge-diagram-help';
+    help.textContent = 'Enlarged detail: scroll to explore. Tap a label in the whole diagram above to move here.';
+    help.hidden = true;
+    svg.before(controls, overview);
+    overview.append(svg);
+    overview.after(help, viewport);
+    let reading = false, unitFont = Infinity, scheduled = false;
+    const readablePixels = 16;
+
+    function setSize(width) {
+        svg.style.setProperty('width', `${width}px`, 'important');
+        svg.style.setProperty('height', `${width * view.height / view.width}px`, 'important');
+        svg.style.maxWidth = 'none';
+    }
+    function syncFrame() {
         const frame = window.frameElement;
         if (!frame) return;
-        const height = Math.ceil(svg.getBoundingClientRect().height);
+        const height = Math.ceil(document.body.getBoundingClientRect().height);
         if (height <= 0) return;
         frame.style.height = `${height}px`;
         frame.setAttribute('height', String(height));
-        // Streamlit reserves the Python height on the outer element as well.
         const container = frame.closest('[data-testid="stElementContainer"], .element-container');
         if (container) {
             container.style.height = `${height}px`;
             container.style.flexBasis = `${height}px`;
         }
     }
-    new ResizeObserver(resizeFrame).observe(svg);
-    window.addEventListener('resize', resizeFrame);
-    resizeFrame();
+    function layout(reset = false, focus = null) {
+        const available = document.body.clientWidth;
+        if (available <= 0) return;
+        const fitWidth = Math.min(available, view.width);
+        const factor = Number.isFinite(unitFont) && unitFont > 0
+            ? Math.max(1, readablePixels / (unitFont * fitWidth / view.width)) : 1;
+        const cx = (viewport.scrollLeft + viewport.clientWidth / 2) / (viewport.scrollWidth || 1);
+        const cy = (viewport.scrollTop + viewport.clientHeight / 2) / (viewport.scrollHeight || 1);
+        controls.hidden = !(factor > 1.01 || reading);
+        whole.setAttribute('aria-pressed', String(!reading));
+        read.setAttribute('aria-pressed', String(reading));
+        help.hidden = !reading;
+        viewport.hidden = !reading;
+        svg.style.cursor = controls.hidden ? '' : 'zoom-in';
+        viewport.tabIndex = reading ? 0 : -1;
+        if (reading) viewport.setAttribute('aria-describedby', help.id);
+        else viewport.removeAttribute('aria-describedby');
+        const width = fitWidth * (reading ? factor : 1);
+        setSize(fitWidth);
+        detail.style.width = `${width}px`;
+        detail.style.height = `${width * view.height / view.width}px`;
+        // Bound the viewing window, never the SVG. All four edges remain
+        // reachable by native touch, keyboard, or scrollbar navigation.
+        let screenHeight = window.innerHeight;
+        try { screenHeight = window.parent.innerHeight; } catch (_) {}
+        const readingHeight = Math.max(120, Math.min(360, screenHeight * 0.45));
+        viewport.style.height = reading ? `${Math.min(width * view.height / view.width, readingHeight)}px` : 'auto';
+        if (!reading) viewport.scrollTo(0, 0);
+        else {
+            const center = focus || (reset ? {x:0.5, y:0.5} : {x:cx, y:cy});
+            viewport.scrollTo(center.x * viewport.scrollWidth - viewport.clientWidth / 2,
+                              center.y * viewport.scrollHeight - viewport.clientHeight / 2);
+        }
+        syncFrame();
+    }
+    function measureText() {
+        // Measure the smallest visible font in original drawing coordinates.
+        // Include tspans and transforms; ignore hidden/non-text decorations.
+        const rootScale = svg.getBoundingClientRect().width / view.width;
+        let smallest = Infinity;
+        for (const el of svg.querySelectorAll('text,tspan')) {
+            if (![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+            let hidden = false;
+            for (let p = el; p && p !== overview; p = p.parentElement) {
+                const style = getComputedStyle(p);
+                if (style.display === 'none' || style.visibility === 'hidden' ||
+                    style.visibility === 'collapse' || Number(style.opacity) === 0) { hidden = true; break; }
+            }
+            if (hidden) continue;
+            try {
+                const box = el.getBBox(), m = el.getScreenCTM();
+                if (!m || !box.width || !box.height) continue;
+                const font = parseFloat(getComputedStyle(el).fontSize);
+                const sum = m.a*m.a + m.b*m.b + m.c*m.c + m.d*m.d;
+                const det = m.a*m.d - m.b*m.c;
+                const scale = Math.sqrt(Math.max(0, (sum - Math.sqrt(Math.max(0, sum*sum - 4*det*det))) / 2));
+                const size = font * scale / rootScale;
+                if (Number.isFinite(size) && size > 0) smallest = Math.min(smallest, size);
+            } catch (_) { /* Keep the whole diagram usable on unsupported text. */ }
+        }
+        unitFont = smallest;
+    }
+    function schedule() {
+        if (scheduled) return;
+        scheduled = true;
+        requestAnimationFrame(() => { scheduled = false; layout(); });
+    }
+    function prepareDetail() {
+        // Isolate the SVG in an image document so its IDs/gradients cannot
+        // conflict with the overview. Only root display dimensions change.
+        const copy = svg.cloneNode(true);
+        copy.style.removeProperty('width');
+        copy.style.removeProperty('height');
+        copy.style.removeProperty('max-width');
+        copy.style.removeProperty('cursor');
+        copy.setAttribute('width', String(view.width));
+        copy.setAttribute('height', String(view.height));
+        detail.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(copy));
+    }
+    svg.addEventListener('click', event => {
+        if (controls.hidden) return;
+        const box = svg.getBoundingClientRect();
+        reading = true;
+        layout(true, {x:(event.clientX-box.left)/box.width, y:(event.clientY-box.top)/box.height});
+    });
+    whole.addEventListener('click', () => { reading = false; layout(true); });
+    read.addEventListener('click', () => { reading = true; layout(true); });
+    // Observe available width, not our own height, to avoid resizing loops.
+    let lastWidth = 0;
+    new ResizeObserver(entries => {
+        const width = entries[0].contentRect.width;
+        if (Math.abs(width - lastWidth) > 0.5) { lastWidth = width; schedule(); }
+    }).observe(document.body);
+    window.addEventListener('resize', schedule);
+    layout(true);
+    const ready = document.fonts ? document.fonts.ready : Promise.resolve();
+    ready.then(() => requestAnimationFrame(() => { measureText(); prepareDetail(); layout(true); }));
 })();
 </script>''' + _svg_label_layout_script()
     )
