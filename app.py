@@ -495,14 +495,14 @@ st.markdown(
     }
     /* Keep a paragraph and its speaker together when other cards stack. */
     @container mathbridge-content (max-width: 1000px) {
-        [data-testid="stHorizontalBlock"]:has([class*="st-key-parent_speaker_"]) {
+        [data-testid="stHorizontalBlock"]:has([class*="st-key-parent_speaker_"]):not(:has([data-testid="stHorizontalBlock"])) {
             flex-wrap: nowrap;
         }
-        [data-testid="stHorizontalBlock"]:has([class*="st-key-parent_speaker_"]) > [data-testid="stColumn"] {
+        [data-testid="stHorizontalBlock"]:has([class*="st-key-parent_speaker_"]):not(:has([data-testid="stHorizontalBlock"])) > [data-testid="stColumn"] {
             min-width: 0 !important;
             flex: 1 1 0% !important;
         }
-        [data-testid="stHorizontalBlock"]:has([class*="st-key-parent_speaker_"]) > [data-testid="stColumn"]:last-child {
+        [data-testid="stHorizontalBlock"]:has([class*="st-key-parent_speaker_"]):not(:has([data-testid="stHorizontalBlock"])) > [data-testid="stColumn"]:last-child {
             flex: 0 0 2.75rem !important;
         }
     }
@@ -511,15 +511,15 @@ st.markdown(
             padding-inline: 1rem !important;
         }
         [data-testid="stSidebar"] { max-width: 85vw; }
-        [data-testid="stMain"] h1 { font-size: 30px !important; }
-        [data-testid="stMain"] h2 { font-size: 25px !important; }
-        [data-testid="stMain"] h3 { font-size: 21px !important; }
-        [data-testid="stMain"] [data-testid="stMarkdownContainer"] p,
-        [data-testid="stMain"] [data-testid="stMarkdownContainer"] li {
+        :is([data-testid="stMain"], [data-testid="stAppScrollToBottomContainer"]) h1 { font-size: 30px !important; }
+        :is([data-testid="stMain"], [data-testid="stAppScrollToBottomContainer"]) h2 { font-size: 25px !important; }
+        :is([data-testid="stMain"], [data-testid="stAppScrollToBottomContainer"]) h3 { font-size: 21px !important; }
+        :is([data-testid="stMain"], [data-testid="stAppScrollToBottomContainer"]) [data-testid="stMarkdownContainer"] p,
+        :is([data-testid="stMain"], [data-testid="stAppScrollToBottomContainer"]) [data-testid="stMarkdownContainer"] li {
             font-size: 16px !important;
             line-height: 1.55 !important;
         }
-        [data-testid="stMain"] button p {
+        :is([data-testid="stMain"], [data-testid="stAppScrollToBottomContainer"]) button p {
             white-space: normal;
             overflow-wrap: anywhere;
         }
