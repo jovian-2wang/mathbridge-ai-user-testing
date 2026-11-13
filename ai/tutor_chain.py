@@ -1058,6 +1058,14 @@ def _build_messages(
             "for the next unresolved part. On other turns omit the two grading fields."
         )
     system += "\n\n" + _TEXTBOOK_REPLY_LAYOUT
+    system += (
+        "\nThe response_format schema is the authoritative JSON layout. Keep explanation, "
+        "example and question nested inside answer and visual_output.matched_hint. "
+        "Always include visual_output, even when no new drawing is needed. "
+        "Use null for inapplicable optional fields (including unused formula symbol bindings), "
+        "and [] for absent list evidence. Preserve the existing task's decisions; "
+        "a required field does not mean a drawing, grading claim or repair is necessary."
+    )
     if textbook_references is None:
         textbook_references = textbook_hint_references(textbook_query, active_grade_level)
     if textbook_references:
@@ -1650,7 +1658,7 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
         "svg": str(raw_candidate.get("svg") or "").strip()[:120_000],
         "caption": _format_visual_caption(raw_candidate.get("caption"), response_language),
         "matched_hint": _format_instruction_sections(raw_candidate.get("matched_hint"), response_language, formula, symbol_notes),
-        "local_geometry": raw_candidate.get("local_geometry") if isinstance(raw_candidate.get("local_geometry"), list) else [],
+        "local_geometry": _omit_null_geometry_fields(raw_candidate.get("local_geometry")) if isinstance(raw_candidate.get("local_geometry"), list) else [],
         "reason": str(raw_candidate.get("reason") or "").strip()[:300],
         "reveals_answer": (
             raw_candidate.get("reveals_answer") is True
@@ -2038,54 +2046,130 @@ def _normalise_intent(value: Any, message: str) -> str:
     return "answer_check_question" if is_question_like(message) else "answer_attempt"
 
 
-def _tutor_response_format() -> dict[str, Any]:
-    """Describe the existing response envelope without constraining math content.
+def _tutor_response_format(textbook_references: list | None = None) -> dict[str, Any]:
+    """Strict wire contract for the existing single Tutor call.
 
-    Extensible metadata (formula symbols, grading evidence and local geometry)
-    stays open: a closed schema here would silently remove existing capabilities.
-    This is a generation contract, not an additional validation/model request.
+    Schemas describe existing consumer fields, not lesson content or drawing
+    choices. Formula keys come from the supplied textbook data. Optional fields
+    are nullable because strict outputs require every declared key.
     """
-    localized = {"type": "object", "properties": {
-        code: {"type": "string"} for code in ("en", "es", "zh")
-    }, "additionalProperties": True}
-    hint = {"anyOf": [
-        {"type": "string"},
-        {"type": "object", "properties": {
-            name: localized for name in ("explanation", "example", "question")
-        }, "required": ["explanation", "example", "question"],
-         "additionalProperties": True},
-    ]}
-    visual = {"type": "object", "properties": {
-        "show_visual": {"type": "boolean"}, "svg": {"type": "string"},
-        "matched_hint": hint,
-        **{name: {"type": "string"} for name in (
-            "caption", "reason", "representation_type", "visual_variant_id", "visual_summary")},
-        "reveals_answer": {"type": "boolean"},
-        "visible_relations": {"type": "array", "items": {"type": "string"}},
-        "local_geometry": {"type": "array", "items": {"type": "object"}},
-        "alternatives": {"type": "array", "maxItems": 0},
-    }, "required": ["show_visual", "svg", "matched_hint", "reason"],
-       "additionalProperties": True}
+    def obj(properties):
+        return {"type": "object", "properties": properties,
+                "required": list(properties), "additionalProperties": False}
+
+    def array(items):
+        return {"type": "array", "items": items}
+
+    def optional(schema):
+        return {"anyOf": [schema, {"type": "null"}]}
+
+    def ref(name):
+        return {"$ref": "#/$defs/" + name}
+
+    string, number, integer = {"type": "string"}, {"type": "number"}, {"type": "integer"}
+    boolean = {"type": "boolean"}
+    strings = array(string)
+    definitions = {
+        "localized": obj({code: string for code in ("en", "es", "zh")}),
+        "box": obj({key: number for key in ("x", "y", "width", "height")}),
+    }
+    definitions["hint"] = {"anyOf": [string, obj({
+        key: ref("localized") for key in ("explanation", "example", "question")
+    })]}
+    box = ref("box")
+    owned_object = obj({"id": string, "box": box})
+    label = {"label_box": box, "move_region": box}
+    fraction = {"numerator": integer, "denominator": integer, "fill": string}
+    xy = {"x": number, "y": number}
+    comparison = {"comparison_id": optional(string)}
+    # These are precisely the descriptors accepted by the existing repair path.
+    geometry = {
+        "object_slot_layout": {
+            "meaning": {"type": "string", "enum": ["counted_same_unit"]},
+            "count": integer, "clearance": number,
+            "objects": array(obj({"id": string, "box": box, "slot": box})),
+        },
+        "object_frame_fit": {
+            "role": {"type": "string", "enum": ["decorative_group_frame"]},
+            "padding": number, "reserved_region": box, "objects": array(owned_object),
+        },
+        "label_object_clearance": {**label, "clearance": number, "objects": array(owned_object)},
+        "fraction_circle": {**fraction, **comparison, "cx": number, "cy": number, "r": number},
+        "sector_leader": {"sector_id": string, "sector_endpoint": {"type": "integer", "enum": [1, 2]}},
+        "edge_alignment": {"polygon_id": string, "edge_index": integer},
+        "fraction_grid": {**fraction, "rows": integer, "columns": integer,
+                          "empty_fill": string, "cell_ids": optional(strings)},
+        "ratio_tape": {**xy, "unit_width": number, "height": number, "gap": number,
+                       "rows": array(obj({"count": integer, "fill": string}))},
+        "count_circles": {**xy, "r": number, "gap": number, "columns": integer,
+                          "count": integer, "fill": string, "circle_ids": optional(strings)},
+        "fraction_bars": {**xy, **comparison, "width": number, "height": number,
+                          "row_gap": number, "whole_gap": number,
+                          "whole_shape": optional(string), "bars": array(obj(fraction))},
+        "label_box_fit": {**label, "wrap_lines": optional(array(obj({"text": string, "width": number}))),
+                          "line_height": optional(number)},
+        "label_circle_clearance": {**label, "circle_ids": strings, "clearance": number},
+        "number_line_ticks": {"minimum": number, "maximum": number,
+                              "ticks": array(obj({"value": number, "tick_id": string,
+                                                  "label_id": string, "connector_ids": strings}))},
+    }
+    for kind, properties in geometry.items():
+        definitions[kind] = obj({"kind": {"type": "string", "enum": [kind]},
+                                 "target_id": string, **properties})
+    visual = obj({
+        "show_visual": boolean, "svg": string, "matched_hint": ref("hint"),
+        **{name: string for name in ("caption", "reason", "representation_type",
+                                     "visual_variant_id", "visual_summary")},
+        "reveals_answer": boolean, "visible_relations": strings,
+        "local_geometry": array({"anyOf": [ref(kind) for kind in geometry]}),
+        "alternatives": {"type": "array", "items": {"type": "null"}, "maxItems": 0},
+    })
+    symbols = sorted({key for reference in textbook_references or []
+                      if isinstance(reference, dict)
+                      for key in reference.get("symbol_keys", []) if isinstance(key, str)})
+    verdict = {"type": "string", "enum": ["correct", "incorrect", "uncertain"]}
+    free_turn = obj({
+        "action": {"type": "string", "enum": ["help", "answer", "revise", "step", "clarify"]},
+        "parts": strings,
+        "updates": array(obj({"part": integer, "quote": string, "verdict": verdict})),
+        "final_target_quote": optional(string), "step_verdict": optional(verdict),
+        "next_focus": optional(obj({"kind": {"type": "string", "enum": ["part", "step"]},
+                                    "part": integer, "asked_calculation": optional(string)})),
+    })
+    schema = obj({
+        "formula_reference_id": string,
+        "formula_bindings": obj({key: optional(ref("localized")) for key in symbols}),
+        "answer": ref("hint"), "visual_output": visual,
+        "student_intent": string, "subject_domain": string, "teaching_approach_used": string,
+        "visual_support_recommended": boolean, "visual_representation_hint": string,
+        "visual_semantics": obj({"ordered_colors": strings}),
+        "visual_disclosure_policy": obj({"student_action": string, "protected_relations": strings,
+                                         "answer_status": string}),
+        "grade_scope": obj({"request_type": string, "scope_status": string, "confidence": string,
+                            "estimated_min_grade": optional(integer), "reason": string}),
+        "free_turn": optional(free_turn), "curriculum_evidence_signal": string,
+        "course_action_evidence": array(obj({
+            "action_id": string, "evidence_state": string, "evidence_span": string,
+            "satisfied_criteria": strings, "confidence": number,
+            "text_model_evidence": optional(obj({"quantity_spans": strings, "relationship_span": string})),
+        })),
+        "selected_visual_id": string, "selected_vocabulary_ids": strings,
+        "possible_misconception_id": string,
+        "required_part_count": optional(integer), "part_results": optional(strings),
+    })
+    schema["$defs"] = definitions
     return {"type": "json_schema", "json_schema": {
-        "name": "tutor_response", "strict": False,
-        "schema": {"type": "object", "properties": {
-            "answer": hint, "visual_output": visual,
-            "formula_reference_id": {"type": "string"},
-            "formula_bindings": {"type": "object"},
-            "student_intent": {"type": "string"}, "subject_domain": {"type": "string"},
-            "teaching_approach_used": {"type": "string"},
-            "visual_support_recommended": {"type": "boolean"},
-            "visual_representation_hint": {"type": "string"},
-            "visual_semantics": {"type": "object"}, "visual_disclosure_policy": {"type": "object"},
-            "grade_scope": {"type": "object"}, "free_turn": {"type": "object"},
-            "curriculum_evidence_signal": {"type": "string"},
-            "course_action_evidence": {"type": "array"},
-            "selected_visual_id": {"type": "string"},
-            "selected_vocabulary_ids": {"type": "array", "items": {"type": "string"}},
-            "possible_misconception_id": {"type": "string"},
-            "required_part_count": {"type": "integer"}, "part_results": {"type": "array"},
-        }, "required": ["answer", "visual_output"], "additionalProperties": True},
+        "name": "tutor_response", "strict": True, "schema": schema,
     }}
+
+
+def _omit_null_geometry_fields(value: Any) -> Any:
+    """Restore absent optional repair fields after decoding the strict contract."""
+    if isinstance(value, dict):
+        return {key: _omit_null_geometry_fields(item) for key, item in value.items() if item is not None}
+    if isinstance(value, list):
+        return [_omit_null_geometry_fields(item) for item in value]
+    return value
 
 
 def _call_tutor(
@@ -2128,7 +2212,9 @@ def _call_tutor(
         # Hint, SVG and grading metadata share one object. Enforce its JSON
         # envelope in this existing call. JSON syntax alone still allows the
         # model to omit the visual_output object entirely.
-        response = llm.invoke(tutor_messages, response_format=_tutor_response_format())
+        response_format = _tutor_response_format(textbook_references)
+        print("[TUTOR_OUTPUT_CONTRACT]", json.dumps({"version": "strict-envelope-v1", "strict": True}), flush=True)
+        response = llm.invoke(tutor_messages, response_format=response_format)
         payload = _parse_json_response(response.content, response_language, textbook_references,
                                        getattr(response, "response_metadata", None))
         payload["_tutor_prompt_chars"] = sum(
@@ -2139,10 +2225,11 @@ def _call_tutor(
     except Exception as exc:
         print("TUTOR RESPONSE ERROR:", repr(exc), flush=True)
         payload = {
-            "answer": (
-                "Tell me what you tried and what part feels uncertain. "
-                "I can help you reason through the next step."
-            ),
+            "answer": _format_visual_caption({
+                "en": "The explanation could not be generated this time. Please try again; your question has been kept.",
+                "es": "Esta vez no se pudo generar la explicación. Inténtalo de nuevo; tu pregunta se ha conservado.",
+                "zh": "这次未能生成讲解。请重试，你的问题已保留。",
+            }, response_language),
             "student_intent": "answer_check_question" if is_question_like(user_message) else "answer_attempt",
             "subject_domain": "math",
             "visual_support_recommended": False,
