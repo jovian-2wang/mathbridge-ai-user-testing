@@ -1431,7 +1431,7 @@ substitution; they are part of the original Tutor call, not a checking call.
             "Each grid represents one whole; use this schema only for fractions between zero and one whose value times rows*columns is an integer. "
             "Cells must be equal-sized nonoverlapping rectangles with explicit x,y,width,height,fill and unique IDs, without CSS classes/styles, rounded corners or transforms. Keep labels and borders unchanged outside the cell elements. "
             "Use a dedicated group containing ONLY the plain rect cells (no frame or labels). Local repair reconciles rows and columns inside the existing grid envelope and shades rows*columns*numerator/denominator cells; cell_ids is optional. Do not use this descriptor for blank student exercises or improper-fraction multi-whole diagrams. "
-            "For ratio_tape: kind='ratio_tape', target_id, x, y, unit_width, height, gap, rows:[{count,fill}]. Keep labels outside the group. "
+            "For ratio_tape: kind='ratio_tape', target_id, x, y, unit_width, height, gap, rows:[{count,fill}]. Keep labels outside the group. Put compared rows in one descriptor, or give separate descriptors the same comparison_id when their sections represent the same unit; use null for unrelated diagrams. Equal units must have equal widths, not equal total bar lengths. "
             "For count_circles: kind='count_circles', target_id, x, y, r, gap, columns, count, fill. Use only for requested circles/balls, not substitute objects. Supply every actual circle; local layout repair verifies the actual count before moving anything and never adds missing balls. Reserve enough space for the declared columns, radius and gap. "
             "Coordinate plot reconstruction is disabled: draw every given point, axis, tick, axis name, label and promised guide correctly in this SVG. "
             "Choose a range containing the given points and reserve label space; do not rely on local repair to expand ranges, add points or rebuild the plot. "
@@ -2099,7 +2099,7 @@ def _tutor_response_format(textbook_references: list | None = None) -> dict[str,
         "edge_alignment": {"polygon_id": string, "edge_index": integer},
         "fraction_grid": {**fraction, "rows": integer, "columns": integer,
                           "empty_fill": string, "cell_ids": optional(strings)},
-        "ratio_tape": {**xy, "unit_width": number, "height": number, "gap": number,
+        "ratio_tape": {**xy, **comparison, "unit_width": number, "height": number, "gap": number,
                        "rows": array(obj({"count": integer, "fill": string}))},
         "count_circles": {**xy, "r": number, "gap": number, "columns": integer,
                           "count": integer, "fill": string, "circle_ids": optional(strings)},

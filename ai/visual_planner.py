@@ -401,9 +401,9 @@ def _parse_json(raw_content: str) -> dict[str, Any]:
 
 
 def _repair_text_coordinate_words(svg: str) -> str:
-    """Normalize unambiguous English number words in text x/y attributes only.
+    """Normalize unambiguous number words in text and line coordinates.
 
-    No placement inference: valid SVG lengths, lists, geometry and text content
+    No placement inference: valid SVG lengths, lists, and text content
     stay untouched. Unsupported or ambiguous phrases are left unchanged.
     """
     small = dict(zip(
@@ -461,9 +461,10 @@ def _repair_text_coordinate_words(svg: str) -> str:
             if value is None:
                 return attr.group(0)
             return attr.group(1) + attr.group(2) + value + attr.group(2)
-        return re.sub(r"(\s[xy]\s*=\s*)([\"'])([^\"']*)\2", repair_attribute, match.group(0))
+        attributes = r"[xy]" if match.group(0).startswith('<text') else r"[xy][12]"
+        return re.sub(r"(\s" + attributes + r"\s*=\s*)([\"'])([^\"']*)\2", repair_attribute, match.group(0))
 
-    return re.sub(r"<text\b[^>]*>", repair_tag, svg)
+    return re.sub(r"<(?:text|line)\b[^>]*>", repair_tag, svg)
 
 
 def _clean_svg(svg: str) -> str:
@@ -846,6 +847,15 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                 if unit<=0: raise ValueError('invalid_shared_whole')
                 for item in group:
                     item['_shared_unit']=unit; item['_shared_height']=height
+            elif kind == 'ratio_tape':
+                # Only an explicit comparison ID establishes a common unit.
+                # Shrink to the narrowest existing unit; never expand a row
+                # into neighbouring labels or unrelated geometry.
+                widths = [number(item, 'unit_width') for item in group]
+                if min(widths) <= 0:
+                    raise ValueError('invalid_shared_ratio_unit')
+                for item in group:
+                    item['_shared_ratio_unit'] = min(widths)
             elif kind == 'fraction_circle':
                 radius=min(number(item,'r') for item in group)
                 if radius<=0: raise ValueError('invalid_shared_radius')
@@ -1372,6 +1382,8 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
         # attributes caused the real fraction-circle repair to be skipped.
         paint_keys = {'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin'}
         allowed = {'id'} | (paint_keys if kind == 'fraction_circle' else set())
+        if kind == 'count_circles':
+            allowed.add('data-mathbridge-counted-circles')
         if any(k not in allowed for k in target.attrib):
             record['reason'] = 'group_has_style_or_other_attributes'
             continue
@@ -1413,6 +1425,35 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                     continue
                 rows=spec['rows']
                 if not isinstance(rows,list) or not 1 <= len(rows) <= 4:
+                    continue
+                if '_shared_ratio_unit' in spec:
+                    unit = spec['_shared_ratio_unit']
+                    cells = list(target)
+                    counts = [integer(row,'count',1,100) for row in rows]
+                    if len(cells) != sum(counts) or any(
+                        el.tag.rsplit('}',1)[-1] != 'rect' or len(el)
+                        or any(k in el.attrib for k in ('transform','style','class','clip-path','mask','filter'))
+                        for el in cells):
+                        raise ValueError('shared_ratio_requires_owned_rectangles')
+                    proposed = []; offset = 0
+                    for row, count in enumerate(counts):
+                        row_cells = cells[offset:offset+count]; offset += count
+                        actual_unit = number(row_cells[0].attrib,'width')
+                        if not (math.isclose(actual_unit,u) or math.isclose(actual_unit,unit)):
+                            raise ValueError('ratio_unit_metadata_mismatch')
+                        for i, el in enumerate(row_cells):
+                            if not all(math.isclose(number(el.attrib,k),v) for k,v in
+                                       (('x',x+i*actual_unit),('y',y+row*(h+gap)),('width',actual_unit),('height',h))):
+                                raise ValueError('ambiguous_ratio_row_geometry')
+                            proposed.append((el,x+i*unit,unit))
+                    changed=[]
+                    for el,left,width in proposed:
+                        if not math.isclose(number(el.attrib,'x'),left) or not math.isclose(number(el.attrib,'width'),width):
+                            el.set('x',f'{left:.12g}'); el.set('width',f'{width:.12g}'); changed.append(el)
+                    if changed:
+                        actions.append(f'{kind}:{ident}'); used.add(ident)
+                    record.update(status='applied' if changed else 'unchanged',
+                                  reason='shared_ratio_unit_width', unit_width=unit)
                     continue
                 for row, data in enumerate(rows):
                     count=integer(data,'count',1,100);fill=color(data);yy=y+row*(h+gap)
@@ -1476,6 +1517,11 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                 if any(v < 0 for v in strokes):
                     raise ValueError('invalid_circle_stroke')
                 radii = [r + v/2 for v in strokes]
+                # Pass verified ownership to the existing browser layout step.
+                # It measures actual font bounds even if labels lack metadata.
+                if target.get('data-mathbridge-counted-circles') != 'true':
+                    target.set('data-mathbridge-counted-circles','true')
+                    actions.append(f'count_circle_label_bounds:{ident}')
                 clearance = max(strokes, default=0)
                 def collide(points):
                     return any(math.hypot(ax-bx, ay-by) <= radii[i]+radii[j]

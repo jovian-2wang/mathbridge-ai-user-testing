@@ -4702,6 +4702,18 @@ def _svg_label_layout_script() -> str:
     const texts=[...svg.querySelectorAll('text')];
     if(texts.length>80)return;
     const labels=texts.map(el=>({el,b:box(el)}));
+    // Only explicitly owned counting circles are obstacles for this repair.
+    // Coordinate points, fraction sectors and decorative circles are excluded.
+    const circles=[];
+    for(const el of svg.querySelectorAll('g[data-mathbridge-counted-circles="true"] > circle')) {
+      const m=matrix(el),b=box(el),style=getComputedStyle(el);
+      if(Math.abs(m.b)>1e-6||Math.abs(m.c)>1e-6||style.display==='none'||style.visibility==='hidden')continue;
+      const stroke=style.stroke==='none'?0:parseFloat(style.strokeWidth)||0;
+      const rx=b.w/2+stroke*Math.abs(m.a)/2+2,ry=b.h/2+stroke*Math.abs(m.d)/2+2;
+      if(rx>0&&ry>0)circles.push({x:b.x+b.w/2,y:b.y+b.h/2,rx,ry});
+    }
+    const hitsCircle=(b,c)=>((c.x-Math.max(b.x,Math.min(c.x,b.x+b.w)))/c.rx)**2+
+      ((c.y-Math.max(b.y,Math.min(c.y,b.y+b.h)))/c.ry)**2<1;
     const edges=[];
     for(const el of svg.querySelectorAll('polygon,polyline,line')) {
       if(getComputedStyle(el).stroke==='none')continue;
@@ -4721,7 +4733,7 @@ def _svg_label_layout_script() -> str:
     for(const label of labels) {
       const {el,b}=label,text=(el.textContent||'').trim();
       if(text.length<2||/^[\s\d.+\-−/:%(),]+$/.test(text)||el.dataset.layout==='fixed'||el.dataset.localLabelShift)continue;
-      const clear=c=>inside(c)&&!labels.some(other=>other!==label&&overlaps(c,other.b))&&!edges.some(([p,q])=>crosses(c,p,q));
+      const clear=c=>inside(c)&&!labels.some(other=>other!==label&&overlaps(c,other.b))&&!edges.some(([p,q])=>crosses(c,p,q))&&!circles.some(ball=>hitsCircle(c,ball));
       if(clear(b))continue;
       const font=parseFloat(getComputedStyle(el).fontSize),m=matrix(el);
       const step=font*Math.max(Math.hypot(m.a,m.b),Math.hypot(m.c,m.d));
@@ -4729,6 +4741,10 @@ def _svg_label_layout_script() -> str:
       const limit=2*step,offsets=[0,-step/2,step/2,-step,step,-limit,limit];
       const candidates=[];
       for(const dx of offsets)for(const dy of offsets)candidates.push({x:b.x+dx,y:b.y+dy,w:b.w,h:b.h});
+      for(const c of circles)if(hitsCircle(b,c)) {
+        candidates.push({x:c.x-c.rx-b.w,y:b.y,w:b.w,h:b.h},{x:c.x+c.rx,y:b.y,w:b.w,h:b.h},
+          {x:b.x,y:c.y-c.ry-b.h,w:b.w,h:b.h},{x:b.x,y:c.y+c.ry,w:b.w,h:b.h});
+      }
       for(const other of labels)if(other!==label&&overlaps(b,other.b)) {
         const o=other.b;
         candidates.push({x:b.x,y:o.y-b.h-3,w:b.w,h:b.h},{x:b.x,y:o.y+o.h+3,w:b.w,h:b.h},
