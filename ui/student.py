@@ -5737,6 +5737,37 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
         relationship_result.get("relationship_type") or ""
     ).strip()
 
+    if (
+        not active_source_task
+        and not st.session_state.get("course_mode", False)
+        and relationship_result.get("classifier_status") == "fallback"
+    ):
+        # Classification failure is neither an answer attempt nor a new topic.
+        # Preserve the problem and its progress; do not tutor against stale facts
+        # or guess from text similarity. No retry/model call is made here.
+        answer = (
+            "I couldn't determine whether your message starts a new problem or continues the last one. "
+            "Your progress is saved. Please tell me which you mean and include your question or answer."
+        )
+        mode = normalize_language_preference(language_preference)
+        if mode == "English/Chinese":
+            answer += "\n\n我这次没能确定你是在问新题，还是继续上一题。你的进度已保留。请说明是哪一种，并附上你的问题或答案。"
+        elif mode == "English/Spanish":
+            answer += (
+                "\n\nNo pude determinar si tu mensaje inicia un problema nuevo o continúa el anterior. "
+                "Tu progreso está guardado. Dime cuál de las dos opciones quieres e incluye tu pregunta o respuesta."
+            )
+        _append_user_turn_once(user_text)
+        st.session_state.chat_history.append({
+            "role": "assistant", "content": answer, "needs_visual": False,
+            "reason": "Problem relationship classification unavailable",
+        })
+        st.session_state["_reply_turn"]["committed"] = True
+        _save_student_session_state(student_id)
+        _reply_turn_stage("complete")
+        st.rerun()
+        return
+
     # A mathematically related NEW problem becomes the active tutoring
     # context, but Course Mode itself stays on. The approved source task is
     # retained as the anchor and can be restored with the UI button.

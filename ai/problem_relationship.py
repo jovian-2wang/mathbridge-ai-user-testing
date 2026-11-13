@@ -118,14 +118,37 @@ def _safe_json_loads(raw: str) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _fallback(reason: str) -> dict[str, Any]:
+def _fallback(reason: str, *, course_mode: bool = False) -> dict[str, Any]:
     return {
-        "relationship_type": "same_problem",
+        # No classification is not evidence that the current problem continues.
+        # Free mode must not turn a failed classification into a topic decision.
+        # Keep the existing course fallback; its source task remains the anchor.
+        "relationship_type": "same_problem" if course_mode else "",
         "confidence": 0.0,
         "reason": reason,
         "bridge_text": "",
         "classifier_status": "fallback",
     }
+
+
+def _relationship_response_format(*, free_mode: bool) -> dict[str, Any]:
+    """Constrain the existing small routing envelope, never the problem content."""
+    properties = {
+        "relationship_type": {"type": "string", "enum": sorted(_ALLOWED_RELATIONSHIPS)},
+        "confidence": {"type": "number"},
+        "reason": {"type": "string"},
+        "bridge_text": {"type": "string"},
+    }
+    if free_mode:
+        properties.update({
+            "skip_only": {"type": "boolean"},
+            "new_problem_text": {"type": ["string", "null"]},
+        })
+    return {"type": "json_schema", "json_schema": {
+        "name": "problem_relationship", "strict": True,
+        "schema": {"type": "object", "properties": properties,
+                   "required": list(properties), "additionalProperties": False},
+    }}
 
 
 def _invoke_existing_tutor_llm(payload: dict[str, Any]) -> str:
@@ -144,7 +167,8 @@ def _invoke_existing_tutor_llm(payload: dict[str, Any]) -> str:
             "If they explicitly skip with NO next task, set skip_only=true and relationship_type=same_problem. "
             "If they skip and ask another problem in the same message, classify the new instance "
             "and return new_problem_text as its FULL verbatim text, with every part and condition. "
-            "For ordinary new problems omit this field so the complete message becomes the problem. "
+            "For ordinary new problems return new_problem_text=null so the complete message becomes the problem. "
+            "Return skip_only=false unless the learner explicitly skips with no next task. "
             "An admission of difficulty alone is a same_problem help request, not a skip. "
             "A correction to a completed problem still belongs to the same instance."
         )
@@ -154,7 +178,10 @@ def _invoke_existing_tutor_llm(payload: dict[str, Any]) -> str:
             content=json.dumps(payload, ensure_ascii=False, default=str)
         ),
     ]
-    response = llm.invoke(messages)
+    response = llm.invoke(
+        messages,
+        response_format=_relationship_response_format(free_mode=payload["mode"] == "free"),
+    )
     return str(getattr(response, "content", "") or "")
 
 
@@ -172,9 +199,9 @@ def classify_problem_relationship(
     latest_student_message = str(latest_student_message or "").strip()
 
     if not current_problem:
-        return _fallback("No active problem is available.")
+        return _fallback("No active problem is available.", course_mode=course_mode)
     if not latest_student_message:
-        return _fallback("The latest student message is empty.")
+        return _fallback("The latest student message is empty.", course_mode=course_mode)
 
     payload = {
         "mode": "course" if course_mode else "free",
@@ -193,12 +220,17 @@ def classify_problem_relationship(
     }
 
     try:
-        data = _safe_json_loads(_invoke_existing_tutor_llm(payload))
+        raw = _invoke_existing_tutor_llm(payload)
+        data = _safe_json_loads(raw)
         relationship_type = str(data.get("relationship_type") or "").strip().lower()
 
         if relationship_type not in _ALLOWED_RELATIONSHIPS:
+            # Preserve the evidence of a failed response without a retry call.
+            print("[PROBLEM_RELATIONSHIP_INVALID]", json.dumps({
+                "parsed_keys": sorted(data), "raw_response": raw,
+            }, ensure_ascii=False), flush=True)
             return _fallback(
-                f"Invalid relationship_type: {relationship_type!r}."
+                f"Invalid relationship_type: {relationship_type!r}.", course_mode=course_mode
             )
 
         try:
@@ -232,5 +264,6 @@ def classify_problem_relationship(
 
     except Exception as exc:
         return _fallback(
-            f"Problem relationship classifier failed: {type(exc).__name__}: {exc}"
+            f"Problem relationship classifier failed: {type(exc).__name__}: {exc}",
+            course_mode=course_mode,
         )
