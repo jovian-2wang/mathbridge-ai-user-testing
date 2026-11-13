@@ -1733,11 +1733,12 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
         "raw_chars": len(raw),
         "parsed_keys": sorted(parsed),
         "answer_type": type(parsed.get("answer")).__name__,
+        "visual_output_present": isinstance(visual, dict),
         "svg_chars": len(str(visual.get("svg") or "")) if isinstance(visual, dict) else 0,
         "finish_reason": (response_metadata or {}).get("finish_reason"),
     }
     print("[TUTOR_PAYLOAD_PARSE]", json.dumps(diagnostic), flush=True)
-    if parse_error or not parsed.get("answer"):
+    if parse_error or not parsed.get("answer") or not isinstance(visual, dict):
         try:
             from ai.visual_planner import record_svg_stages
             record_svg_stages({"tutor_raw_response": raw}, **diagnostic)
@@ -1847,6 +1848,8 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
     if parse_status in {"invalid_json", "non_object"}:
         # A broken response is not a pedagogical decision to omit the picture.
         visual_output["reason"] = "Tutor response could not be parsed: " + parse_status
+    elif not isinstance(visual, dict):
+        visual_output["reason"] = "Tutor response omitted the visual_output object."
 
     return {
         "answer": answer,
@@ -2035,6 +2038,56 @@ def _normalise_intent(value: Any, message: str) -> str:
     return "answer_check_question" if is_question_like(message) else "answer_attempt"
 
 
+def _tutor_response_format() -> dict[str, Any]:
+    """Describe the existing response envelope without constraining math content.
+
+    Extensible metadata (formula symbols, grading evidence and local geometry)
+    stays open: a closed schema here would silently remove existing capabilities.
+    This is a generation contract, not an additional validation/model request.
+    """
+    localized = {"type": "object", "properties": {
+        code: {"type": "string"} for code in ("en", "es", "zh")
+    }, "additionalProperties": True}
+    hint = {"anyOf": [
+        {"type": "string"},
+        {"type": "object", "properties": {
+            name: localized for name in ("explanation", "example", "question")
+        }, "required": ["explanation", "example", "question"],
+         "additionalProperties": True},
+    ]}
+    visual = {"type": "object", "properties": {
+        "show_visual": {"type": "boolean"}, "svg": {"type": "string"},
+        "matched_hint": hint,
+        **{name: {"type": "string"} for name in (
+            "caption", "reason", "representation_type", "visual_variant_id", "visual_summary")},
+        "reveals_answer": {"type": "boolean"},
+        "visible_relations": {"type": "array", "items": {"type": "string"}},
+        "local_geometry": {"type": "array", "items": {"type": "object"}},
+        "alternatives": {"type": "array", "maxItems": 0},
+    }, "required": ["show_visual", "svg", "matched_hint", "reason"],
+       "additionalProperties": True}
+    return {"type": "json_schema", "json_schema": {
+        "name": "tutor_response", "strict": False,
+        "schema": {"type": "object", "properties": {
+            "answer": hint, "visual_output": visual,
+            "formula_reference_id": {"type": "string"},
+            "formula_bindings": {"type": "object"},
+            "student_intent": {"type": "string"}, "subject_domain": {"type": "string"},
+            "teaching_approach_used": {"type": "string"},
+            "visual_support_recommended": {"type": "boolean"},
+            "visual_representation_hint": {"type": "string"},
+            "visual_semantics": {"type": "object"}, "visual_disclosure_policy": {"type": "object"},
+            "grade_scope": {"type": "object"}, "free_turn": {"type": "object"},
+            "curriculum_evidence_signal": {"type": "string"},
+            "course_action_evidence": {"type": "array"},
+            "selected_visual_id": {"type": "string"},
+            "selected_vocabulary_ids": {"type": "array", "items": {"type": "string"}},
+            "possible_misconception_id": {"type": "string"},
+            "required_part_count": {"type": "integer"}, "part_results": {"type": "array"},
+        }, "required": ["answer", "visual_output"], "additionalProperties": True},
+    }}
+
+
 def _call_tutor(
     *,
     user_message: str,
@@ -2073,9 +2126,9 @@ def _call_tutor(
             textbook_references=textbook_references,
         )
         # Hint, SVG and grading metadata share one object. Enforce its JSON
-        # syntax in this existing call instead of discarding all fields when
-        # unconstrained output contains an unmatched brace or invalid escape.
-        response = llm.invoke(tutor_messages, response_format={"type": "json_object"})
+        # envelope in this existing call. JSON syntax alone still allows the
+        # model to omit the visual_output object entirely.
+        response = llm.invoke(tutor_messages, response_format=_tutor_response_format())
         payload = _parse_json_response(response.content, response_language, textbook_references,
                                        getattr(response, "response_metadata", None))
         payload["_tutor_prompt_chars"] = sum(
