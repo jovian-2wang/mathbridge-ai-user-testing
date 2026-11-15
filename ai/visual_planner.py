@@ -1649,12 +1649,31 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                         el.tag.rsplit('}',1)[-1]=='rect' for el in cells)
                     if split_wholes:
                         ordered = sorted(cells,key=lambda el: (number(el.attrib,'y'),number(el.attrib,'x')))
-                        for row,(n,_,fill) in enumerate(values):
-                            group = ordered[row*d:(row+1)*d]
-                            if (len({number(el.attrib,'y') for el in group}) != 1
-                                    or sum(el.get('fill','').lower()==fill.lower() for el in group)!=n):
-                                split_wholes = False
-                                break
+                        groups = [ordered[i:i+d] for i in range(0,len(ordered),d)]
+                        split_wholes = (len({number(g[0].attrib,'y') for g in groups}) == len(groups)
+                            and all(len({number(el.attrib,'y') for el in g}) == 1 for g in groups))
+                        if split_wholes:
+                            counts = [sum(el.get('fill','').lower()==fill.lower() for el in g)
+                                      for g,(_,_,fill) in zip(groups,values)]
+                            expected = [n for n,_,_ in values]
+                            # A full whole has no choice of shaded slots. Correct
+                            # only missing fills on that row. Never re-anchor the
+                            # remainder row to the opposite end to repair a count.
+                            if sorted(counts) != sorted(expected) and all(
+                                    count == n or n == d for count,n in zip(counts,expected)):
+                                changed = []
+                                for g,count,(n,_,fill) in zip(groups,counts,values):
+                                    if count != n:
+                                        changed.extend((el,fill) for el in g if el.get('fill','').lower()!=fill.lower())
+                                row_anchors = all(math.isclose(number(g[0].attrib,'y'),y+i*(h+gap),abs_tol=.01)
+                                                  for i,g in enumerate(groups))
+                                if changed and row_anchors and all(set(el.attrib).isdisjoint({'class','style','mask','filter','transform','opacity','fill-opacity'})
+                                                   and re.fullmatch(r'(?:#[0-9A-Fa-f]{3,8}|[a-zA-Z]+|(?:rgb|hsl)a?\([^()]+\))',el.get('fill',''))
+                                                   for el,_ in changed):
+                                    for el,fill in changed: el.set('fill',fill)
+                                    used.add(ident); actions.append(f'{kind}:{ident}')
+                                    record.update(status='applied', reason='completed_full_row_in_place')
+                                    continue
                 if (wholes > 1 or split_wholes) and len(target):
                     # Width describes the available panel, not the locations of
                     # the individual wholes. Even a complete set of cells can
