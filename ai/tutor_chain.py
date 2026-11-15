@@ -1068,7 +1068,7 @@ def _build_messages(
         "and [] for absent list evidence. Preserve the existing task's decisions; "
         "a required field does not mean a drawing, grading claim or repair is necessary."
     )
-    if formula_focus:
+    if formula_focus and not formula_required:
         system += (
             "\nFor a learner asking for a formula, define the quantity or relationship in words first "
             "in explanation, including matched_hint when showing a picture. Choose ONE equation "
@@ -1537,13 +1537,17 @@ substitution; they are part of the original Tutor call, not a checking call.
         )
     if formula_required:
         system += (
-            "\nThe student explicitly asks to be TAUGHT the general formula, not tested on "
-            "deriving it. Return formula_choice: pick the single most specific applicable "
-            "reference_id, or supply latex + symbols if none precisely fits. This choice replaces "
-            "formula_reference_id/custom_formula in this response schema. The app displays it. "
-            "Start both explanations with the mathematical definition in words only; keep the "
-            "equation and letter meanings out of that paragraph. Use the question for application "
-            "or interpretation, never to ask for the very formula just requested."
+            "\nWhen teaching an application problem, proactively TEACH the relationship in the first "
+            "hint even if the learner only asks the problem itself. Select one formula_choice: "
+            "an exactly applicable textbook reference_id, otherwise a correct symbolic latex equation "
+            "with localized symbol meanings. Use the no_formula_reason option only when applicable. "
+            "First define the target in words in every requested language, in answer and matched_hint. "
+            "The app inserts the chosen equation and symbol meanings next. Bind each given value "
+            "and its unit to its symbol; identify the unknown. In example explain WHY the operation "
+            "fits these specific quantities and show how to set it up WITHOUT computing the target. "
+            "End with one question inviting the learner to do the next step. Do not quiz the learner "
+            "on guessing the equation. Preserve task instructions and do not invent an equation for "
+            "a purely qualitative question. Follow the response schema for formula fields."
         )
     messages: list[Any] = [SystemMessage(content=system)]
     for message in history:
@@ -1782,7 +1786,7 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
     choice = parsed.get("formula_choice")
     if isinstance(choice, dict):
         parsed["formula_reference_id"] = choice.get("reference_id", "none")
-        parsed["custom_formula"] = None if "reference_id" in choice else choice
+        parsed["custom_formula"] = choice if "latex" in choice else None
     selected = parsed.get("formula_reference_id")
     # Older structured replies can omit the selection. Never guess between candidates.
     if selected is None:
@@ -2093,7 +2097,7 @@ def _normalise_intent(value: Any, message: str) -> str:
     return "answer_check_question" if is_question_like(message) else "answer_attempt"
 
 
-def _tutor_response_format(textbook_references: list | None = None, *, formula_focus=False, formula_required=False) -> dict[str, Any]:
+def _tutor_response_format(textbook_references: list | None = None, *, formula_focus=False, formula_required=False, conditional_formula=False) -> dict[str, Any]:
     """Strict wire contract for the existing single Tutor call.
 
     Schemas describe existing consumer fields, not lesson content or drawing
@@ -2213,7 +2217,12 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
             schema["properties"].pop("formula_reference_id")
             schema["required"].remove("formula_reference_id")
             choices = [obj({"reference_id": {"type": "string", "enum": ids}})] if ids else []
-            schema["properties"]["formula_choice"] = {"anyOf": [*choices, authored]} if ids else authored
+            choices.append(authored)
+            if conditional_formula:
+                choices.append(obj({"no_formula_reason": {"type": "string", "enum": [
+                    "qualitative_or_no_applicable_equation", "learner_is_deriving_or_declined",
+                    "not_instructional_or_insufficient_information"]}}))
+            schema["properties"]["formula_choice"] = {"anyOf": choices} if len(choices)>1 else authored
             schema["required"].append("formula_choice")
         else:
             schema["properties"]["formula_reference_id"] = {"type": "string", "enum": ["none", *ids]}
@@ -2261,16 +2270,21 @@ def _call_tutor(
         # This lexical cue enables the layout only. The same Tutor decides intent
         # (including negation), applicability, and which relationship to teach.
         formula_focus = bool(re.search(r"\b(?:formul(?:a|ae|as)|fórmulas?|equations?|ecuaci[oó]n(?:es)?)\b|公式|算式|方程", student_formula_query, re.I))
+        explicit_formula = formula_focus
+        teach_hint = bool(support.get("teach_problem_hint"))
+        formula_focus = explicit_formula or teach_hint
         direct = (textbook_hint_references(student_formula_query, active_grade_level, prefer_specific=True)
-                  if formula_focus else [])
+                  if explicit_formula or (teach_hint and not support.get("same_problem_followup")) else [])
         textbook_references = direct or textbook_hint_references(
             textbook_query, active_grade_level, previous_formula=previous, prefer_specific=formula_focus)
 
         formula_required = bool(
-            formula_focus and runtime_mode != "course_task" and direct and any(r.get("formula") for r in direct)
+            explicit_formula and runtime_mode != "course_task" and direct and any(r.get("formula") for r in direct)
             and re.search(r"\b(?:what|which|give|show|tell|explain|need|use|cuál|qué|dime|muestra|explica)\b|什么|哪个|写出|告诉|请给|列出", student_formula_query, re.I)
             and not re.search(r"\b(?:don['’]t|do not|without|derive|prove|derivar|demostrar|sin)\s+(?:(?:show|give|telling|showing|giving|me|the|a|using|la|una)\s+)*(?:formula|equation|fórmula)|不要.{0,8}公式|自己.{0,8}推导", student_formula_query, re.I)
         )
+        conditional_formula = teach_hint and not formula_required
+        formula_required = formula_required or teach_hint
         tutor_messages = _build_messages(
             user_message=user_message,
             history=history,
@@ -2287,7 +2301,7 @@ def _call_tutor(
         # Hint, SVG and grading metadata share one object. Enforce its JSON
         # envelope in this existing call. JSON syntax alone still allows the
         # model to omit the visual_output object entirely.
-        response_format = _tutor_response_format(textbook_references, formula_focus=formula_focus, formula_required=formula_required)
+        response_format = _tutor_response_format(textbook_references, formula_focus=formula_focus, formula_required=formula_required, conditional_formula=conditional_formula)
         print("[TUTOR_OUTPUT_CONTRACT]", json.dumps({"version": "strict-envelope-v1", "strict": True}), flush=True)
         response = llm.invoke(tutor_messages, response_format=response_format)
         payload = _parse_json_response(response.content, response_language, textbook_references,
@@ -2607,6 +2621,12 @@ def get_tutor_response_payload_with_context(
     # value from becoming an incorrect attempt in the evidence ledger.
     support_request_context = dict(support_request_context or {})
     free_grading = support_request_context.get("free_grading")
+    # Use the existing turn classification before an exact curriculum match removes grading
+    # metadata. A learner need not ask for an equation by name to receive a teaching hint.
+    support_request_context["teach_problem_hint"] = bool(
+        instructional_support_requested or student_intent_override == "request_hint"
+        or (not has_task and isinstance(free_grading, dict) and free_grading.get("opening"))
+    )
     if has_task or bridge_exact_task:
         support_request_context.pop("free_grading", None)
         free_grading = None

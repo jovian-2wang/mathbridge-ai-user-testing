@@ -86,3 +86,14 @@ class FormulaCatalogTests(unittest.TestCase):
         choices = formula['properties']['formula_choice']['anyOf']
         self.assertEqual(choices[0]['properties']['reference_id']['enum'], ['sample_4'])
         self.assertEqual(set(choices[1]['required']), {'latex','symbols'})
+
+    def test_ordinary_hint_choice_even_without_a_catalog_hit(self):
+        from ai.tutor_chain import _tutor_response_format, _parse_json_response
+        schema = _tutor_response_format([], formula_focus=True, formula_required=True,
+                                        conditional_formula=True)['json_schema']['schema']
+        self.assertIn('formula_choice',schema['required'])
+        self.assertEqual([set(c['required']) for c in schema['properties']['formula_choice']['anyOf']],
+                         [{'latex','symbols'}, {'no_formula_reason'}])
+        sections = {k:{'en':k, 'es':'', 'zh':''} for k in ('explanation','example','question')}
+        raw = {'answer':sections,'formula_choice':{'no_formula_reason':'learner_is_deriving_or_declined'}}
+        self.assertNotIn('$$',_parse_json_response(json.dumps(raw), 'English', [sample('4')])['answer'])
