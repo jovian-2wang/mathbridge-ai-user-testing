@@ -630,6 +630,39 @@ view = st.session_state.view
 if view == "landing":
     landing.render()
 elif view == "student":
+    # Style native chat turns so diagrams, math, and voice controls stay in
+    # the same accessible message as the Tutor's explanation.
+    st.markdown("""
+    <style>
+    [data-testid="stChatMessage"] {
+        box-sizing: border-box;
+        width: min(80%, 52rem);
+        min-width: 0;
+        margin-inline: 0 auto;
+        border-radius: 1rem 1rem 1rem .25rem;
+        background: color-mix(in srgb, var(--st-background-color, Canvas) 90%, #5294be);
+    }
+    [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {
+        flex-direction: row-reverse;
+        width: fit-content;
+        max-width: min(76%, 44rem);
+        margin-inline: auto 0;
+        border-radius: 1rem 1rem .25rem 1rem;
+        background: color-mix(in srgb, var(--st-background-color, Canvas) 82%, #71bc80);
+    }
+    [data-testid="stChatMessageContent"] {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+    @container mathbridge-content (max-width: 42rem) {
+        [data-testid="stChatMessage"] { width: 94%; }
+        [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {
+            max-width: 88%;
+        }
+    }
+    </style>
+    """, unsafe_allow_html=True)
+
     student.render()
 elif view == "teacher":
     teacher.render()
