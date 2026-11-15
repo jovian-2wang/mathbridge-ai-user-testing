@@ -1429,6 +1429,12 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                     pattern = sep.join(['M',num,num,'L',num,num,'A',num,num,num,'([01])','([01])',num,num,'[zZ]'])
                     step = math.tau/d
                     selected = set()
+                    # An outline at the declared centre independently anchors
+                    # a wedge whose move-to accidentally names a rim point.
+                    outlines = [el for el in target.iter() if el.tag.rsplit('}',1)[-1] == 'circle']
+                    anchored = len(outlines) == 1 and all(
+                        math.isclose(number(outlines[0].attrib,k),v,abs_tol=.01)
+                        for k,v in (('cx',cx),('cy',cy),('r',radius)))
                     for el in wedges:
                         match = re.fullmatch(pattern, el.get('d','').strip())
                         if not match:
@@ -1436,7 +1442,9 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                         ox,oy,sx,sy,rx,ry,_,large,sweep,ex,ey = map(float,match.groups())
                         tol = max(.02, radius*.003)
                         snap = min(step/4, .2)
-                        if (max(abs(ox-cx),abs(oy-cy),abs(rx-radius),abs(ry-radius)) > tol
+                        if ((max(abs(ox-cx),abs(oy-cy)) > tol
+                                 and not (anchored and abs(math.hypot(ox-cx,oy-cy)-radius) <= tol))
+                                or max(abs(rx-radius),abs(ry-radius)) > tol
                                 or max(abs(math.hypot(sx-cx,sy-cy)-radius),abs(math.hypot(ex-cx,ey-cy)-radius)) > max(tol,radius*snap)
                                 or (large and d != 2)):
                             raise ValueError('unmapped_sector_geometry_preserved')
@@ -1624,7 +1632,30 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                     raise ValueError('invalid_fraction_rows')
                 values=[(integer(b,'numerator'),integer(b,'denominator',1,100),color(b)) for b in bars]
                 wholes=max(max(1,math.ceil(n/d)) for n,d,_ in values)
-                if wholes > 1 and len(target):
+                # The same improper fraction may instead be supplied as one
+                # full-row descriptor per whole plus a single remainder row.
+                # Require the actual cells/paint to corroborate the descriptor
+                # before preserving this alternate form; never override an
+                # explicit comparison-size or square-shape contract.
+                split_wholes = (
+                    len(values) > 1 and not spec.get('comparison_id') and not spec.get('whole_shape')
+                    and len({(d,fill.lower()) for _,d,fill in values}) == 1
+                    and sum(n == d for n,d,_ in values) >= len(values)-1
+                    and all(0 < n <= d for n,d,_ in values))
+                if split_wholes:
+                    cells = list(target)
+                    d = values[0][1]
+                    split_wholes = len(cells) == len(values)*d and all(
+                        el.tag.rsplit('}',1)[-1]=='rect' for el in cells)
+                    if split_wholes:
+                        ordered = sorted(cells,key=lambda el: (number(el.attrib,'y'),number(el.attrib,'x')))
+                        for row,(n,_,fill) in enumerate(values):
+                            group = ordered[row*d:(row+1)*d]
+                            if (len({number(el.attrib,'y') for el in group}) != 1
+                                    or sum(el.get('fill','').lower()==fill.lower() for el in group)!=n):
+                                split_wholes = False
+                                break
+                if (wholes > 1 or split_wholes) and len(target):
                     # Width describes the available panel, not the locations of
                     # the individual wholes. Even a complete set of cells can
                     # be stacked, wrapped or paired with labels outside target.
