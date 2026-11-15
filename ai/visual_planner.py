@@ -767,17 +767,16 @@ def _save_failed_tutor_svg(payload: Any, quality_gate: Mapping[str, Any]) -> Non
         pass
 
 
-def _draw_prism_layers(group, viewbox):
+def _draw_prism_layers(group, viewbox, count, height, grid=None):
     """Extrude the authored footprint; a count of N creates N regions on each visible face."""
     ns = '{http://www.w3.org/2000/svg}'
-    faces = [child for child in group if child.get('data-layer-sides') != 'true']
+    faces = [child for child in group if child.get('data-layer-sides') != 'true'
+             and child.get('data-layer-grid') != 'true']
     if len(faces) != 1 or faces[0].tag != ns+'polygon':
         raise ValueError('expected one top polygon')
     top = faces[0]
     if top.get('transform') or len(top):
         raise ValueError('unsupported footprint positioning')
-    count = int(group.get('data-layer-count', ''))
-    height = float(group.get('data-stack-height', ''))
     if not (1 <= count <= 200 and math.isfinite(height) and height > 0):
         raise ValueError('invalid layer count or height')
     coords = [float(token) for token in top.get('points', '').replace(',', ' ').split()]
@@ -810,7 +809,22 @@ def _draw_prism_layers(group, viewbox):
             dy = height*index/count
             ElementTree.SubElement(sides, ns+'line', {
                 'x1':f'{ax:g}', 'y1':f'{ay+dy:g}', 'x2':f'{bx:g}', 'y2':f'{by+dy:g}'})
-    group[:] = [sides, top]
+    layers = [sides, top]
+    if grid is not None:
+        mesh = ElementTree.Element(ns+'g', {'data-layer-grid':'true', 'stroke':stroke,
+                                            'stroke-width':paint['stroke-width']})
+        for key, offset in (('along_first_edge', 0), ('along_second_edge', 1)):
+            cells = grid.get(key) if isinstance(grid, dict) else None
+            if type(cells) is not int or not 1 <= cells <= 200:
+                raise ValueError('invalid footprint cell count')
+            a,b,c,d = corners[offset:]+corners[:offset]
+            for k in range(1, cells):
+                t = k / cells
+                ElementTree.SubElement(mesh, ns+'line', {
+                    'x1': f'{a[0]+t*(b[0]-a[0]):g}', 'y1': f'{a[1]+t*(b[1]-a[1]):g}',
+                    'x2': f'{d[0]+t*(c[0]-d[0]):g}', 'y2': f'{d[1]+t*(c[1]-d[1]):g}'})
+        layers.append(mesh)
+    group[:] = layers
 
 
 def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[str, list[str]]:
@@ -916,11 +930,12 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
     object_boxes = {}
     actions = []
     for group in root.iter(ns+'g'):
-        if group.get('data-layer-count') is None:
+        if group.get('data-layer-count') is None or group.get('id') in claimed:
             continue
         try:
-            _draw_prism_layers(group, (vx, vy, vw, vh))
-        except (ValueError, OverflowError) as exc:
+            _draw_prism_layers(group, (vx, vy, vw, vh), int(group.get('data-layer-count')),
+                               number(group.attrib, 'data-stack-height'))
+        except (KeyError, ValueError, OverflowError) as exc:
             diagnostics.append({'kind': 'prism_layers', 'status': 'invalid', 'reason': str(exc)})
         else:
             actions.append('prism_layers')
@@ -933,6 +948,18 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
         kind = spec.get('kind')
         record = {"kind": kind, "target_id": ident, "status": "skipped", "reason": "unsupported_or_invalid_metadata"}
         diagnostics.append(record)
+        if kind == 'prism_layers':
+            nodes = by_id.get(ident, []) if isinstance(ident, str) else []
+            try:
+                if len(nodes) != 1 or nodes[0].tag != ns+'g' or ident in unsafe_ids:
+                    raise ValueError('missing or transformed layer group')
+                _draw_prism_layers(nodes[0], (vx,vy,vw,vh), integer(spec, 'count', 1),
+                                   number(spec, 'height'), spec.get('top_grid'))
+                actions.append('prism_layers')
+                record.update(status='applied', reason='counted_solid')
+            except (ValueError, KeyError, TypeError, OverflowError) as exc:
+                record.update(status='invalid', reason=str(exc))
+            continue
         if kind == 'coordinate_points':
             # Roll back coordinate reconstruction: retain the Tutor SVG as drawn.
             record.update(status='unchanged', reason='coordinate_repair_disabled_preserve_original')

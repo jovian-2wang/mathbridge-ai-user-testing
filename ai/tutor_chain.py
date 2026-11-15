@@ -1355,14 +1355,8 @@ Adapt to the mathematical role of the diagram:
   Do not silently change the reference triangle's shape. A dimension belongs
   to the actual highlighted base; a height is perpendicular to that base or its
   extension. Bind a promised shared edge/diagonal to the actual polygon edge.
-- When showing a solid as N equal stacked layers, N counts intervals of thickness.
-  For a vertical stack use <g data-layer-count="N" data-stack-height="H">
-  containing just one filled and outlined top polygon (four corners in perimeter
-  order). Substitute the known integer layer count and the full projected height
-  in SVG pixels. The local renderer draws the solid down from this footprint and
-  divides its visible sides. Keep dimensions, labels and any top grid outside
-  this group; do not draw duplicate sides or dividers. Do not assume a dimension
-  in units is a layer count unless the thickness of each layer justifies it.
+- In a solid, layers are intervals of thickness. Use the prism_layers handoff
+  below whenever showing a 3D stack. A side view may show N contiguous bands.
 - Sectors: distinguish equal-part fractions, data shares and sector geometry.
   Fraction parts stay equal; data shares determine angles; sector geometry keeps
   its stated radius and angle. Never turn unequal shares into equal slices just
@@ -1425,6 +1419,15 @@ substitution; they are part of the original Tutor call, not a checking call.
             "Include local_geometry for supported known structures; use [] when no reliable descriptor applies. "
             "Every descriptor MUST contain kind with exactly the schema name below and target_id. For geometry groups, target_id identifies one SVG group with only an id attribute and no ancestor transform; the label and number-line schemas below explicitly identify text or line elements instead. "
             "All values must describe this actual SVG and the current problem; field names below are a schema, not fixed values. "
+            "For every 3D stack showing equal layers, supply kind='prism_layers', target_id, count "
+            "(actual number of layers), height (total downward height in SVG pixels), and top_grid. "
+            "Draw ONLY one filled and outlined top polygon inside the target g; its four corners "
+            "follow the perimeter. Local code extrudes the solid and draws all side and top dividers. "
+            "Never draw extra side faces or freehand grid lines anywhere in this scene. Place dimension "
+            "labels and guides outside the group. Leave top_grid null unless cubes per layer matter "
+            "and their counts are known. Otherwise supply along_first_edge and along_second_edge, the "
+            "numbers of whole cells along the polygon's first and second edges, computed from their "
+            "physical lengths divided by unit size. These are cell counts, not line counts. "
             "For a counted set of composite objects of the SAME unit, use object_slot_layout: "
             "target_id owns ONLY the object g elements, meaning='counted_same_unit', count, clearance, "
             "objects:[{id,box:{x,y,width,height},slot:{x,y,width,height}}]. Include ALL compared "
@@ -2169,6 +2172,8 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
     comparison = {"comparison_id": optional(string)}
     # These are precisely the descriptors accepted by the existing repair path.
     geometry = {
+        "prism_layers": {"count": integer, "height": number, "top_grid": optional(obj({
+            "along_first_edge": integer, "along_second_edge": integer}))},
         "object_slot_layout": {
             "meaning": {"type": "string", "enum": ["counted_same_unit"]},
             "count": integer, "clearance": number,

@@ -84,3 +84,20 @@ class LayerTests(unittest.TestCase):
                                       (4,600,"80,90 220,90 255,60 115,60"),
                                       (2,80,"80,90 220,90 115,60 255,60")]:
             self.assertFalse(self.draw(count, points, height)["needs_visual"])
+
+    def test_grid_counts_cells_along_each_projected_edge(self):
+        for columns, rows, layers in [(6,4,3), (7,2,5), (1,5,2)]:
+            spec = {"kind":"prism_layers", "target_id":"solid", "count":layers, "height":90,
+                    "top_grid":{"along_first_edge":columns, "along_second_edge":rows}}
+            plan = validate_visual_candidate({"show_visual":True, "local_geometry":[spec],
+                "svg":'<svg viewBox="0 0 400 300"><g id="solid"><polygon fill="#bedaff" '
+                      'stroke="#27364a" points="80,90 220,90 255,60 115,60"/></g></svg>'})
+            root = ET.fromstring(plan["visual_data"]["svg"])
+            grid = root.find(".//{*}g[@data-layer-grid]")
+            self.assertIsNotNone(grid)
+            lines = grid.findall("{*}line")
+            rows_drawn = [line for line in lines if line.get("y1") == line.get("y2")]
+            self.assertEqual(len(rows_drawn)+1, rows)
+            self.assertEqual(len(lines)-len(rows_drawn)+1, columns)
+            sides = root.find(".//{*}g[@data-layer-sides]")
+            self.assertEqual(len(sides.findall("{*}line")), 2*(layers-1))
