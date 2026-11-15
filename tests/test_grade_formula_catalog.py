@@ -40,3 +40,33 @@ class FormulaCatalogTests(unittest.TestCase):
             self.assertEqual(client.call_count, 1)
             now.return_value = 311
             self.assertEqual(repo.textbook_hint_references('test concept','5')[0]['reference_id'], 'sample_5')
+
+    def test_specific_subject_breaks_tie_between_valid_candidates(self):
+        broad = dict(sample('6'), title='Length of an edge', requires=['frame|rail'])
+        narrow = dict(broad, reference_id='narrow', title='Length of a rail', requires=['rail'])
+        with patch.object(repo, '_private_index', repo._compile_hint_index({'references':[broad, narrow]})):
+            refs = repo.textbook_hint_references('test concept for a rail', '6', prefer_specific=True)
+            self.assertEqual(refs[0]['reference_id'], 'narrow')
+
+    def test_display_after_definition_in_both_hints_and_languages(self):
+        from ai.tutor_chain import _parse_json_response, _tutor_response_format
+        row = dict(sample('5'), formula='u=v', symbol_glossary={
+            k: {'en':k+' quantity', 'es':'cantidad '+k, 'zh':'量'+k} for k in ('u','v')})
+        text = {k:{'en': k+' en','es':k+' es','zh':''} for k in ('explanation','example','question')}
+        with patch.object(repo, '_private_index', repo._compile_hint_index({'references':[row]})):
+            refs = repo.textbook_hint_references('test concept', '5')
+            schema = _tutor_response_format(refs, formula_focus=True)['json_schema']['schema']
+            self.assertNotIn('anyOf',schema['$defs']['hint'])
+            raw = {'answer':text,'visual_output':{'show_visual':True,'matched_hint':text},
+                   'formula_reference_id':row['reference_id'],'formula_bindings':{},'custom_formula':None}
+            result = _parse_json_response(json.dumps(raw),'English/Spanish',refs)
+            for hint in (result['answer'], result['tutor_visual_output']['matched_hint']):
+                for lang,meaning in [('en','v quantity'),('es','cantidad v')]:
+                    positions = [hint.index(term,hint.index('explanation '+lang)) for term in
+                                 ('explanation '+lang,'$$\nu=v\n$$','$u$',meaning,'example '+lang)]
+                    self.assertEqual(positions, sorted(positions))
+            raw.update(formula_reference_id='none', custom_formula={'latex':'x=y','symbols':[
+                {'symbol':'x','meaning':{'en':'one magnitude'}}, {'symbol':'y','meaning':{'en':'another magnitude'}}]})
+            result = _parse_json_response(json.dumps(raw),'English',refs)
+            self.assertIn('$$\nx=y\n$$',result['answer'])
+            self.assertEqual(result['formula_reference_id'],'')

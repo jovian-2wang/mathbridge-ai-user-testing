@@ -76,7 +76,7 @@ def _textbook_hint_index():
     return _bundled_hint_index()
 
 
-def textbook_hint_references(problem_text, grade_level='6', *, limit=3, previous_formula=''):
+def textbook_hint_references(problem_text, grade_level='6', *, limit=3, previous_formula='', prefer_specific=False):
     """Bounded, data-driven retrieval. Never search interests or unrelated history.
 
     Matches are candidates for the existing Tutor to apply, not curriculum
@@ -96,7 +96,16 @@ def textbook_hint_references(problem_text, grade_level='6', *, limit=3, previous
         if not hits and not previous:
             continue
         # Conjunctive subject/operation matches outrank general vocabulary.
-        score = (previous, len(requires), len(hits), max((len(m.group()) for m in hits), default=0))
+        # Break ties using the subject words that matched the catalog's own
+        # expressions. Question boilerplate and incidental title words do not vote.
+        subject_words = set()
+        if prefer_specific:
+            for pat in patterns + requires:
+                for match in pat.finditer(query):
+                    subject_words.update(re.findall(r"\w+", match.group().casefold()))
+        title_words = set(re.findall(r"\w+", str(row.get('title', '')).casefold()))
+        score = (previous, len(requires), len(subject_words & title_words),
+                 len(hits), max((len(m.group()) for m in hits), default=0))
         ranked.append((score, row))
     ranked.sort(key=lambda item: item[0], reverse=True)
     selected, used = [], 0
@@ -122,7 +131,7 @@ def textbook_hint_references(problem_text, grade_level='6', *, limit=3, previous
     return selected
 
 
-def textbook_symbol_notes(reference_id, bindings):
+def textbook_symbol_notes(reference_id, bindings, *, separate=False):
     """Use this turn's meanings, with a local textbook fallback per symbol and language."""
     glossary = next((row.get('symbol_glossary', {}) for row, _, _ in _textbook_hint_index()
                      if row['reference_id'] == reference_id), {})
@@ -135,8 +144,8 @@ def textbook_symbol_notes(reference_id, bindings):
             meaning = values.get(code) if isinstance(values, dict) else None
             if not isinstance(meaning, str) or not meaning.strip():
                 meaning = translations[code]
-            parts.append(f"{symbol} — {meaning.strip()}")
-        notes[code] = ' · '.join(parts)
+            parts.append(f"- ${symbol}$ — {meaning.strip()}" if separate else f"{symbol} — {meaning.strip()}")
+        notes[code] = ('\n' if separate else ' · ').join(parts)
     return notes
 
 

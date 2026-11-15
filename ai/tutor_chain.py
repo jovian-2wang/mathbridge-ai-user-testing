@@ -993,6 +993,7 @@ def _build_messages(
     support_request_context: dict[str, Any] | None = None,
     textbook_query: str = "",
     textbook_references: list | None = None,
+    formula_focus: bool = False,
 ) -> list[Any]:
     language_mode = normalize_language_preference(response_language)
     context = curriculum_context
@@ -1066,6 +1067,19 @@ def _build_messages(
         "and [] for absent list evidence. Preserve the existing task's decisions; "
         "a required field does not mean a drawing, grading claim or repair is necessary."
     )
+    if formula_focus:
+        system += (
+            "\nFor a learner asking for a formula, define the quantity or relationship in words first "
+            "in explanation, including matched_hint when showing a picture. Choose ONE equation "
+            "specific to the named object, target and conditions. Prefer an exact textbook entry "
+            "over a broader or previously shown one. Use its ID and give a meaning for every symbol. "
+            "If no candidate expresses that precise relationship, use formula_reference_id=none and "
+            "supply custom_formula with one symbolic LaTeX equation (no delimiters) and a localized "
+            "meaning for each distinct variable, including subscripts. Do not claim a textbook source "
+            "for that expression. The app inserts the equation and glossary: do not duplicate them "
+            "in the definition. Follow with an example and a question. If the learner declines a "
+            "formula, must derive it, or the target is unclear, use none and null; clarify as needed."
+        )
     if textbook_references is None:
         textbook_references = textbook_hint_references(textbook_query, active_grade_level)
     if textbook_references:
@@ -1762,7 +1776,25 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
         selected = references[0]["reference_id"]
     formula = next((ref.get("formula", "") for ref in references
                     if ref["reference_id"] == selected), "")
-    symbol_notes = textbook_symbol_notes(selected, parsed.get("formula_bindings")) if formula else {}
+    symbol_notes = textbook_symbol_notes(selected, parsed.get("formula_bindings"),
+                                         separate="custom_formula" in parsed) if formula else {}
+    custom = parsed.get("custom_formula")
+    if not formula and selected == "none" and isinstance(custom, dict):
+        # Same-call expression, not a source-checked textbook citation.
+        latex = custom.get("latex")
+        if isinstance(latex, str) and latex.strip() and not any(c in latex for c in "$\n\r"):
+            formula = latex.strip()
+            selected = ""
+            symbols = custom.get("symbols")
+            for code in ("en", "es", "zh"):
+                lines = []
+                for item in symbols if isinstance(symbols, list) else []:
+                    if not isinstance(item, dict) or not isinstance(item.get("meaning"), dict):
+                        continue
+                    symbol, meaning = item.get("symbol"), item["meaning"].get(code)
+                    if isinstance(symbol, str) and re.fullmatch(r"[^$\s]{1,80}", symbol) and isinstance(meaning, str) and meaning.strip():
+                        lines.append(f"- ${symbol}$ — {meaning.strip()}")
+                symbol_notes[code] = "\n".join(lines)
     answer = _format_instruction_sections(parsed.get("answer"), response_language, formula, symbol_notes)
     if not answer:
         answer = _safe_answer_from_malformed_json(cleaned)
@@ -2046,7 +2078,7 @@ def _normalise_intent(value: Any, message: str) -> str:
     return "answer_check_question" if is_question_like(message) else "answer_attempt"
 
 
-def _tutor_response_format(textbook_references: list | None = None) -> dict[str, Any]:
+def _tutor_response_format(textbook_references: list | None = None, *, formula_focus=False) -> dict[str, Any]:
     """Strict wire contract for the existing single Tutor call.
 
     Schemas describe existing consumer fields, not lesson content or drawing
@@ -2073,9 +2105,10 @@ def _tutor_response_format(textbook_references: list | None = None) -> dict[str,
         "localized": obj({code: string for code in ("en", "es", "zh")}),
         "box": obj({key: number for key in ("x", "y", "width", "height")}),
     }
-    definitions["hint"] = {"anyOf": [string, obj({
+    paragraphs = obj({
         key: ref("localized") for key in ("explanation", "example", "question")
-    })]}
+    })
+    definitions["hint"] = paragraphs if formula_focus else {"anyOf": [string, paragraphs]}
     box = ref("box")
     owned_object = obj({"id": string, "box": box})
     label = {"label_box": box, "move_region": box}
@@ -2157,6 +2190,13 @@ def _tutor_response_format(textbook_references: list | None = None) -> dict[str,
         "possible_misconception_id": string,
         "required_part_count": optional(integer), "part_results": optional(strings),
     })
+    if formula_focus:
+        ids = [r["reference_id"] for r in textbook_references or [] if r.get("formula")]
+        schema["properties"]["formula_reference_id"] = {"type": "string", "enum": ["none", *ids]}
+        schema["properties"]["custom_formula"] = optional(obj({
+            "latex": string, "symbols": array(obj({"symbol": string, "meaning": ref("localized")})),
+        }))
+        schema["required"].append("custom_formula")
     schema["$defs"] = definitions
     return {"type": "json_schema", "json_schema": {
         "name": "tutor_response", "strict": True, "schema": schema,
@@ -2185,6 +2225,7 @@ def _call_tutor(
     runtime_mode: str = "structured",
     support_request_context: dict[str, Any] | None = None,
     textbook_query: str = "",
+    student_formula_query: str = "",
 ) -> tuple[dict[str, Any], float]:
     started = time.perf_counter()
     try:
@@ -2195,7 +2236,14 @@ def _call_tutor(
         )
         support = support_request_context or {}
         previous = support.get("previous_formula", "") if support.get("same_problem_followup") else ""
-        textbook_references = textbook_hint_references(textbook_query, active_grade_level, previous_formula=previous)
+        # This lexical cue enables the layout only. The same Tutor decides intent
+        # (including negation), applicability, and which relationship to teach.
+        formula_focus = bool(re.search(r"\b(?:formul(?:a|ae|as)|fórmulas?|equations?|ecuaci[oó]n(?:es)?)\b|公式|算式|方程", student_formula_query, re.I))
+        direct = (textbook_hint_references(student_formula_query, active_grade_level, prefer_specific=True)
+                  if formula_focus else [])
+        textbook_references = direct or textbook_hint_references(
+            textbook_query, active_grade_level, previous_formula=previous, prefer_specific=formula_focus)
+
         tutor_messages = _build_messages(
             user_message=user_message,
             history=history,
@@ -2207,12 +2255,12 @@ def _call_tutor(
             active_grade_level=active_grade_level,
             runtime_mode=runtime_mode,
             support_request_context=support_request_context,
-            textbook_references=textbook_references,
+            textbook_references=textbook_references, formula_focus=formula_focus,
         )
         # Hint, SVG and grading metadata share one object. Enforce its JSON
         # envelope in this existing call. JSON syntax alone still allows the
         # model to omit the visual_output object entirely.
-        response_format = _tutor_response_format(textbook_references)
+        response_format = _tutor_response_format(textbook_references, formula_focus=formula_focus)
         print("[TUTOR_OUTPUT_CONTRACT]", json.dumps({"version": "strict-envelope-v1", "strict": True}), flush=True)
         response = llm.invoke(tutor_messages, response_format=response_format)
         payload = _parse_json_response(response.content, response_language, textbook_references,
@@ -2555,6 +2603,7 @@ def get_tutor_response_payload_with_context(
         active_grade_level=active_grade_level,
         runtime_mode=runtime_mode,
         textbook_query=textbook_query,
+        student_formula_query=raw_course_answer,
         support_request_context=(
             dict(support_request_context)
             if isinstance(support_request_context, dict)
