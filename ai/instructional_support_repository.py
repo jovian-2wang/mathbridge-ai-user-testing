@@ -86,7 +86,11 @@ def textbook_hint_references(problem_text, grade_level='6', *, limit=3, previous
     grade = str(grade_level or '').strip()
     ranked = []
     for row, patterns, requires in _textbook_hint_index():
-        if str(row.get('grade')) != grade:
+        row_grade = str(row.get('grade', ''))
+        # An explicit formula question may review a previously taught topic.
+        # Only consider the learner's own grade or an earlier one.
+        if row_grade != grade and not (prefer_specific and grade.isdigit() and
+                                       row_grade.isdigit() and int(row_grade) < int(grade)):
             continue
         previous = bool(row.get('formula') and previous_formula in (row['reference_id'], row['formula']))
         if not previous and not all(p.search(query) for p in requires):
@@ -105,11 +109,16 @@ def textbook_hint_references(problem_text, grade_level='6', *, limit=3, previous
                     subject_words.update(re.findall(r"\w+", match.group().casefold()))
         title_words = set(re.findall(r"\w+", str(row.get('title', '')).casefold()))
         score = (previous, len(requires), len(subject_words & title_words),
-                 len(hits), max((len(m.group()) for m in hits), default=0))
+                 len(hits), max((len(m.group()) for m in hits), default=0), row_grade == grade,
+                 int(row_grade) if row_grade.isdigit() else 0)
         ranked.append((score, row))
     ranked.sort(key=lambda item: item[0], reverse=True)
     selected, used = [], 0
+    seen = set()
     for score, row in ranked:
+        identity = (row.get('title'), row.get('formula'))
+        if prefer_specific and identity in seen:
+            continue
         item = {k: row[k] for k in (
             'reference_id', 'title', 'source', 'definition', 'rule', 'formula',
             'formula_basis', 'symbols', 'conditions',
@@ -124,6 +133,9 @@ def textbook_hint_references(problem_text, grade_level='6', *, limit=3, previous
         size = len(json.dumps(item, ensure_ascii=False))
         if used + size > 4500:
             continue
+        if prefer_specific:
+            item['grade'] = row['grade']
+            seen.add(identity)
         selected.append(item)
         used += size
         if len(selected) >= max(1, min(int(limit), 3)):

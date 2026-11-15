@@ -70,3 +70,10 @@ class FormulaCatalogTests(unittest.TestCase):
             result = _parse_json_response(json.dumps(raw),'English',refs)
             self.assertIn('$$\nx=y\n$$',result['answer'])
             self.assertEqual(result['formula_reference_id'],'')
+
+    def test_explicit_review_can_use_earlier_but_not_later_textbooks(self):
+        rows = [dict(sample(g), title='lesson '+g, match_patterns=['lesson '+g]) for g in ('4','5','6')]
+        with patch.object(repo, '_private_index', repo._compile_hint_index({'references':rows})):
+            self.assertEqual(repo.textbook_hint_references('lesson 4', '6', prefer_specific=True)[0]['grade'],'4')
+            self.assertFalse(repo.textbook_hint_references('lesson 6', '4', prefer_specific=True))
+            self.assertFalse(repo.textbook_hint_references('lesson 4', '6'))
