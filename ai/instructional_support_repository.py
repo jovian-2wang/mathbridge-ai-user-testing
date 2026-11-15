@@ -4,6 +4,8 @@ import logging
 import os
 import re
 import unicodedata
+from threading import Lock
+from time import monotonic
 from functools import lru_cache
 from pathlib import Path
 from ai.curriculum_repository import _client
@@ -14,29 +16,64 @@ VALID_ID = re.compile(r'^[A-Za-z0-9_.:-]+$')
 TEXTBOOK_HINT_PATH = Path(__file__).resolve().parent.parent / 'data' / 'curriculum_runtime' / 'textbook_hint_references.json'
 
 
+# A released catalog is immutable. A new content release gets a new object key.
+_FORMULA_BUCKET = 'mathbridge-curriculum'
+_FORMULA_OBJECT = 'runtime/hint-references/grade-math-v2.json'
+_formula_lock = Lock()
+_private_index = ()
+_next_attempt = 0.0
+
+
+def _compile_hint_index(raw):
+    rows = raw.get('references', [])
+    index = []
+    for row in rows:
+        if not isinstance(row, dict) or not row.get('reference_id'):
+            continue
+        if not row.get('definition') or not row.get('source', {}).get('printed_pages'):
+            continue
+        try:
+            patterns = tuple(re.compile(p, re.I) for p in row.get('match_patterns', []))
+            requires = tuple(re.compile(p, re.I) for p in row.get('requires', []))
+        except (re.error, TypeError):
+            continue
+        if patterns:
+            index.append((row, patterns, requires))
+    return tuple(index)
+
+
 @lru_cache(maxsize=1)
-def _textbook_hint_index():
-    """Read source-checked concept data locally, never hydrate a task or call a model."""
+def _bundled_hint_index():
     try:
-        raw = json.loads(TEXTBOOK_HINT_PATH.read_text(encoding='utf-8'))
-        rows = raw.get('references', [])
-        index = []
-        for row in rows:
-            if not isinstance(row, dict) or not row.get('reference_id'):
-                continue
-            if not row.get('definition') or not row.get('source', {}).get('printed_pages'):
-                continue
-            try:
-                patterns = tuple(re.compile(p, re.I) for p in row.get('match_patterns', []))
-                requires = tuple(re.compile(p, re.I) for p in row.get('requires', []))
-            except (re.error, TypeError):
-                continue
-            if patterns:
-                index.append((row, patterns, requires))
-        return tuple(index)
+        return _compile_hint_index(json.loads(TEXTBOOK_HINT_PATH.read_text(encoding='utf-8')))
     except (OSError, ValueError, TypeError, AttributeError):
-        LOG.warning('Textbook hint references unavailable; continuing existing tutoring.')
+        LOG.warning('Bundled textbook hint references unavailable.')
         return ()
+
+
+def _textbook_hint_index():
+    """Read the private release once, outside the model call. Retry outages sparingly."""
+    global _private_index, _next_attempt
+    if _private_index:
+        return _private_index
+    with _formula_lock:
+        if _private_index:
+            return _private_index
+        if monotonic() >= _next_attempt:
+            try:
+                blob = _client().storage.from_(_FORMULA_BUCKET).download(_FORMULA_OBJECT)
+                raw = json.loads(blob)
+                if raw.get('schema_version') != 2:
+                    raise ValueError('Unexpected catalog version')
+                idx = _compile_hint_index(raw)
+                if not idx or len(idx) != len(raw['references']):
+                    raise ValueError('Incomplete catalog')
+                _private_index = idx
+                return idx
+            except Exception as exc:
+                _next_attempt = monotonic() + 300
+                LOG.warning('Using bundled textbook hints: private catalog unavailable (%s).', type(exc).__name__)
+    return _bundled_hint_index()
 
 
 def textbook_hint_references(problem_text, grade_level='6', *, limit=3, previous_formula=''):
@@ -68,6 +105,9 @@ def textbook_hint_references(problem_text, grade_level='6', *, limit=3, previous
             'reference_id', 'title', 'source', 'definition', 'rule', 'formula',
             'formula_basis', 'symbols', 'conditions',
         ) if k in row}
+        # Storage object paths are for editorial provenance, not Tutor input.
+        item['source'] = {k: v for k, v in item['source'].items()
+                          if k not in ('storage_path', 'source_id')}
         if row.get('symbol_glossary'):
             item['symbol_keys'] = list(row['symbol_glossary'])
         if score[0]:
