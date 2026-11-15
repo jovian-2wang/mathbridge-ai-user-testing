@@ -4702,6 +4702,32 @@ def _svg_label_layout_script() -> str:
     const texts=[...svg.querySelectorAll('text')];
     if(texts.length>80)return;
     const labels=texts.map(el=>({el,b:box(el)}));
+    // Find aligned strips made of adjacent equal cells. Exclude captions,
+    // colour keys and labels inside cells from row-label placement.
+    const strips = [];
+    if (svg.hasAttribute('data-mathbridge-fraction-comparison')) {
+      const rows = [];
+      for (const el of svg.querySelectorAll('rect')) {
+        const m=matrix(el), style=getComputedStyle(el);
+        if (Math.abs(m.b)+Math.abs(m.c)>1e-6 || style.display==='none' || style.visibility==='hidden') continue;
+        const b=box(el);
+        if (!(b.w>0 && b.h>0) || b.w>=view.width) continue;
+        let row=rows.find(r=>Math.abs(r.y-b.y)<.5 && Math.abs(r.h-b.h)<.5 && Math.abs(r.w-b.w)<.5);
+        if (!row) { row={...b,cells:[]}; rows.push(row); }
+        row.cells.push(b);
+      }
+      const runs=[];
+      for (const row of rows) {
+        let run;
+        for (const cell of row.cells.sort((a,b)=>a.x-b.x)) {
+          if (!run || Math.abs(run.x+run.w-cell.x)>1) {
+            run={...cell,count:1}; runs.push(run);
+          } else { run.w=cell.x+cell.w-run.x; run.count++; }
+        }
+      }
+      for (const r of runs) if (r.count>1 && runs.some(o=>o!==r && o.count===r.count
+          && Math.abs(o.x-r.x)<1 && Math.abs(o.w-r.w)<1 && Math.abs(o.y-r.y)>=r.h-1)) strips.push(r);
+    }
     // Only explicitly owned counting circles are obstacles for this repair.
     // Coordinate points, fraction sectors and decorative circles are excluded.
     const circles=[];
@@ -4733,7 +4759,12 @@ def _svg_label_layout_script() -> str:
     for(const label of labels) {
       const {el,b}=label,text=(el.textContent||'').trim();
       if(text.length<2||/^[\s\d.+\-−/:%(),]+$/.test(text)||el.dataset.layout==='fixed'||el.dataset.localLabelShift)continue;
-      const clear=c=>inside(c)&&!labels.some(other=>other!==label&&overlaps(c,other.b))&&!edges.some(([p,q])=>crosses(c,p,q))&&!circles.some(ball=>hitsCircle(c,ball));
+      const midY=b.y+b.h/2, midX=b.x+b.w/2;
+      const row=strips.find(r=>midY>=r.y && midY<=r.y+r.h && (midX<r.x || midX>r.x+r.w));
+      const gap=Math.max(3,b.h*.24);
+      const fitsRow=c=>!row || (c.x>=view.x+gap && c.x+c.w<=view.x+view.width-gap
+        && !strips.some(r=>overlaps(c,r,gap)));
+      const clear=c=>inside(c)&&fitsRow(c)&&!labels.some(other=>other!==label&&overlaps(c,other.b))&&!edges.some(([p,q])=>crosses(c,p,q))&&!circles.some(ball=>hitsCircle(c,ball));
       if(clear(b))continue;
       const font=parseFloat(getComputedStyle(el).fontSize),m=matrix(el);
       const step=font*Math.max(Math.hypot(m.a,m.b),Math.hypot(m.c,m.d));
@@ -4750,8 +4781,19 @@ def _svg_label_layout_script() -> str:
         candidates.push({x:b.x,y:o.y-b.h-3,w:b.w,h:b.h},{x:b.x,y:o.y+o.h+3,w:b.w,h:b.h},
           {x:o.x-b.w-3,y:b.y,w:b.w,h:b.h},{x:o.x+o.w+3,y:b.y,w:b.w,h:b.h});
       }
+      if(row) {
+        const clipX=x=>Math.max(view.x+gap,Math.min(x,view.x+view.width-gap-b.w));
+        const sides=[row.x-gap-b.w,row.x+row.w+gap];
+        // Keep a label on its own row if either margin has space. When
+        // both are narrow, align it immediately above/below the same strip.
+        const aligned=sides.map(x=>({...b,x})).sort((a,c)=>Math.abs(a.x-b.x)-Math.abs(c.x-b.x));
+        const nearX=clipX(b.x);
+        const adjacent=[row.y-gap-b.h,row.y+row.h+gap]
+          .flatMap(y=>[nearX,clipX(row.x),clipX(row.x+row.w-b.w)].map(x=>({...b,x,y})));
+        candidates.push(...aligned,...adjacent);
+      }
       candidates.sort((a,c)=>Math.hypot(a.x-b.x,a.y-b.y)-Math.hypot(c.x-b.x,c.y-b.y));
-      const dest=candidates.find(c=>Math.hypot(c.x-b.x,c.y-b.y)<=limit&&clear(c));
+      const dest=candidates.find(c=>(row || Math.hypot(c.x-b.x,c.y-b.y)<=limit)&&clear(c));
       if(!dest)continue; // No safe nearby position: preserve the original label.
       const pm=matrix(el.parentNode).inverse(),dx=dest.x-b.x,dy=dest.y-b.y;
       const tx=pm.a*dx+pm.c*dy,ty=pm.b*dx+pm.d*dy;
