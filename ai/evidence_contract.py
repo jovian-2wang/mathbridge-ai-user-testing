@@ -568,7 +568,27 @@ def free_attempt_state(problem, previous, report, student_text, *, opening=False
     return state, "incomplete" if pending else "complete"
 
 
-def free_attempt_feedback(state, outcome, language):
+def free_retry_focus(state, outcome, report, student_text):
+    """Use same-turn guidance only for the specific error the grader accepted."""
+    focus = _free_focus(report.get("next_focus"), len(state["parts"]))
+    if not report.get("retry_text") or not focus or focus["part"] != state["focus"].get("part"):
+        return {}
+    part = state["parts"][focus["part"] - 1]
+    if outcome == "step" and report.get("action") == "step":
+        if state.get("step_status") == report.get("step_verdict") == "incorrect":
+            return focus
+    if (outcome != "incomplete" or report.get("action") not in ("answer", "revise")
+            or part["status"] != "incorrect" or (part.get("literal_task") and _free_calculation(part["prompt"]))):
+        return {}
+    for update in report.get("updates") or []:
+        if (isinstance(update, dict) and update.get("part") == focus["part"]
+                and update.get("verdict") == "incorrect" and update.get("quote") == part.get("quote")
+                and part["quote"] in student_text):
+            return focus
+    return {}
+
+
+def free_attempt_feedback(state, outcome, language, *, retry_text=""):
     """Generate both languages from identical statuses, keeping the next result open."""
     def pair(en, zh, es):
         if language == "English/Chinese":
@@ -584,6 +604,8 @@ def free_attempt_feedback(state, outcome, language):
                     "你想回答或修改哪一问？请告诉我是哪一问，以及你的答案。",
                     "¿Qué parte quieres responder o cambiar? Indica la parte y tu respuesta.")
     if outcome == "step":
+        if retry_text:
+            return retry_text
         status = state["step_status"]
         en, zh, es = {
             "correct": ("That step is correct.", "这一步答对了。", "Ese paso es correcto."),
@@ -605,6 +627,9 @@ def free_attempt_feedback(state, outcome, language):
     en = f"Correct so far: {correct}. " if correct else ""
     zh = f"已答对第 {correct} 问。" if correct else ""
     es = f"Partes correctas: {correct}. " if correct else ""
+    if retry_text:
+        progress = pair(en.strip(), zh.strip(), es.strip()) if correct else ""
+        return (progress + "\n\n" + retry_text).strip()
     if p["status"] == "incorrect":
         en += f"Check your answer to part {i}."
         zh += f"请再检查第 {i} 问。"
@@ -616,9 +641,10 @@ def free_attempt_feedback(state, outcome, language):
             zh += f"什么数能使 {check} 成立？"
             es += f" ¿Qué número hace que se cumpla {check}?"
         else:
-            en += " Use one of the given facts to check your reasoning. What would you change?"
-            zh += "用题目里的一条已知条件检查你的想法。你想调整哪一步？"
-            es += " Usa un dato del problema para comprobar tu razonamiento. ¿Qué cambiarías?"
+            quote = p.get("quote", "")
+            en += f" What does “{quote}” represent in this problem? How does it relate to the quantity you need to find?"
+            zh += f"你写的“{quote}”在这道题里表示什么？它和题目要求的量有什么关系？"
+            es += f" ¿Qué representa «{quote}» en este problema? ¿Cómo se relaciona con la cantidad que necesitas hallar?"
     else:
         en += f"What is your answer to part {i}?"
         zh += f"第 {i} 问，你的答案是什么？"

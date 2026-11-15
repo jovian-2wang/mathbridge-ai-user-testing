@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import re
 import tempfile
@@ -766,6 +767,52 @@ def _save_failed_tutor_svg(payload: Any, quality_gate: Mapping[str, Any]) -> Non
         pass
 
 
+def _draw_prism_layers(group, viewbox):
+    """Extrude the authored footprint; a count of N creates N regions on each visible face."""
+    ns = '{http://www.w3.org/2000/svg}'
+    faces = [child for child in group if child.get('data-layer-sides') != 'true']
+    if len(faces) != 1 or faces[0].tag != ns+'polygon':
+        raise ValueError('expected one top polygon')
+    top = faces[0]
+    if top.get('transform') or len(top):
+        raise ValueError('unsupported footprint positioning')
+    count = int(group.get('data-layer-count', ''))
+    height = float(group.get('data-stack-height', ''))
+    if not (1 <= count <= 200 and math.isfinite(height) and height > 0):
+        raise ValueError('invalid layer count or height')
+    coords = [float(token) for token in top.get('points', '').replace(',', ' ').split()]
+    if len(coords) != 8 or not all(map(math.isfinite, coords)):
+        raise ValueError('invalid footprint coordinates')
+    corners = list(zip(coords[::2], coords[1::2]))
+    x, y, width, canvas_height = viewbox
+    if any(not (x <= a <= x+width and y <= b <= y+canvas_height-height) for a,b in corners):
+        raise ValueError('stack outside drawing')
+    edges = list(zip(corners, corners[1:]+corners[:1]))
+    turns = [(bx-ax)*(cy-by)-(by-ay)*(cx-bx) for ((ax,ay),(bx,by)), (_, (cx,cy))
+             in zip(edges, edges[1:]+edges[:1])]
+    if not (all(v > 0 for v in turns) or all(v < 0 for v in turns)):
+        raise ValueError('footprint must be convex')
+
+    stroke = top.get('stroke', group.get('stroke', '#27364A'))
+    if stroke in ('none', 'transparent'):
+        stroke = '#27364A'
+    paint = {'fill': top.get('fill', group.get('fill', '#DBEAFE')), 'stroke': stroke,
+             'stroke-width': top.get('stroke-width', group.get('stroke-width', '1.5')),
+             'stroke-linejoin': 'round'}
+    sides = ElementTree.Element(ns+'g', {'data-layer-sides': 'true', **paint})
+    for (ax,ay),(bx,by) in edges:
+        # Downward extrusion exposes edges whose outward normal points down.
+        if (bx-ax)*turns[0] >= 0:
+            continue
+        points = f'{ax:g},{ay:g} {bx:g},{by:g} {bx:g},{by+height:g} {ax:g},{ay+height:g}'
+        ElementTree.SubElement(sides, ns+'polygon', {'points': points})
+        for index in range(1, count):
+            dy = height*index/count
+            ElementTree.SubElement(sides, ns+'line', {
+                'x1':f'{ax:g}', 'y1':f'{ay+dy:g}', 'x2':f'{bx:g}', 'y2':f'{by+dy:g}'})
+    group[:] = [sides, top]
+
+
 def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[str, list[str]]:
     """Complete explicitly identified geometry only; never infer meaning from paths.
 
@@ -775,7 +822,7 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
     import math
     diagnostics = diagnostics if diagnostics is not None else []
     specs = specs if isinstance(specs, list) else []
-    if not specs and 'data-countable-grid' not in svg:
+    if not specs and 'data-countable-grid' not in svg and 'data-layer-count' not in svg:
         return svg, []
     try:
         root = ElementTree.fromstring(svg)
@@ -868,6 +915,15 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
     specs=sorted(specs[:12],key=lambda item: (2 if item.get('kind') in label_kinds else 1 if item.get('kind')=='object_frame_fit' else 0) if isinstance(item,dict) else 0)
     object_boxes = {}
     actions = []
+    for group in root.iter(ns+'g'):
+        if group.get('data-layer-count') is None:
+            continue
+        try:
+            _draw_prism_layers(group, (vx, vy, vw, vh))
+        except (ValueError, OverflowError) as exc:
+            diagnostics.append({'kind': 'prism_layers', 'status': 'invalid', 'reason': str(exc)})
+        else:
+            actions.append('prism_layers')
     used = set()
     for spec in specs:
         if not isinstance(spec, dict):
@@ -1852,6 +1908,8 @@ def validate_visual_candidate(
     svg = str((normalized.get("visual_data") or {}).get("svg") or "")
     diagnostics = []
     repaired, actions = _complete_local_geometry(svg, payload.get("local_geometry"), diagnostics)
+    if any(d.get('kind') == 'prism_layers' and d.get('status') == 'invalid' for d in diagnostics):
+        return _safe_no_visual("Incomplete prism layer geometry.")
     normalized["visual_data"]["svg"] = _clean_svg(repaired)
     record_svg_stages({
         "candidate_input": str(payload.get("svg") or ""),

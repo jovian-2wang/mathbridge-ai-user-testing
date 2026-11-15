@@ -36,7 +36,7 @@ from ai.practice_template_runtime import (
     is_practice_template_task,
 )
 from ai.evidence_contract import (evaluate_validation_contract, is_question_like,
-                                  free_attempt_state, free_attempt_feedback)
+                                  free_attempt_state, free_attempt_feedback, free_retry_focus)
 from ai.curriculum_grounding import (
     apply_workflow_outcome,
     current_step,
@@ -1034,6 +1034,12 @@ def _build_messages(
             "identifies the original parts; it does not require the words 'final answer'. "
             "Return final_target_quote quoting their explicit reference to the original question. "
             "For step return step_verdict (correct/incorrect/uncertain) for that step only. "
+            "For an incorrect submission or step, use answer.explanation to respond directly to "
+            "the learner's work: identify what their stated operation actually finds and which "
+            "given fact or relationship is still needed. With only a bare answer, suggest a "
+            "check without claiming to know their reasoning. In answer.question ask one concrete "
+            "next question about the first unresolved part, and set next_focus to match it. "
+            "Omit the example and final result. Write these two short fields in each requested language. "
             "An explicit revision names or clearly refers to an original part. If unclear, use clarify. "
             "If the student asks for help or says they do not know, explain one small step. "
             "next_focus describes the question actually ending BOTH answer and matched_hint: "
@@ -1347,6 +1353,14 @@ Adapt to the mathematical role of the diagram:
   Do not silently change the reference triangle's shape. A dimension belongs
   to the actual highlighted base; a height is perpendicular to that base or its
   extension. Bind a promised shared edge/diagonal to the actual polygon edge.
+- When showing a solid as N equal stacked layers, N counts intervals of thickness.
+  For a vertical stack use <g data-layer-count="N" data-stack-height="H">
+  containing just one filled and outlined top polygon (four corners in perimeter
+  order). Substitute the known integer layer count and the full projected height
+  in SVG pixels. The local renderer draws the solid down from this footprint and
+  divides its visible sides. Keep dimensions, labels and any top grid outside
+  this group; do not draw duplicate sides or dividers. Do not assume a dimension
+  in units is a layer count unless the thickness of each layer justifies it.
 - Sectors: distinguish equal-part fractions, data shares and sector geometry.
   Fraction parts stay equal; data shares determine angles; sector geometry keeps
   its stated radius and angle. Never turn unequal shares into equal slices just
@@ -1910,6 +1924,23 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
     elif not isinstance(visual, dict):
         visual_output["reason"] = "Tutor response omitted the visual_output object."
 
+    free_turn = parsed.get("free_turn")
+    if isinstance(free_turn, dict):
+        # Reuse just the diagnosis and next question from the existing response.
+        free_turn = {**free_turn, "retry_text": ""}
+        sections = parsed.get("answer")
+        codes = {"English/Chinese": ("en", "zh"), "English/Spanish": ("en", "es")}.get(
+            normalize_language_preference(response_language), ("en",))
+        if free_turn.get("action") in ("answer", "revise", "step") and isinstance(sections, dict) and all(
+            isinstance(sections.get(key), dict) and
+            all(isinstance(sections[key].get(code), str) and sections[key][code].strip() for code in codes)
+            for key in ("explanation", "question")
+        ):
+            free_turn["retry_text"] = _format_instruction_sections(
+                {key: sections[key] for key in ("explanation", "question")}, response_language)
+        elif (isinstance(sections, str) and sections.strip().endswith(("?", "？"))
+              and _already_matches_language_mode(sections, response_language)):
+            free_turn["retry_text"] = sections.strip()
     return {
         "answer": answer,
         "formula_reference_id": selected if formula else "",
@@ -1930,7 +1961,7 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
         ),
         "possible_misconception_id": str(parsed.get("possible_misconception_id") or "").strip(),
         "curriculum_evidence_signal": evidence_signal,
-        "free_turn": parsed.get("free_turn") if isinstance(parsed.get("free_turn"), dict) else {},
+        "free_turn": free_turn if isinstance(free_turn, dict) else {},
         "whole_problem_signal": _whole_problem_signal(
             parsed.get("required_part_count"), parsed.get("part_results"), evidence_signal
         ),
@@ -2746,6 +2777,7 @@ def get_tutor_response_payload_with_context(
 
     elif isinstance(free_grading, dict) and textbook_problem_text and payload.get("subject_domain") == "math":
         report = payload.pop("free_turn", {}) or {}
+        tutor_report = report
         if (scaffold_validation or {}).get("handled") and free_grading.get("previous", {}).get("focus", {}).get("kind") == "step":
             report = {**report, "action": "step", "step_verdict": "correct" if scaffold_validation["correct"] else "incorrect"}
         elif instructional_support_requested or student_intent_override in _INSTRUCTIONAL_SUPPORT_INTENTS:
@@ -2766,7 +2798,13 @@ def get_tutor_response_payload_with_context(
                        curriculum_evidence_signal=signal, whole_problem_signal=signal,
                        should_stop_hinting=correct, turn_complete=correct, next_action_required=correct)
         if outcome != "help":
-            payload["answer"] = free_attempt_feedback(grade, outcome, normalize_language_preference(response_language))
+            retry_focus = free_retry_focus(grade, outcome, tutor_report, raw_course_answer)
+            if retry_focus:
+                grade["focus"] = retry_focus
+            payload["answer"] = free_attempt_feedback(
+                grade, outcome, normalize_language_preference(response_language),
+                retry_text=tutor_report["retry_text"] if retry_focus else "",
+            )
             # A previously generated visual hint cannot override adjudicated feedback.
             tutor_visual_output = {}
             payload["visual_support_recommended"] = False
