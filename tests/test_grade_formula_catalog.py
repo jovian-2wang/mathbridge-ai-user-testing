@@ -77,3 +77,12 @@ class FormulaCatalogTests(unittest.TestCase):
             self.assertEqual(repo.textbook_hint_references('lesson 4', '6', prefer_specific=True)[0]['grade'],'4')
             self.assertFalse(repo.textbook_hint_references('lesson 6', '4', prefer_specific=True))
             self.assertFalse(repo.textbook_hint_references('lesson 4', '6'))
+
+    def test_requested_formula_cannot_silently_choose_none(self):
+        from ai.tutor_chain import _tutor_response_format
+        formula = _tutor_response_format([sample('4')], formula_focus=True,
+                                         formula_required=True)['json_schema']['schema']
+        self.assertIn('formula_choice',formula['required'])
+        choices = formula['properties']['formula_choice']['anyOf']
+        self.assertEqual(choices[0]['properties']['reference_id']['enum'], ['sample_4'])
+        self.assertEqual(set(choices[1]['required']), {'latex','symbols'})

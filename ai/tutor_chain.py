@@ -994,6 +994,7 @@ def _build_messages(
     textbook_query: str = "",
     textbook_references: list | None = None,
     formula_focus: bool = False,
+    formula_required: bool = False,
 ) -> list[Any]:
     language_mode = normalize_language_preference(response_language)
     context = curriculum_context
@@ -1534,6 +1535,16 @@ substitution; they are part of the original Tutor call, not a checking call.
             "visuals or a student's request for the SYSTEM to draw/explain a visual; preserve "
             "visual intent and visual output fields for those requests."
         )
+    if formula_required:
+        system += (
+            "\nThe student explicitly asks to be TAUGHT the general formula, not tested on "
+            "deriving it. Return formula_choice: pick the single most specific applicable "
+            "reference_id, or supply latex + symbols if none precisely fits. This choice replaces "
+            "formula_reference_id/custom_formula in this response schema. The app displays it. "
+            "Start both explanations with the mathematical definition in words only; keep the "
+            "equation and letter meanings out of that paragraph. Use the question for application "
+            "or interpretation, never to ask for the very formula just requested."
+        )
     messages: list[Any] = [SystemMessage(content=system)]
     for message in history:
         content = str(message.get("content") or "")
@@ -1768,6 +1779,10 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
             pass
 
     references = textbook_references or []
+    choice = parsed.get("formula_choice")
+    if isinstance(choice, dict):
+        parsed["formula_reference_id"] = choice.get("reference_id", "none")
+        parsed["custom_formula"] = None if "reference_id" in choice else choice
     selected = parsed.get("formula_reference_id")
     # Older structured replies can omit the selection. Never guess between candidates.
     if selected is None:
@@ -2078,7 +2093,7 @@ def _normalise_intent(value: Any, message: str) -> str:
     return "answer_check_question" if is_question_like(message) else "answer_attempt"
 
 
-def _tutor_response_format(textbook_references: list | None = None, *, formula_focus=False) -> dict[str, Any]:
+def _tutor_response_format(textbook_references: list | None = None, *, formula_focus=False, formula_required=False) -> dict[str, Any]:
     """Strict wire contract for the existing single Tutor call.
 
     Schemas describe existing consumer fields, not lesson content or drawing
@@ -2192,11 +2207,18 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
     })
     if formula_focus:
         ids = [r["reference_id"] for r in textbook_references or [] if r.get("formula")]
-        schema["properties"]["formula_reference_id"] = {"type": "string", "enum": ["none", *ids]}
-        schema["properties"]["custom_formula"] = optional(obj({
-            "latex": string, "symbols": array(obj({"symbol": string, "meaning": ref("localized")})),
-        }))
-        schema["required"].append("custom_formula")
+        authored = obj({"latex": string,
+                        "symbols": array(obj({"symbol": string, "meaning": ref("localized")}))})
+        if formula_required:
+            schema["properties"].pop("formula_reference_id")
+            schema["required"].remove("formula_reference_id")
+            choices = [obj({"reference_id": {"type": "string", "enum": ids}})] if ids else []
+            schema["properties"]["formula_choice"] = {"anyOf": [*choices, authored]} if ids else authored
+            schema["required"].append("formula_choice")
+        else:
+            schema["properties"]["formula_reference_id"] = {"type": "string", "enum": ["none", *ids]}
+            schema["properties"]["custom_formula"] = optional(authored)
+            schema["required"].append("custom_formula")
     schema["$defs"] = definitions
     return {"type": "json_schema", "json_schema": {
         "name": "tutor_response", "strict": True, "schema": schema,
@@ -2244,6 +2266,11 @@ def _call_tutor(
         textbook_references = direct or textbook_hint_references(
             textbook_query, active_grade_level, previous_formula=previous, prefer_specific=formula_focus)
 
+        formula_required = bool(
+            formula_focus and runtime_mode != "course_task" and direct and any(r.get("formula") for r in direct)
+            and re.search(r"\b(?:what|which|give|show|tell|explain|need|use|cuál|qué|dime|muestra|explica)\b|什么|哪个|写出|告诉|请给|列出", student_formula_query, re.I)
+            and not re.search(r"\b(?:don['’]t|do not|without|derive|prove|derivar|demostrar|sin)\s+(?:(?:show|give|telling|showing|giving|me|the|a|using|la|una)\s+)*(?:formula|equation|fórmula)|不要.{0,8}公式|自己.{0,8}推导", student_formula_query, re.I)
+        )
         tutor_messages = _build_messages(
             user_message=user_message,
             history=history,
@@ -2255,12 +2282,12 @@ def _call_tutor(
             active_grade_level=active_grade_level,
             runtime_mode=runtime_mode,
             support_request_context=support_request_context,
-            textbook_references=textbook_references, formula_focus=formula_focus,
+            textbook_references=textbook_references, formula_focus=formula_focus, formula_required=formula_required,
         )
         # Hint, SVG and grading metadata share one object. Enforce its JSON
         # envelope in this existing call. JSON syntax alone still allows the
         # model to omit the visual_output object entirely.
-        response_format = _tutor_response_format(textbook_references, formula_focus=formula_focus)
+        response_format = _tutor_response_format(textbook_references, formula_focus=formula_focus, formula_required=formula_required)
         print("[TUTOR_OUTPUT_CONTRACT]", json.dumps({"version": "strict-envelope-v1", "strict": True}), flush=True)
         response = llm.invoke(tutor_messages, response_format=response_format)
         payload = _parse_json_response(response.content, response_language, textbook_references,
