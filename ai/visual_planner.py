@@ -1410,15 +1410,56 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                     raise ValueError('invalid_fraction_radius_or_stroke')
                 pad = max(2, stroke_width/2)
                 bounds(cx-radius-pad, cy-radius-pad, 2*(radius+pad), 2*(radius+pad))
+                # Counts do not encode which slices the Tutor chose. A full
+                # sector drawing owns its angular positions, fills and labels.
+                wedges = [el for el in target.iter() if el.tag.rsplit('}',1)[-1] == 'path']
+                if len(wedges) == d:
+                    record.update(status='unchanged', reason='existing_sector_positions_preserved')
+                    continue
+                start_angle = -math.pi/2
+                selected = None
+                if wedges:
+                    # A partial overlay can be completed only if its painted
+                    # wedges identify distinct slots of one equal-angle grid.
+                    # Do not infer positions from document order, IDs or prose.
+                    if len(wedges) != n or any(el.get('fill','').lower() != fill.lower() for el in wedges):
+                        raise ValueError('unmapped_sector_paint_preserved')
+                    num = r'([-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?)'
+                    sep = r'[\s,]*'
+                    pattern = sep.join(['M',num,num,'L',num,num,'A',num,num,num,'([01])','([01])',num,num,'[zZ]'])
+                    step = math.tau/d
+                    selected = set()
+                    for el in wedges:
+                        match = re.fullmatch(pattern, el.get('d','').strip())
+                        if not match:
+                            raise ValueError('unmapped_sector_path_preserved')
+                        ox,oy,sx,sy,rx,ry,_,large,sweep,ex,ey = map(float,match.groups())
+                        tol = max(.02, radius*.003)
+                        snap = min(step/4, .2)
+                        if (max(abs(ox-cx),abs(oy-cy),abs(rx-radius),abs(ry-radius)) > tol
+                                or max(abs(math.hypot(sx-cx,sy-cy)-radius),abs(math.hypot(ex-cx,ey-cy)-radius)) > max(tol,radius*snap)
+                                or (large and d != 2)):
+                            raise ValueError('unmapped_sector_geometry_preserved')
+                        a,b = math.atan2(sy-cy,sx-cx),math.atan2(ey-cy,ex-cx)
+                        if not sweep: a,b = b,a
+                        if abs((b-a) % math.tau-step) > 2*snap:
+                            raise ValueError('unmapped_sector_span_preserved')
+                        if not selected: start_angle = a
+                        slot = round((a-start_angle)/step)
+                        end_error = math.remainder(b-start_angle-(slot+1)*step, math.tau)
+                        if max(abs(a-start_angle-slot*step),abs(end_error)) > snap or slot % d in selected:
+                            raise ValueError('unmapped_sector_grid_preserved')
+                        selected.add(slot % d)
                 if d == 1:
                     add('circle', cx=cx, cy=cy, r=radius, fill=fill if n else '#FFFFFF', stroke=stroke, stroke_width=stroke_width)
                 else:
                     for i in range(d):
-                        a = -math.pi/2 + i*2*math.pi/d; b = a+2*math.pi/d
+                        a = start_angle + i*2*math.pi/d; b = a+2*math.pi/d
                         x1,y1 = cx+radius*math.cos(a),cy+radius*math.sin(a)
                         x2,y2 = cx+radius*math.cos(b),cy+radius*math.sin(b)
                         path=f'M {cx:g} {cy:g} L {x1:g} {y1:g} A {radius:g} {radius:g} 0 0 1 {x2:g} {y2:g} Z'
-                        add('path', d=path, fill=fill if i<n else '#FFFFFF', stroke=stroke, stroke_width=stroke_width)
+                        shaded = i in selected if selected is not None else i<n
+                        add('path', d=path, fill=fill if shaded else '#FFFFFF', stroke=stroke, stroke_width=stroke_width)
             elif kind == 'ratio_tape':
                 x,y,u,h,gap=(number(spec,k) for k in ('x','y','unit_width','height','gap'))
                 if min(u,h) <= 0 or gap < 0:
@@ -1583,6 +1624,13 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                     raise ValueError('invalid_fraction_rows')
                 values=[(integer(b,'numerator'),integer(b,'denominator',1,100),color(b)) for b in bars]
                 wholes=max(max(1,math.ceil(n/d)) for n,d,_ in values)
+                if wholes > 1 and len(target):
+                    # Width describes the available panel, not the locations of
+                    # the individual wholes. Even a complete set of cells can
+                    # be stacked, wrapped or paired with labels outside target.
+                    # Only an empty target authorizes constructing that layout.
+                    record.update(status='unchanged', reason='existing_improper_fraction_layout_preserved')
+                    continue
                 if wholes>1 and whole_gap==0:
                     whole_gap=min(h*.2,w/(wholes*10))
                 unit=spec.get('_shared_unit',(w-(wholes-1)*whole_gap)/wholes)
