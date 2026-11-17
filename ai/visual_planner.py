@@ -1917,6 +1917,7 @@ def record_svg_stages(stages: Mapping[str, str], **metadata: Any) -> None:
 def validate_visual_candidate(
     payload: dict[str, Any],
     hint_level: int = 0,
+    *, problem_text: str = "", previous_measurement=None,
 ) -> dict[str, Any]:
     """Normalize Tutor SVG and complete only explicitly supplied local geometry.
 
@@ -1934,7 +1935,22 @@ def validate_visual_candidate(
 
     svg = str((normalized.get("visual_data") or {}).get("svg") or "")
     diagnostics = []
-    repaired, actions = _complete_local_geometry(svg, payload.get("local_geometry"), diagnostics)
+    from ai.measured_diagrams import KINDS, complete_measurement
+    descriptors = payload.get("local_geometry") or []
+    measured = [item for item in descriptors if isinstance(item, dict) and item.get("kind") in KINDS]
+    if measured or payload.get("representation_type") in KINDS:
+        try:
+            if len(measured) != 1:
+                raise ValueError("one scoped measurement descriptor is required")
+            repaired, fingerprint = complete_measurement(svg, measured[0], problem_text, previous_measurement)
+            normalized["measurement"] = fingerprint
+            actions = [measured[0]["kind"]]
+            diagnostics.append({"kind": actions[0], "status": "applied"})
+        except (TypeError, ValueError, KeyError, ArithmeticError, ElementTree.ParseError) as exc:
+            record_svg_stages({"candidate_input": svg}, outcome="measurement_rejected", reason=str(exc))
+            return {**_safe_no_visual(str(exc)), "measurement_rejected": True}
+    else:
+        repaired, actions = _complete_local_geometry(svg, descriptors, diagnostics)
     if any(d.get('kind') == 'prism_layers' and d.get('status') == 'invalid' for d in diagnostics):
         return _safe_no_visual("Incomplete prism layer geometry.")
     normalized["visual_data"]["svg"] = _clean_svg(repaired)

@@ -3628,6 +3628,7 @@ def _reference_visual_history(history, problem_text):
             continue
         visuals.append({
             "svg": svg,
+            "measurement": message.get("measurement"),
             "representation_type": message.get("representation_type") or message.get("template") or "",
             "visual_variant_id": message.get("visual_variant_id") or "",
             "visual_summary": message.get("visual_summary") or data.get("caption") or message.get("representation_type") or "",
@@ -7043,7 +7044,11 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
                            "reason": "No visual requested or recommended."}
         if visual_plan is None and free_mode_visual_turn:
             raw_candidate = response_payload.get("tutor_visual_output") or {}
-            candidate = validate_visual_candidate(raw_candidate, hint_level=current_hint_level)
+            verified_reference = next((item for item in reversed(reference_history) if item.get("measurement")), None)
+            candidate = validate_visual_candidate(
+                raw_candidate, hint_level=current_hint_level, problem_text=visual_user_text,
+                previous_measurement=verified_reference["measurement"] if verified_reference else None,
+            )
             if candidate.get("needs_visual"):
                 svg = (candidate.get("visual_data") or {}).get("svg", "")
                 repeated = any(_same_svg_content(svg, item["svg"]) for item in reference_history)
@@ -7066,6 +7071,20 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
                 "disclosure_gate": candidate.get("disclosure_gate"),
                 "shown_count": len(reference_history),
             }, flush=True)
+            if visual_plan is None and candidate.get("measurement_rejected"):
+                visual_plan = candidate
+                if verified_reference:
+                    note = "The new drawing did not pass the math check. Here is the previous checked diagram."
+                    if "chinese" in str(language_preference).lower():
+                        note += "\n\n新图未通过数学核对，这里沿用上一次核对过的图。"
+                    elif "spanish" in str(language_preference).lower():
+                        note += "\n\nEl nuevo dibujo no pasó la comprobación. Se muestra el diagrama anterior ya verificado."
+                    visual_plan = {"needs_visual": True, "visual_type": "llm_svg",
+                                   "visual_data": {"svg": verified_reference["svg"], "caption": note},
+                                   "measurement": verified_reference["measurement"],
+                                   "representation_type": verified_reference["representation_type"],
+                                   "visual_summary": note, "generated_by": "Previously verified drawing",
+                                   "reuse_note": note}
             if visual_plan is None:
                 # Local only: do not enter the representation selector or SVG LLM again.
                 visual_plan = _freeform_visual_fallback()
@@ -7219,6 +7238,8 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
 
     if free_mode_visual_turn:
         answer = _hint_for_selected_visual(answer, response_payload, visual_plan)
+        if visual_plan.get("reuse_note") and visual_plan.get("needs_visual"):
+            answer += "\n\n" + visual_plan["reuse_note"]
 
     _reply_turn_stage("message_assembly")
     timings["visual_plan"] = time.perf_counter() - t0
@@ -7375,6 +7396,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
         "visual_type": visual_type,
         "visual_data": visual_data,
         "visual_variant_id": visual_plan.get("visual_variant_id", ""),
+        "measurement": visual_plan.get("measurement"),
         "visual_representation_hint": tutor_visual_representation,
         "visual_summary": visual_plan.get("visual_summary", ""),
         "visual_problem_text": visual_user_text,

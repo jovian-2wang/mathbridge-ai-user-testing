@@ -1414,6 +1414,36 @@ original diagram. Existing local repair does not infer missing mathematical
 facts or rewrite an entire scene. These instructions replace generic object
 substitution; they are part of the original Tutor call, not a checking call.
 """
+        system += """
+MEASURED DRAWINGS (same Tutor response). For an explicit task to draw equal-unit
+ratio tapes, add given fractions with strips, place given values on a specified
+number line, or graph a known proportional rate over a given domain, use one
+corresponding local_geometry descriptor: ratio_units, fraction_addends,
+axis_marks or rate_segment. Set representation_type to the same kind. This
+specific handoff takes priority over the older optional repair descriptors.
+Use it on the first turn AND on same-family redraws. Apply it only when the
+quantities below are numeric literals given by the active student problem.
+For unrelated pictures or an unknown point, rate or domain, use the usual SVG.
+Place ONE plain direct child <g id="..."></g> inside the SVG. Its id must match
+target_id. Reserve a generous box in the SVG for the complete mathematical
+diagram. Local code draws its marks, measurements and labels. Outside the
+group draw only a short heading or nonoverlapping explanatory text. Do not
+redraw any part of the diagram elsewhere. Do not leave the SVG string empty.
+Supply inputs in original problem order, with value as the original numeric
+literal (keep a fraction as a/b), a short quantity label and a readable solid
+fill, preserving requested colors. ratio_units takes all the compared counts.
+fraction_addends takes the original addends, never their sum or equivalent
+denominators. axis_marks takes ALL values to be placed, plus minimum and
+maximum copied from the stated interval. rate_segment takes just the rate in
+inputs, plus the two DOMAIN endpoints and the named x and y axes with units.
+Graph the entire requested relationship even when the tutor leaves the numeric
+conclusion for the learner. A supplied value must be visibly marked on an axis.
+For strips and number lines choose orientation=horizontal or vertical. For a
+graph keep the named axes. guides=true enables common partitions on fraction
+strips, unit markers on tapes, subdivision ticks on a number line or plot grid
+lines. Choose the placement, orientation, guides and explanatory focus to suit
+the drawing and earlier views. Describe only the layout you actually requested.
+"""
         system += (
             "\nLOCAL GEOMETRY HANDOFF (same response, no extra candidates):\n"
             "Include local_geometry for supported known structures; use [] when no reliable descriptor applies. "
@@ -2203,6 +2233,17 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
                               "ticks": array(obj({"value": number, "tick_id": string,
                                                   "label_id": string, "connector_ids": strings}))},
     }
+    from ai.measured_diagrams import KINDS
+    for kind in sorted(KINDS):
+        fields = {"box": box, "inputs": array(obj({"value": string, "label": string, "fill": string})),
+                  "guides": boolean}
+        if kind != "rate_segment":
+            fields["orientation"] = {"type": "string", "enum": ["horizontal", "vertical"]}
+        if kind in {"axis_marks", "rate_segment"}:
+            fields.update(minimum=string, maximum=string)
+        if kind == "rate_segment":
+            fields.update(x_label=string, y_label=string)
+        geometry[kind] = fields
     for kind, properties in geometry.items():
         definitions[kind] = obj({"kind": {"type": "string", "enum": [kind]},
                                  "target_id": string, **properties})
