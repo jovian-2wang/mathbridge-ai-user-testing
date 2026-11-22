@@ -14,6 +14,9 @@ from ui import (
     student,
     teacher,
 )
+from runtime_release import log_loaded_release
+
+log_loaded_release(student)
 
 
 VIEW_LABELS = {

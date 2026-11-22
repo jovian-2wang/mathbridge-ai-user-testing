@@ -140,3 +140,11 @@ SVG history entries are skipped. The Streamlit integration test now starts
 with an earlier displayed image to cover this repeated-request failure.
 Validation: 28 tests plus 3 construction subtests passed.
 
+Production logs confirmed fresh Tutor SVG (2,162 characters) was discarded by
+the previous metadata-only reuse branch even after GitHub pull events. A
+dependency-manifest refresh requests a complete Cloud deployment refresh.
+`MATHBRIDGE_RELEASE` now records a release tag, source checksum and checks of
+the loaded Student module (reuse helper present, legacy empty-SVG warning
+absent), once per process. This is server-log-only and includes no settings,
+credentials, or student content. Pull success alone is not runtime validation.
+
