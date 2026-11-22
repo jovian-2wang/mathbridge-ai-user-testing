@@ -4862,7 +4862,10 @@ def _render_svg(svg: str, height: int = 360, representation_type: str = "", repr
     # Keep the whole diagram available; the reading view scales the same SVG
     # uniformly inside a two-axis scroll region, without editing its contents.
     document = (
-        '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden}'
+        '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}'
+        'body{box-sizing:border-box;padding:8px}'
+        '[data-mathbridge-overview]{box-sizing:border-box;max-width:100%;min-width:0}'
+        '[data-mathbridge-overview][data-raster-original]{background:white;border:1px solid #d5e0e8; border-radius:12px;padding:10px}'
         'body>svg,[data-mathbridge-overview]>svg{display:block;margin-inline:auto;'
         'width:100% !important;height:100% !important;max-width:100%}'
         '[data-mathbridge-controls]{display:flex;flex-wrap:wrap;gap:8px;padding:4px 0 8px;'
@@ -4899,6 +4902,23 @@ def _render_svg(svg: str, height: int = 360, representation_type: str = "", repr
     view = {x:view.x, y:view.y, width:view.width, height:view.height};
     svg.dataset.mathbridgeDiagram = '';
     svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    // Presentation only: remove a full white canvas, never white shapes or
+    // the pixels of an authored image. The stored/reference SVG is unchanged.
+    svg.style.background = 'transparent';
+    const hasRaster = Boolean(svg.querySelector('image'));
+    if (!hasRaster) {
+        for (const rect of Array.from(svg.children).filter(el => el.localName === 'rect')) {
+            const coordinate = (length, extent) => length.baseVal.unitType === 2
+                ? length.baseVal.valueInSpecifiedUnits * extent / 100 : length.baseVal.value;
+            const x=coordinate(rect.x,view.width), y=coordinate(rect.y,view.height);
+            const w=coordinate(rect.width,view.width), h=coordinate(rect.height,view.height);
+            if (Math.abs(x-view.x)<0.5 && Math.abs(y-view.y)<0.5 &&
+                w>=view.width-0.5 && h>=view.height-0.5 &&
+                getComputedStyle(rect).fill === 'rgb(255, 255, 255)') {
+                rect.style.fill='transparent';
+            }
+        }
+    }
     document.documentElement.style.height = 'auto';
     document.body.style.height = 'auto';
     const controls = document.createElement('div');
@@ -4913,6 +4933,7 @@ def _render_svg(svg: str, height: int = 360, representation_type: str = "", repr
     controls.append(whole, read);
     const overview = document.createElement('div');
     overview.dataset.mathbridgeOverview = '';
+    if (hasRaster) overview.dataset.rasterOriginal = '';
     const viewport = document.createElement('div');
     viewport.dataset.mathbridgeViewport = '';
     const detail = document.createElement('img');
@@ -5058,8 +5079,11 @@ def _render_svg(svg: str, height: int = 360, representation_type: str = "", repr
     function syncFrame() {
         const frame = window.frameElement;
         if (!frame) return;
-        const height = Math.ceil(document.body.getBoundingClientRect().height);
+        const height = Math.ceil(document.body.getBoundingClientRect().height) + 2;
         if (height <= 0) return;
+        frame.style.width = '100%';
+        frame.style.maxWidth = '100%';
+        frame.style.display = 'block';
         frame.style.height = `${height}px`;
         frame.setAttribute('height', String(height));
         const container = frame.closest('[data-testid="stElementContainer"], .element-container');
@@ -5069,7 +5093,8 @@ def _render_svg(svg: str, height: int = 360, representation_type: str = "", repr
         }
     }
     function layout(reset = false, focus = null) {
-        const available = document.body.clientWidth;
+        const boxStyle = getComputedStyle(overview);
+        const available = overview.clientWidth - parseFloat(boxStyle.paddingLeft) - parseFloat(boxStyle.paddingRight);
         if (available <= 0) return;
         const fitWidth = Math.min(available, view.width);
         if (fractionState) {

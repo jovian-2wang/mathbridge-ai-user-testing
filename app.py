@@ -654,8 +654,17 @@ elif view == "student":
         background: color-mix(in srgb, var(--st-background-color, Canvas) 82%, #71bc80);
     }
     [data-testid="stChatMessageContent"] {
+        flex: 1 1 0%;
+        width: 0;
         min-width: 0;
+        max-width: 100%;
         overflow-wrap: anywhere;
+    }
+    [data-testid="stChatMessageContent"] iframe {
+        display: block;
+        width: 100% !important;
+        max-width: 100%;
+        background: transparent;
     }
     @container mathbridge-content (max-width: 42rem) {
         [data-testid="stChatMessage"] { width: 94%; }
