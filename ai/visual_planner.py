@@ -658,6 +658,7 @@ def _repair_svg_with_llm(
         "current_svg": current_svg,
         "current_caption": current_caption,
         "issues": issues,
+        "quality_requirements": FREE_LLM_VISUAL_QUALITY_CONTRACT["quality_gate"],
     }
 
     response = llm.invoke(
@@ -2088,6 +2089,7 @@ def plan_visual(
         "tutor_reply": tutor_reply,
         "curriculum_context": curriculum_context[:3000],
         "hint_level": hint_level,
+        "quality_requirements": FREE_LLM_VISUAL_QUALITY_CONTRACT["quality_gate"],
         "previous_visual_summaries": previous_summaries,
         "tutor_disclosure_policy": supplied_disclosure,
         "available_disclosure_relations": [

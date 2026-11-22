@@ -84,3 +84,18 @@ activating an unseen question from the selected type. The existing
 upstream `d06ba16` as well as this branch (two absent Supabase migration files,
 two visual fixture assertions and two source-string assertions). This change
 does not claim that upstream suite is passing.
+# Explicit picture requests
+
+The Course Mode drawing fallback receives the student's actual request in
+addition to the active problem and tutor reply. The existing drawing agent
+and its single repair pass receive the same numeric layout limits enforced
+by the shared quality gate. Canvas-sized background rectangles are excluded
+from the inner-shape label check, consistently with the gate's existing
+background detection; smaller mathematical rectangles retain that check.
+An explicit request that yields no checked visual now includes a visible
+failure message instead of silently returning only instructional prose.
+
+Regression validation: 13 tests across the representation quality gate,
+canvas-background cases, and course picker passed. A real drawing-agent call
+for `None, One, or Many?` produced an SVG passing the unchanged layout limits.
+

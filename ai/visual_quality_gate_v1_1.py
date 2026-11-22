@@ -1644,6 +1644,15 @@ def evaluate_visual_quality(
         rects = [
             item for item in geometries
             if item.get("tag") == "rect"
+            # A full-canvas background is not a labeled mathematical shape.
+            # Keep the same background distinction used by _non_background_rects.
+            and not (
+                vb
+                and all(_close(a, b) for a, b in zip(
+                    item.get("bbox") or (),
+                    (vb[0], vb[1], vb[0] + vb[2], vb[1] + vb[3]),
+                ))
+            )
         ]
 
         for node in texts:

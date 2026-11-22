@@ -7150,6 +7150,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
             if change_visual_request:
                 explicit_visual_fallback = plan_visual(
                     user_text=visual_user_text,
+                    student_message=user_text,
                     tutor_reply=answer,
                     curriculum_context=free_visual_curriculum_context,
                     hint_level=current_hint_level,
@@ -7192,6 +7193,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
             ):
                 explicit_visual_fallback = plan_visual(
                     user_text=visual_user_text,
+                    student_message=user_text,
                     tutor_reply=answer,
                     curriculum_context=retrieval.get(
                         "context",
@@ -7276,6 +7278,14 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
     visual_type = visual_plan.get("visual_type", "none")
     visual_data = visual_plan.get("visual_data", {})
     needs_visual = bool(visual_plan.get("needs_visual", False))
+
+    if explicit_visual_request and not needs_visual:
+        # A safe rejection must not look like a successful drawing request.
+        answer += (
+            "\n\nI couldn't produce a checked diagram for this request. "
+            "Please ask me to draw one specific numbered part, or describe "
+            "which quantities you want to see."
+        )
 
     if not isinstance(visual_data, dict):
         visual_data = {}
