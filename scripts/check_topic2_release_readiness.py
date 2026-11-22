@@ -26,7 +26,7 @@ for table,key,prefix in [
         report[table]={'imported':len(rows),'released':sum(r.get('teacher_review_status')=='approved' and r.get('runtime_enabled') is True for r in rows)}
         if table=='curriculum_source_tasks':
             report[table]['teacher_review_only']=sum((r.get('task_spec') or {}).get('grading_mode')=='teacher_review_only' for r in rows)
-            report[table]['with_validator']=sum(bool((r.get('task_spec') or {}).get('validator') or (r.get('task_spec') or {}).get('validator_spec')) for r in rows)
+            report[table]['with_validator']=sum(bool((r.get('task_spec') or {}).get('validator') or (r.get('task_spec') or {}).get('validator_spec') or (r.get('task_spec') or {}).get('action_contract')) for r in rows)
     except Exception as exc:
         report[table]={'status':'unavailable','code':str(getattr(exc,'code',type(exc).__name__))}
 try:

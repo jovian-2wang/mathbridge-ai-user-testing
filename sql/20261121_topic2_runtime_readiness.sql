@@ -22,7 +22,7 @@ from public.curriculum_runtime_source_tasks where source_task_id like 'G6.M1.T2.
 select t.source_task_id,t.canonical_title,
        t.teacher_review_status,t.runtime_enabled,
        t.task_spec->>'grading_mode' as grading_mode,
-       (t.task_spec ? 'validator' or t.task_spec ? 'validator_spec') as has_validator,
+       (t.task_spec ? 'validator' or t.task_spec ? 'validator_spec' or t.task_spec ? 'action_contract') as has_validator,
        (select count(*) from public.curriculum_source_task_evidence_rules r
          where r.source_task_id=t.source_task_id) as evidence_rule_count
 from public.curriculum_source_tasks t

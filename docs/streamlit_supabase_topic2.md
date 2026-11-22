@@ -41,6 +41,43 @@ vocabulary and configured visual behavior online before calling the topic live.
 
 ## Verification for this integration
 
+The source-checked scoring packet is generated with:
+
+```powershell
+python scripts/build_topic2_assessment_release.py --tasks PATH_TO_EXPORTED_TOPIC2_TASKS.json
+```
+
+It produces a private review table and `Topic2_评分审核与正式发布.sql` under
+`deliverables/topic2_assessment` (ignored by Git). The packet has 22 activities,
+125 required actions (46 fixed numeric checks and 79 open rubrics), 22 evidence
+rules, 110 reviewed hints and 14 vocabulary recognition checks. Open rubrics
+use the existing Tutor's exact-quote evidence mechanism; numeric results cannot
+be overridden by a model. No percentage-score interface is claimed. Physical
+drawings require a sufficient textual description or teacher review.
+
+Review crosschecks use the student edition G6_R029 printed pp.98-151 and the
+corresponding teacher edition G6_R038 PDF pages recorded per task. The complex
+angle diagram has two unknown 45-degree angles; the printed 35-degree angle is
+a given. Student-created measurement tasks have no fixed answer. The second
+trapezoid uses the diagram's 3-inch height, resolving a typo in the teacher's
+worked-expression text. Full teacher pages are never student-facing assets.
+
+Executing the generated SQL is the release action. Its transaction refuses
+changed task prompts, hint text, vocabulary definitions and conflicting scoring
+rules. It updates only the scoped Topic 2 records and referenced skills/assets,
+and verifies 22 runtime tasks/rules, 110 hints, 14 visuals and 58 vocabulary links
+before committing. It also aligns the existing evidence writer's storage:
+`gap_summary` JSONB and nullable correctness for partial/ambiguous attempts.
+Only the existing `service_role` backend receives necessary table permissions.
+It creates no public-access policy and writes no student attempts.
+
+`tests/test_topic2_assessment.py` checks exact arithmetic, units, equivalent
+fractions, subpart binding, open-evidence quoting and the composite angle key.
+The release SQL is tested in disposable PostgreSQL for success, idempotence,
+full rollback and preserving changed content. Two real Tutor calls verify a
+complete correct first-activity response and rejection of an incorrect one;
+this is not a claim that every possible open response has been exhaustively tested.
+
 `tests/test_course_type_picker.py` covers release-only metadata discovery and
 activating an unseen question from the selected type. The existing
 `tests/test_source_task_runtime.py` suite has six pre-existing failures on
