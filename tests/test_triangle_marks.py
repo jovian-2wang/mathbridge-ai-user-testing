@@ -1,0 +1,109 @@
+import math
+import unittest
+from xml.etree import ElementTree as ET
+from unittest.mock import patch
+
+from ai.triangle_marks import complete_triangle, NS
+from ai.visual_planner import _clean_svg, validate_visual_candidate
+
+
+class TriangleMarkTests(unittest.TestCase):
+    def spec(self, **kwargs):
+        return {'kind': 'triangle_marks', 'target_id': 'triangle',
+                'vertices': [{'x':180,'y':70},{'x':100,'y':70+80*math.sqrt(3)},
+                             {'x':260,'y':70+80*math.sqrt(3)}],
+                'fill':'#DBEAFE','angle_marks':[], 'side_marks':[],
+                'right_vertices':[], **kwargs}
+
+    def test_equal_angle_arcs_are_centered_at_their_vertices(self):
+        spec=self.spec(angle_marks=[{'vertex':i,'count':1,'radius':16} for i in range(3)])
+        group=ET.Element(NS+'g',id='triangle')
+        complete_triangle(group,spec,(0,0,720,480))
+        paths=group.findall(NS+'path')
+        self.assertEqual(len(paths),3)
+        for i,path in enumerate(paths):
+            pieces=path.get('d').split()
+            start=(float(pieces[1]),float(pieces[2]))
+            end=(float(pieces[-2]),float(pieces[-1]))
+            v=spec['vertices'][i]; vertex=(v['x'],v['y'])
+            self.assertAlmostEqual(math.dist(vertex,start),16,places=3)
+            self.assertAlmostEqual(math.dist(vertex,end),16,places=3)
+
+    def test_false_equal_angle_marks_are_rejected_atomically(self):
+        group=ET.Element(NS+'g',id='triangle')
+        spec=self.spec(vertices=[{'x':100,'y':80},{'x':100,'y':220},{'x':260,'y':220}],
+                       angle_marks=[{'vertex':i,'count':1,'radius':16} for i in range(3)])
+        with self.assertRaisesRegex(ValueError,'contradict'):
+            complete_triangle(group,spec,(0,0,720,480))
+        self.assertEqual(len(group),0)
+
+    def test_different_arc_counts_cannot_claim_equal_angles_differ(self):
+        group=ET.Element(NS+'g',id='triangle')
+        spec=self.spec(angle_marks=[{'vertex':i,'count':i+1,'radius':16} for i in range(3)])
+        with self.assertRaisesRegex(ValueError,'distinct marks'):
+            complete_triangle(group,spec,(0,0,720,480))
+
+    def test_right_marker_requires_perpendicular_actual_edges(self):
+        group=ET.Element(NS+'g',id='triangle')
+        with self.assertRaisesRegex(ValueError,'right-angle'):
+            complete_triangle(group,self.spec(right_vertices=[0]),(0,0,720,480))
+        spec=self.spec(vertices=[{'x':100,'y':80},{'x':100,'y':220},{'x':260,'y':220}],right_vertices=[1])
+        complete_triangle(group,spec,(0,0,720,480))
+        self.assertEqual(len(group.findall(NS+'polyline')),1)
+
+    def test_equal_side_marks_must_match_actual_lengths(self):
+        group=ET.Element(NS+'g',id='triangle')
+        spec=self.spec(vertices=[{'x':200,'y':70},{'x':130,'y':200},{'x':270,'y':200}],
+                       side_marks=[{'side':0,'count':1},{'side':2,'count':1}])
+        complete_triangle(group,spec,(0,0,720,480))
+        self.assertEqual(len(group.findall(NS+'line')),2)
+        with self.assertRaisesRegex(ValueError,'contradict'):
+            complete_triangle(ET.Element(NS+'g',id='triangle'),
+                              {**spec,'side_marks':[{'side':0,'count':1},{'side':1,'count':1}]},(0,0,720,480))
+
+    def test_explicit_example_construction_is_exact(self):
+        for kind in ('equilateral','isosceles','right'):
+            with self.subTest(kind=kind):
+                group=ET.Element(NS+'g',id='triangle')
+                spec=self.spec(construction=kind,
+                               vertices=[{'x':180,'y':65},{'x':125,'y':165},{'x':235,'y':165}],
+                               angle_marks=[{'vertex':i,'count':1,'radius':16} for i in range(3)] if kind=='equilateral' else [],
+                               side_marks=[{'side':0,'count':1},{'side':2,'count':1}] if kind=='isosceles' else [],
+                               right_vertices=[2] if kind=='right' else [])
+                complete_triangle(group,spec,(0,0,720,480))
+                pts=[tuple(map(float,p.split(','))) for p in group.find(NS+'polygon').get('points').split()]
+                if kind=='equilateral':
+                    sides=[math.dist(pts[i],pts[(i+1)%3]) for i in range(3)]
+                    self.assertLess(max(sides)-min(sides),.001)
+                if kind=='right':
+                    a,b,c=pts[2],pts[0],pts[1]
+                    self.assertAlmostEqual((b[0]-a[0])*(c[0]-a[0])+(b[1]-a[1])*(c[1]-a[1]),0)
+
+    def test_text_does_not_inherit_geometry_outline(self):
+        svg='<svg viewBox="0 0 720 480"><g stroke="black" stroke-width="4"><text x="100" y="40">Angle clue</text></g></svg>'
+        text=ET.fromstring(_clean_svg(svg)).find('.//'+NS+'text')
+        self.assertEqual(text.get('stroke'),'none')
+
+    def test_angle_constructed_example_preserves_declared_angles(self):
+        group=ET.Element(NS+'g',id='triangle')
+        spec=self.spec(construction='angles',angle_degrees=[40,60,80],
+                       angle_marks=[{'vertex':i,'count':i+1,'radius':12} for i in range(3)])
+        complete_triangle(group,spec,(0,0,720,480))
+        pts=[tuple(map(float,p.split(','))) for p in group.find(NS+'polygon').get('points').split()]
+        for i,expected in enumerate([40,60,80]):
+            v,a,b=pts[i],pts[(i+1)%3],pts[(i+2)%3]
+            dot=(a[0]-v[0])*(b[0]-v[0])+(a[1]-v[1])*(b[1]-v[1])
+            angle=math.degrees(math.acos(dot/math.dist(v,a)/math.dist(v,b)))
+            self.assertAlmostEqual(angle,expected,places=3)
+
+    def test_invalid_triangle_is_not_published_by_tutor_handoff(self):
+        spec=self.spec(right_vertices=[0])
+        with patch('ai.visual_planner.record_svg_stages'):
+            result=validate_visual_candidate({'show_visual':True,
+                'svg':'<svg viewBox="0 0 720 480"><g id="triangle"></g></svg>',
+                'local_geometry':[spec]})
+        self.assertFalse(result['needs_visual'])
+
+
+if __name__=='__main__':
+    unittest.main()

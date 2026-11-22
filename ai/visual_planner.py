@@ -543,6 +543,14 @@ def _clean_svg(svg: str) -> str:
             flags=re.IGNORECASE,
         )
 
+    # Geometry groups often carry an outline. SVG text inherits that outline
+    # unless it opts out, turning small labels into illegible black blobs.
+    def text_ink(match):
+        tag = match.group(0)
+        if re.search(r'\bstroke\s*[=:]', tag, re.IGNORECASE):
+            return tag
+        return tag[:-1] + ' stroke="none">'
+    svg = re.sub(r'<text\b[^>]*>', text_ink, svg, flags=re.IGNORECASE)
     return _repair_text_coordinate_words(svg.strip())
 
 def _extract_svg_text_nodes(svg: str) -> list[dict]:
@@ -949,6 +957,18 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
         kind = spec.get('kind')
         record = {"kind": kind, "target_id": ident, "status": "skipped", "reason": "unsupported_or_invalid_metadata"}
         diagnostics.append(record)
+        if kind == 'triangle_marks':
+            nodes = by_id.get(ident, []) if isinstance(ident, str) else []
+            try:
+                if len(nodes) != 1 or nodes[0].tag != ns+'g' or ident in unsafe_ids:
+                    raise ValueError('missing or transformed triangle group')
+                from ai.triangle_marks import complete_triangle
+                complete_triangle(nodes[0], spec, (vx,vy,vw,vh))
+                actions.append('triangle_marks')
+                record.update(status='applied', reason='vertex_grounded_marks')
+            except (ValueError, KeyError, TypeError, OverflowError) as exc:
+                record.update(status='invalid', reason=str(exc))
+            continue
         if kind == 'prism_layers':
             nodes = by_id.get(ident, []) if isinstance(ident, str) else []
             try:
@@ -1954,6 +1974,8 @@ def validate_visual_candidate(
         repaired, actions = _complete_local_geometry(svg, descriptors, diagnostics)
     if any(d.get('kind') == 'prism_layers' and d.get('status') == 'invalid' for d in diagnostics):
         return _safe_no_visual("Incomplete prism layer geometry.")
+    if any(d.get('kind') == 'triangle_marks' and d.get('status') == 'invalid' for d in diagnostics):
+        return _safe_no_visual("Triangle markings did not match the supplied geometry.")
     normalized["visual_data"]["svg"] = _clean_svg(repaired)
     record_svg_stages({
         "candidate_input": str(payload.get("svg") or ""),

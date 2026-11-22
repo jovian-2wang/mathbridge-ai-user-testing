@@ -1450,6 +1450,28 @@ the drawing and earlier views. Describe only the layout you actually requested.
             "Include local_geometry for supported known structures; use [] when no reliable descriptor applies. "
             "Every descriptor MUST contain kind with exactly the schema name below and target_id. For geometry groups, target_id identifies one SVG group with only an id attribute and no ancestor transform; the label and number-line schemas below explicitly identify text or line elements instead. "
             "All values must describe this actual SVG and the current problem; field names below are a schema, not fixed values. "
+            "For triangle angle arcs, equal-side ticks, or a right-angle marker, use kind='triangle_marks' "
+            "with an EMPTY dedicated <g id='...'></g> in the SVG. Supply vertices as three {x,y} objects in perimeter order, "
+            "fill as a hex color, angle_marks as {vertex:0/1/2,count:1/2/3,radius:number}, "
+            "side_marks as {side:0/1/2,count:1/2/3} where side i joins vertex i to (i+1)%3, and right_vertices as indices. "
+            "Use empty arrays when a mark is not needed. Local code draws this triangle and places each arc at its actual vertex. "
+            "Set construction='equilateral', 'isosceles', or 'right' for an ILLUSTRATIVE example of that class; "
+            "the local renderer fits the exact class inside the rectangle bounded by vertices. For equilateral/isosceles, "
+            "vertex 0 is the upper apex and vertices 1/2 are the lower left/right. For right, right_vertices selects the right corner. "
+            "Use construction='from_vertices' for supplied measured figures or arbitrary triangles; those vertices must already be correct "
+            "and are never adjusted to force a given measurement. Do not use schematic construction to replace a supplied measured figure. "
+            "Matching mark counts assert equal angles or equal side lengths; choose vertices that actually satisfy those equalities. "
+            "Different mark counts must correspond to genuinely different measures: do not put different angle-arc counts "
+            "on the equal base angles of an isosceles triangle. For a three-distinct-angle example choose visibly scalene vertices, "
+            "using construction='angles' and angle_degrees with three distinct illustrative angles summing to 180; "
+            "local code uses those angles to construct the exact triangle within the vertices' bounding rectangle. "
+            "The angle order is vertex 0, 1, 2. These construction angles need not be printed or disclose an exercise's unknown answer. "
+            "Use angle_degrees=null for other constructions. Do not approximate a scalene example with nearly isosceles vertices. "
+            "A right-angle marker requires perpendicular sides. Do not draw loose arches across a triangle or duplicate the owned geometry. "
+            "Keep figure labels outside the owned group in separate reserved label bands; use one short label per figure. "
+            "For multiple figures reserve distinct nonoverlapping cells with at least 40px between shape bounds and the next row's labels. "
+            "Never put repeated 'angle clue' text or instructional sentences below each figure; put explanations in caption instead. "
+            "All ordinary text must use stroke='none', one x and one y position, and no letter-spacing or per-character coordinates. "
             "For every 3D stack showing equal layers, supply kind='prism_layers', target_id, count "
             "(actual number of layers), height (total downward height in SVG pixels), and top_grid. "
             "Draw ONLY one filled and outlined top polygon inside the target g; its four corners "
@@ -2203,6 +2225,15 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
     comparison = {"comparison_id": optional(string)}
     # These are precisely the descriptors accepted by the existing repair path.
     geometry = {
+        "triangle_marks": {
+            "vertices": array(obj({"x": number, "y": number})),
+            "construction": {"type": "string", "enum": ["from_vertices", "equilateral", "isosceles", "right", "angles"]},
+            "angle_degrees": optional(array(number)),
+            "fill": string,
+            "angle_marks": array(obj({"vertex": integer, "count": integer, "radius": number})),
+            "side_marks": array(obj({"side": integer, "count": integer})),
+            "right_vertices": array(integer),
+        },
         "prism_layers": {"count": integer, "height": number, "top_grid": optional(obj({
             "along_first_edge": integer, "along_second_edge": integer}))},
         "object_slot_layout": {

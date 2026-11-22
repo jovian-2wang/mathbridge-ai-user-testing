@@ -112,3 +112,17 @@ call for the triangle interior-angle activity produced a usable 1,205-character
 SVG accepted by the existing normalization/disclosure path. Production browser
 verification is required separately.
 
+Triangle comparison diagrams use the same scoped `local_geometry` handoff:
+the Tutor owns layout, examples, labels and colors; `triangle_marks` owns only
+an explicitly empty triangle group. Arcs are centered on the actual vertices,
+side ticks cross the actual sides, and right-angle marks require perpendicular
+edges. Equality marks are checked against computed angles/lengths. Explicit
+schematic constructions fit equilateral, isosceles, right, or angle-defined
+examples into the requested envelope; measured `from_vertices` figures are
+never adjusted to force a measurement. Invalid metadata fails closed.
+Ordinary SVG text opts out of inherited geometry outlines to prevent thick,
+illegible labels. Prompt guidance reserves label bands and keeps prose in the
+caption. Validation: 25 focused tests and 3 construction subtests passed; a
+real Tutor comparison response produced 8 locally completed triangles, whose
+PNG rendering was visually inspected for markings and spacing.
+
