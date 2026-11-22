@@ -3696,6 +3696,8 @@ def _hint_for_selected_visual(answer, response_payload, visual_plan):
     Keep neutral/validated feedback for fallback, missing images and answer
     attempts. No keyword substitution, inference from SVG, or model call.
     """
+    if visual_plan.get("reference_variant_rejected") and not response_payload.get("is_answer_attempt"):
+        return "Here is the course diagram. Use its given labels and relationships to explore the activity."
     if (not visual_plan.get("needs_visual")
             or visual_plan.get("generated_by") != "LLM Tutor SVG"
             or response_payload.get("is_answer_attempt")

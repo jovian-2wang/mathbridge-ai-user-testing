@@ -95,6 +95,10 @@ class CourseReferenceFlowTests(unittest.TestCase):
             result=course_reference_plan(TASK,ORIGINAL,HISTORY,{})
         self.assertEqual(result['visual_data']['svg'],SVG)
         self.assertEqual(result['reference_semantic_issues'],['Missing source edge.'])
+        from ui.student import _hint_for_selected_visual
+        self.assertNotIn('new red edge',_hint_for_selected_visual('The new red edge...',{},result))
+        self.assertEqual(_hint_for_selected_visual('Validated answer feedback',{'is_answer_attempt':True},result),
+                         'Validated answer feedback')
 
     def test_raster_reading_is_explicit_and_does_not_modify_source_svg(self):
         from ui.student import _render_svg
