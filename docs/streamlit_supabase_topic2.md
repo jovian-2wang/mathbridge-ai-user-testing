@@ -84,6 +84,7 @@ activating an unseen question from the selected type. The existing
 upstream `d06ba16` as well as this branch (two absent Supabase migration files,
 two visual fixture assertions and two source-string assertions). This change
 does not claim that upstream suite is passing.
+
 # Explicit picture requests
 
 The Course Mode drawing fallback receives the student's actual request in
@@ -98,4 +99,16 @@ failure message instead of silently returning only instructional prose.
 Regression validation: 13 tests across the representation quality gate,
 canvas-background cases, and course picker passed. A real drawing-agent call
 for `None, One, or Many?` produced an SVG passing the unchanged layout limits.
+
+Course tasks without an authored Visual Contract now explicitly enable the
+existing same-response Tutor SVG/local-geometry handoff for picture requests.
+The UI consumes that accepted SVG before the legacy second-call fallback;
+authored contracts remain authoritative. The course response, action evidence,
+and grading mode remain Course Mode. This closes the earlier mismatch where
+the prompt disabled all Tutor SVG output even for courses with no visual.
+Validation: 16 focused tests passed, including an actual Streamlit reply that
+persists the Tutor SVG without calling the separate drawing agent. A real Tutor
+call for the triangle interior-angle activity produced a usable 1,205-character
+SVG accepted by the existing normalization/disclosure path. Production browser
+verification is required separately.
 

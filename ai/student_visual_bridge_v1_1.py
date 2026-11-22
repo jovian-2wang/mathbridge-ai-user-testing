@@ -26,6 +26,12 @@ from ai.visual_representation_selector import (
     select_visual_representation,
 )
 from ai.visual_disclosure_gate_v1 import inspect_rendered_visual
+from ai.visual_contract_v1_1 import task_visual_contracts
+
+
+def course_tutor_svg_allowed(task: Mapping[str, Any] | None) -> bool:
+    """A course without an authored visual may use the existing Tutor SVG flow."""
+    return bool(task is not None and not task_visual_contracts(task))
 
 
 def build_visual_runtime_state(
@@ -481,6 +487,7 @@ def resolve_student_visual(
 
 
 __all__ = [
+    "course_tutor_svg_allowed",
     "build_visual_runtime_state",
     "resolve_student_visual",
 ]

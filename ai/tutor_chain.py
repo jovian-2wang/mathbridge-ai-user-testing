@@ -1229,7 +1229,8 @@ def _build_messages(
             "do not treat this as an answer attempt or as permission to reveal "
             "the answer."
         )
-    if support_context.get("free_mode_visual_svg_enabled"):
+    if (support_context.get("free_mode_visual_svg_enabled")
+            or support_context.get("course_mode_visual_svg_enabled")):
         visual_requested = bool(
             support_context.get("free_mode_visual_svg_requested")
         )

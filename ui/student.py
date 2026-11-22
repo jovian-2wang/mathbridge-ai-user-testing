@@ -30,6 +30,7 @@ from ai.visual_planner import plan_visual, validate_visual_candidate
 from ai.visual_renderer import create_visual
 from ai.student_visual_bridge_v1_1 import (
     build_visual_runtime_state,
+    course_tutor_svg_allowed,
     resolve_student_visual,
 )
 from ai.approved_visual_runtime_v1_1 import execute_task_asset_only_v1_1
@@ -6317,10 +6318,11 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
             and not post_solve_deepen_turn
         )
         reference_free_mode = bool(not active_source_task and not st.session_state.get("course_mode", False))
+        course_svg_fallback = course_tutor_svg_allowed(active_source_task)
         reference_problem = current_problem_text or previous_problem_text or user_text
         reference_history = (
             _reference_visual_history(st.session_state.get("chat_history", []), reference_problem)
-            if reference_free_mode and not is_new_problem_turn else []
+            if (reference_free_mode or course_svg_fallback) and not is_new_problem_turn else []
         )
         reference_original_plan = {}
         reference_task = random_curriculum_bridge.get("task") if (
@@ -6347,6 +6349,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
                 "same_problem_followup": same_problem_followup,
                 "free_hint_guidance": not st.session_state.get("course_mode", False),
                 "free_mode_visual_svg_enabled": reference_free_mode,
+                "course_mode_visual_svg_enabled": bool(course_svg_fallback and (explicit_visual_request or change_visual_request)),
                 "free_mode_visual_svg_requested": bool(explicit_visual_request or change_visual_request or is_new_problem_turn),
                 "free_mode_visual_redraw_requested": bool(reference_history),
                 "free_mode_visual_reference": reference_context,
@@ -6797,7 +6800,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
         free_mode_disclosure_policy["answer_status"] = "withheld"
     free_mode_visual_policy = (
         _load_visual_representation_policy()
-        if free_mode_visual_turn
+        if free_mode_visual_turn or course_tutor_svg_allowed(active_source_task)
         else {}
     )
 
@@ -7141,6 +7144,26 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
                 or structured_visual_selection
             )
             and not visual_plan.get("visual_contract_attached")
+            and not visual_plan.get("needs_visual")
+        ):
+            # The Tutor already drew this requested diagram in its existing
+            # response. Consume that output before making a second drawing call.
+            raw_course_svg = response_payload.get("tutor_visual_output") or {}
+            course_svg = validate_visual_candidate(
+                raw_course_svg, hint_level=current_hint_level,
+                problem_text=visual_user_text,
+            ) if raw_course_svg.get("show_visual") else {}
+            if course_svg.get("needs_visual"):
+                visual_plan = enforce_free_mode_disclosure(
+                    course_svg, tutor_visual_disclosure,
+                    free_mode_visual_policy, fallback_to_scaffold=False,
+                )
+
+        if (
+            active_source_task
+            and (visual_support_needed or structured_visual_selection)
+            and not visual_plan.get("visual_contract_attached")
+            and not visual_plan.get("needs_visual")
         ):
             contextualization_context_for_visual = kwargs.get(
                 "contextualization_context",
@@ -7267,7 +7290,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
         )
         print("=================================================\n", flush=True)
 
-    if free_mode_visual_turn:
+    if free_mode_visual_turn or course_tutor_svg_allowed(active_source_task):
         answer = _hint_for_selected_visual(answer, response_payload, visual_plan)
         if visual_plan.get("reuse_note") and visual_plan.get("needs_visual"):
             answer += "\n\n" + visual_plan["reuse_note"]
