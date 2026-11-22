@@ -28,13 +28,13 @@ def source_crop(pdf, page, box):
 
 def angle_investigation():
     # Draw the supplied angles faithfully without labelling either answer.
-    body = '<rect width="760" height="360" fill="white"/>'
-    for x, left, right in [(45, 50, 40), (420, 25, 43)]:
+    body = '<rect width="1080" height="480" fill="white"/>'
+    for number, (x, left, right) in enumerate([(55, 50, 40), (405, 25, 43), (755, 50, 70)], 1):
         a, b = math.radians(left), math.radians(right)
         length = 280
         dx = length * math.tan(b) / (math.tan(a) + math.tan(b))
         height = dx * math.tan(a)
-        pts = [(x, 255), (x+length, 255), (x+dx, 255-height)]
+        pts = [(x, 380), (x+length, 380), (x+dx, 380-height)]
         # Verify actual polygon angles, independently of its labels.
         for i, expected in [(0, left), (1, right)]:
             p, q, r = pts[i], pts[(i+1) % 3], pts[(i+2) % 3]
@@ -44,11 +44,12 @@ def angle_investigation():
             assert abs(actual-expected) < 1e-8
         body += ('<polygon points="'+' '.join(f'{px:.4f},{py:.4f}' for px, py in pts)
                  +'" fill="#e4effa" stroke="#225d98" stroke-width="2.5"/>')
-        for tx, ty, label in [(x+12, 309, f'{left}°'), (x+length-12, 309, f'{right}°'),
-                               (x+dx, 255-height-22, '?')]:
+        for tx, ty, label in [(x+140, 60, 'Circuit '+['One','Two','Three'][number-1]),
+                               (x+12, 434, f'{left}°'), (x+length-12, 434, f'{right}°'),
+                               (x+dx, 380-height-22, '?')]:
             body += (f'<text x="{tx:.4f}" y="{ty:.4f}" text-anchor="middle" '
                      f'font-family="Arial" font-size="23" fill="#243a4a">{label}</text>')
-    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 360" role="img">'+body+'</svg>'
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 480" role="img">'+body+'</svg>'
 
 
 def build(pdf):
@@ -75,6 +76,10 @@ if __name__ == '__main__':
                    "'{visual_contract,asset,inline_svg}', to_jsonb($mb_figure$"+svg+
                    "$mb_figure$::text), true), updated_at=now() WHERE visual_id='"+vid+"';")
     sql.append('COMMIT;')
+    sql.insert(-1, "UPDATE public.curriculum_visuals SET payload=jsonb_set(payload, "
+               "'{visual_contract,quality_gate,allowed_extra_numeric_text}', "
+               "'[\"25\",\"40\",\"43\",\"50\",\"70\"]'::jsonb, true) "
+               "WHERE visual_id='G6.M1.T2.VISUAL.L2.A2_1';")
     Path('sql/20261122_topic2_figure_review_corrections.sql').write_text('\n'.join(sql), encoding='utf8')
     print('Built three Topic 2 figure corrections.')
 
