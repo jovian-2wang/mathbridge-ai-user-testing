@@ -380,7 +380,7 @@ def get_runtime_source_task_catalog() -> list[dict[str, Any]]:
     """Return the small, approval-gated task picker used by the student view."""
     rows = _read_rows(
         "curriculum_runtime_source_tasks",
-        "source_task_id,micro_skill_id,is_primary,sequence_in_skill,canonical_title,task_summary,student_page_start,student_page_end",
+        "source_task_id,lesson_id,micro_skill_id,is_primary,sequence_in_skill,canonical_title,task_summary,student_page_start,student_page_end",
         runtime=True,
     )
     seen: set[str] = set()
@@ -391,6 +391,22 @@ def get_runtime_source_task_catalog() -> list[dict[str, Any]]:
             seen.add(task_id)
             catalog.append(row)
     return catalog
+
+
+def get_runtime_course_types(catalog: list[dict[str, Any]]) -> dict[str, str]:
+    """Describe only lesson types that have released questions in the catalog."""
+    lesson_ids=sorted({str(row.get('lesson_id') or '') for row in catalog} - {''})
+    if not lesson_ids:
+        return {}
+    rows=_read_rows('curriculum_lessons','lesson_id,payload',ids=lesson_ids,id_column='lesson_id')
+    payloads={str(row['lesson_id']):row.get('payload') or {} for row in rows}
+    labels={}
+    for lesson_id in lesson_ids:
+        payload=payloads.get(lesson_id,{})
+        title=payload.get('lesson_title') or lesson_id
+        topic=payload.get('topic_title')
+        labels[lesson_id]=f'{topic} · {title}' if topic else str(title)
+    return labels
 
 
 def get_runtime_task_catalog() -> list[dict[str, Any]]:
@@ -1005,6 +1021,7 @@ __all__ = [
     "get_runtime_task_catalog",
     "get_runtime_task_graph",
     "get_runtime_source_task_catalog",
+    "get_runtime_course_types",
     "get_runtime_source_task_graph",
     "get_runtime_micro_skill",
     "get_runtime_learning_workflow",

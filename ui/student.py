@@ -75,6 +75,7 @@ from ai.contextualization import (
 from ai.source_task_repository import (
     get_runtime_source_task_catalog,
     get_runtime_source_task_graph,
+    get_runtime_course_types,
     record_source_task_answer_evidence,
 )
 from ui.voice_support import (
@@ -1940,6 +1941,34 @@ def _render_source_task_picker() -> dict | None:
     if not catalog:
         return None
 
+    try:
+        types=get_runtime_course_types(catalog)
+    except Exception:
+        st.error('The course types could not be loaded. Please try again.')
+        return None
+    if types:
+        lesson_id=st.selectbox('Problem type',list(types),format_func=types.get,
+                               key='course_problem_type')
+        if st.button('Get a practice question',type='primary',key='get_course_question'):
+            seen=set(st.session_state.get('seen_source_task_ids',[]))
+            choices=[row for row in catalog if row.get('lesson_id')==lesson_id
+                     and row['source_task_id'] not in seen]
+            if not choices:
+                st.info('You have tried all available questions in this type. Choose another type to continue.')
+                return None
+            selected=choices[0]
+            try:
+                graph=get_runtime_source_task_graph(str(selected['micro_skill_id']))
+            except Exception:
+                st.error('The question could not be loaded. Please try again.')
+                return None
+            task=next((row for row in graph if row['source_task_id']==selected['source_task_id']),None)
+            if task:
+                _activate_source_task(task)
+                st.session_state.course_switch_panel_open=False
+                st.rerun()
+        return _active_source_task()
+
     by_id = {
         str(row["source_task_id"]): row
         for row in catalog
@@ -2741,10 +2770,10 @@ def render():
             )
 
         else:
-            st.markdown(
-                "**📘 Math - Module 2: Ratios** &nbsp;&nbsp; "
-                "`Course Mode`"
-            )
+            current_task=_active_source_task() or {}
+            topic=str((current_task.get('task_spec') or {}).get('topic') or '')
+            heading=f'Math Course · {topic}' if topic else 'Math Course'
+            st.markdown(f'**📘 {heading}** &nbsp;&nbsp; `Course Mode`')
 
             switch_col, exit_col = st.columns(2)
 
