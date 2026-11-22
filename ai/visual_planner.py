@@ -1983,6 +1983,10 @@ def validate_visual_candidate(
     if any(d.get('kind') == 'prism_layers' and d.get('status') == 'invalid' for d in diagnostics):
         return _safe_no_visual("Incomplete prism layer geometry.")
     if any(d.get('kind') == 'triangle_marks' and d.get('status') == 'invalid' for d in diagnostics):
+        record_svg_stages({'candidate_input': str(payload.get('svg') or '')},
+                          outcome='triangle_rejected', local_geometry=descriptors,
+                          local_repair_diagnostics=diagnostics)
+        print('[TUTOR_TRIANGLE_REJECTED]', json.dumps(diagnostics), flush=True)
         return _safe_no_visual("Triangle markings did not match the supplied geometry.")
     normalized["visual_data"]["svg"] = _clean_svg(repaired)
     if not normalized["visual_data"]["svg"]:
@@ -2099,9 +2103,9 @@ def plan_visual(
         temperature=max(0.0, min(float(temperature), 1.0)),
         api_key=os.getenv("OPENAI_API_KEY"),
         # A compact SVG often takes longer than a text-only tutor response.
-        # Seven seconds was causing the visual call to silently fall back to a
-        # legacy template even when the tutor LLM itself was healthy.
-        timeout=12,
+        # Production Tutor traces take 20+ seconds for multi-figure SVGs.
+        # Allow the fallback a comparable budget, without SDK retries.
+        timeout=45,
         max_retries=0,
     )
 

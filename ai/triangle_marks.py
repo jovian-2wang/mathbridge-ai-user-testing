@@ -7,8 +7,20 @@ NS = '{http://www.w3.org/2000/svg}'
 
 
 def complete_triangle(group, spec, viewbox):
-    if set(group.attrib) != {'id'} or len(group):
-        raise ValueError('triangle requires an empty, dedicated group')
+    if set(group.attrib) != {'id'} or (group.text or '').strip():
+        raise ValueError('triangle requires a dedicated group')
+    if len(group):
+        # The model sometimes copies a previously completed illustrative group
+        # while supplying its local owner again. Replace only that pure shape
+        # and its marks, never labels, dimensions, or measured source figures.
+        allowed = {NS + tag for tag in ('polygon', 'path', 'line', 'polyline')}
+        if (spec.get('construction') not in ('equilateral', 'isosceles', 'right', 'angles')
+                or sum(child.tag == NS+'polygon' for child in group) != 1
+                or any(child.tag not in allowed or len(child)
+                       or (child.text or '').strip() or (child.tail or '').strip()
+                       or any(key in child.attrib for key in ('id', 'transform', 'data-measurement'))
+                       for child in group)):
+            raise ValueError('triangle owner contains unsupported or measured content')
 
     def number(value):
         if isinstance(value, bool):

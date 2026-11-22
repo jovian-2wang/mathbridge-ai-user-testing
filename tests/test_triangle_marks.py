@@ -121,6 +121,37 @@ class TriangleMarkTests(unittest.TestCase):
                 'svg':'<svg viewBox="0 0 720 480"><g id="triangle"></g></svg>'})
         self.assertFalse(result['needs_visual'])
 
+    def test_copied_schematic_group_is_completed_without_duplicate_geometry(self):
+        group=ET.fromstring('<g xmlns="http://www.w3.org/2000/svg" id="triangle">'
+                            '<polygon points="180,48 105,165 255,165"/>'
+                            '<path d="M 166 70 Q 180 78 194 70"/></g>')
+        spec=self.spec(construction='equilateral',
+                       angle_marks=[{'vertex':i,'count':1,'radius':16} for i in range(3)])
+        complete_triangle(group,spec,(0,0,720,480))
+        self.assertEqual(len(group.findall(NS+'polygon')),1)
+        self.assertEqual(len(group.findall(NS+'path')),3)
+        points=[tuple(map(float,p.split(','))) for p in group[0].get('points').split()]
+        sides=[math.dist(points[i],points[(i+1)%3]) for i in range(3)]
+        self.assertLess(max(sides)-min(sides),.001)
+
+    def test_copied_owner_never_erases_labels_or_measured_content(self):
+        for child,construction in (('<text>5 cm</text>','equilateral'),
+                                   ('<polygon points="100,100 100,220 260,220"/>','from_vertices')):
+            with self.subTest(child=child):
+                group=ET.fromstring('<g xmlns="http://www.w3.org/2000/svg" id="triangle">'+child+'</g>')
+                before=ET.tostring(group)
+                with self.assertRaises(ValueError):
+                    complete_triangle(group,self.spec(construction=construction),(0,0,720,480))
+                self.assertEqual(ET.tostring(group),before)
+
+    def test_invalid_copied_schematic_is_unchanged(self):
+        group=ET.fromstring('<g xmlns="http://www.w3.org/2000/svg" id="triangle">'
+                            '<polygon points="100,100 100,220 260,220"/></g>')
+        before=ET.tostring(group)
+        with self.assertRaises(ValueError):
+            complete_triangle(group,self.spec(construction='isosceles',right_vertices=[0]),(0,0,720,480))
+        self.assertEqual(ET.tostring(group),before)
+
 
 if __name__=='__main__':
     unittest.main()

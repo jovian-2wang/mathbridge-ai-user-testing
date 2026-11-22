@@ -1452,6 +1452,7 @@ the drawing and earlier views. Describe only the layout you actually requested.
             "All values must describe this actual SVG and the current problem; field names below are a schema, not fixed values. "
             "For triangle angle arcs, equal-side ticks, or a right-angle marker, use kind='triangle_marks' "
             "with an EMPTY dedicated <g id='...'></g> in the SVG. Supply vertices as three {x,y} objects in perimeter order, "
+            "Earlier reference SVGs may already contain completed polygons and marks. Do not copy those children into a local_geometry owner: emit a fresh empty group and current metadata instead. "
             "fill as a hex color, angle_marks as {vertex:0/1/2,count:1/2/3,radius:number}, "
             "side_marks as {side:0/1/2,count:1/2/3} where side i joins vertex i to (i+1)%3, and right_vertices as indices. "
             "Use empty arrays when a mark is not needed. Local code draws this triangle and places each arc at its actual vertex. "

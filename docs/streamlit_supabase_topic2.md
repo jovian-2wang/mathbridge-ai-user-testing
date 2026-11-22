@@ -148,3 +148,14 @@ the loaded Student module (reuse helper present, legacy empty-SVG warning
 absent), once per process. This is server-log-only and includes no settings,
 credentials, or student content. Pull success alone is not runtime validation.
 
+The next production log confirms the reuse fix is loaded. Two successive
+single-triangle requests rendered correctly, but two four-figure requests
+ended in a fallback drawing timeout. The fallback request budget was only
+12 seconds; it is now 45 seconds with no SDK retries. Rejected triangle
+metadata is now captured with the candidate trace and explicit diagnostics.
+Reference SVGs can contain completed local groups: the prompt requests fresh
+empty owners, and explicit schematic owners may atomically replace a copied
+polygon and marks. Labels, transformed owners and measured source groups
+remain protected; contradictory metadata still fails closed. Validation:
+31 tests and 5 subtests passed. Production four-figure validation is separate.
+
