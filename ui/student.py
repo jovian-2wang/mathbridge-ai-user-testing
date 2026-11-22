@@ -27,6 +27,7 @@ from ai.prerequisite_support_adapter_v1_3 import (
 )
 from ai.problem_relationship import classify_problem_relationship
 from ai.visual_planner import plan_visual, validate_visual_candidate
+from ai.tutor_visual_review import review_tutor_visual_candidate
 from ai.visual_renderer import create_visual
 from ai.student_visual_bridge_v1_1 import (
     build_visual_runtime_state,
@@ -7153,9 +7154,10 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
             # The Tutor already drew this requested diagram in its existing
             # response. Consume that output before making a second drawing call.
             raw_course_svg = response_payload.get("tutor_visual_output") or {}
-            course_svg = validate_visual_candidate(
+            course_svg = review_tutor_visual_candidate(
                 raw_course_svg, hint_level=current_hint_level,
                 problem_text=visual_user_text,
+                student_message=user_text,
             ) if raw_course_svg.get("show_visual") else {}
             if course_svg.get("needs_visual"):
                 visual_plan = enforce_free_mode_disclosure(

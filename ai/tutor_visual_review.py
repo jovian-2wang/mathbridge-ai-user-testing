@@ -1,0 +1,84 @@
+"""One bounded visual-only repair; tutoring, answers and grading stay unchanged."""
+import json
+import os
+
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_openai import ChatOpenAI
+
+from config import LLM_MODEL
+from ai.visual_planner import validate_visual_candidate, FREE_LLM_VISUAL_QUALITY_CONTRACT
+from ai.visual_quality_gate_v1_1 import evaluate_visual_quality
+
+
+def presentation_issues(plan):
+    svg = (plan.get('visual_data') or {}).get('svg', '')
+    if not svg:
+        return []
+    report = evaluate_visual_quality(svg, FREE_LLM_VISUAL_QUALITY_CONTRACT)
+    # A label deliberately inside a triangle is not a collision with its fill.
+    # Do not use generic path bounds for arcs or move labels by scanning text.
+    prefixes = ('text_out_of_bounds:', 'text_overlap:', 'text_too_crowded:',
+                'text_over_geometry:line:')
+    return [v for v in report.violations if v.startswith(prefixes)]
+
+
+def _repair(payload, issues, problem_text, student_message):
+    # Reuse the Tutor's strict Visual Output / local_geometry schema.
+    from ai.tutor_chain import _tutor_response_format, _normalize_tutor_visual_output
+    root = _tutor_response_format()['json_schema']['schema']
+    schema = dict(root['properties']['visual_output'])
+    schema['$defs'] = root['$defs']
+    llm = ChatOpenAI(model=LLM_MODEL, temperature=0, api_key=os.getenv('OPENAI_API_KEY'),
+                     timeout=45, max_retries=0)
+    response = llm.invoke([
+        SystemMessage(content=(
+            'Repair exactly one existing mathematical SVG using the strict visual_output schema. '
+            'Preserve the current activity, supplied values, unknowns and meaning. Do not solve it, '
+            'invent measurements, change the question, or generate alternatives. This is a drawing-only pass. '
+            'Use a white background, at least 32px outer padding, short readable labels in reserved space '
+            'outside edges, and prose only in caption. Keep labels away from diagonal sides. '
+            'Use horizontal labels where a rotated label caused clipping; do not rotate or scale the whole drawing. '
+            'Keep labels, circles at vertices and headings separated. Never put a vertex label in the title band. '
+            'When using local_geometry, owned triangle groups must be EMPTY, with only an id attribute and no transforms. '
+            'For illustrative equilateral/isosceles/right triangles choose the explicit construction; '
+            'otherwise from_vertices must match the real supplied geometry. Equal arc counts assert equal angles. '
+            'For three unspecified unequal angles, use construction=angles with valid distinct angle_degrees '
+            'summing to 180 and do not print invented angle values. For an arbitrary triangle do not mark all '
+            'angles equal: omit equality arcs or choose counts corresponding to actual distinct measures. '
+            'Correct arc centers and ticks are drawn locally from vertices. Labels stay outside owned groups. '
+            'If the activity merely asks to identify the three angles or their sum without equality givens, '
+            'use angle_marks=[] and vertex labels A/B/C. Never assert equal angles or distinct arc counts for that task. '
+            'If no equality/right-angle marks or measured reconstruction are needed, draw a plain polygon '
+            'and use local_geometry=[] instead of attaching unused triangle metadata. '
+            'Use label_box_fit / label_object_clearance metadata only with accurate bounds and empty reserved space. '
+            'Retain measured diagrams and their supplied values; never change a measured figure into a schematic. '
+            'Return show_visual=true only for a usable repaired diagram, matched_hint with empty strings, alternatives=[].'
+        )),
+        HumanMessage(content=json.dumps({'problem':problem_text,'request':student_message,
+            'candidate':payload,'issues':issues},ensure_ascii=False)),
+    ], response_format={'type':'json_schema','json_schema':{
+        'name':'visual_repair','strict':True,'schema':schema}})
+    return _normalize_tutor_visual_output(json.loads(response.content))
+
+
+def review_tutor_visual_candidate(payload, *, problem_text='', student_message='', hint_level=0):
+    original = validate_visual_candidate(payload, hint_level, problem_text=problem_text)
+    issues = presentation_issues(original) if original.get('needs_visual') else [original.get('reason','invalid candidate')]
+    if not original.get('needs_visual'):
+        issues += [d.get('reason','') for d in original.get('local_repair_diagnostics',[]) if d.get('status')=='invalid']
+    if not issues or not payload.get('show_visual') or not os.getenv('OPENAI_API_KEY'):
+        return original
+    print('[TUTOR_VISUAL_REVIEW]', json.dumps({'issues':issues,'repair_attempts':1}), flush=True)
+    try:
+        raw = _repair(payload, issues, problem_text, student_message)
+        candidate = validate_visual_candidate(raw, hint_level, problem_text=problem_text)
+        remaining = presentation_issues(candidate) if candidate.get('needs_visual') else [candidate.get('reason','invalid repair')]
+        # Never substitute a geometrically invalid repair. When a valid original
+        # has only presentation issues, keep it if the single repair is worse.
+        if candidate.get('needs_visual') and (not original.get('needs_visual') or len(remaining) < len(issues)):
+            candidate['visual_review'] = {'repair_attempts':1,'remaining_issues':remaining}
+            return candidate
+    except Exception as exc:
+        print('[TUTOR_VISUAL_REPAIR_FAILED]', type(exc).__name__, flush=True)
+    original['visual_review'] = {'repair_attempts':1,'remaining_issues':issues}
+    return original

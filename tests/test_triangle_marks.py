@@ -152,6 +152,19 @@ class TriangleMarkTests(unittest.TestCase):
             complete_triangle(group,self.spec(construction='isosceles',right_vertices=[0]),(0,0,720,480))
         self.assertEqual(ET.tostring(group),before)
 
+    def test_explicit_polygon_owner_preserves_measured_vertices(self):
+        spec=self.spec(vertices=[{'x':100,'y':100},{'x':100,'y':220},{'x':260,'y':220}],right_vertices=[1])
+        raw={'show_visual':True,'svg':'<svg viewBox="0 0 720 480"><polygon id="triangle" points="100,100 100,220 260,220"/></svg>','local_geometry':[spec]}
+        with patch('ai.visual_planner.record_svg_stages'):
+            result=validate_visual_candidate(raw)
+        self.assertTrue(result['needs_visual'])
+        root=ET.fromstring(result['visual_data']['svg'])
+        self.assertEqual(root.find('.//'+NS+'polygon').get('points'),'100,100 100,220 260,220')
+        self.assertEqual(len(root.findall('.//'+NS+'polyline')),1)
+        raw['svg']=raw['svg'].replace('260,220','280,220')
+        with patch('ai.visual_planner.record_svg_stages'):
+            self.assertFalse(validate_visual_candidate(raw)['needs_visual'])
+
 
 if __name__=='__main__':
     unittest.main()

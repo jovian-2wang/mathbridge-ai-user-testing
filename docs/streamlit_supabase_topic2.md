@@ -159,3 +159,20 @@ polygon and marks. Labels, transformed owners and measured source groups
 remain protected; contradictory metadata still fails closed. Validation:
 31 tests and 5 subtests passed. Production four-figure validation is separate.
 
+The 22-activity audit found a cropped base label in Calculating Areas of Figures,
+five authored assets needing outer padding, and dynamic side labels crossing
+edges. Six Supabase visual payloads were backed up, corrected and read back;
+all 14 authored diagrams render and pass both their contract checks and the
+additional layout checks. The repeatable patch is
+`sql/20261122_topic2_visual_layout_fixes.sql`; it changes only SVG content.
+Percentage-size canvas backgrounds are excluded from recoloring, preserving
+white figure backgrounds. For courses without authored assets, the Tutor SVG
+is reviewed for clipping, crowded labels and line collisions; one bounded
+visual-only repair can correct layout or rejected geometry metadata. It uses
+the existing strict Visual Output schema and revalidates the result. It never
+changes tutoring answers or grading. A failed presentation repair preserves a
+valid original; invalid geometry is still suppressed. Explicit polygon owners
+are accepted only when their vertices exactly match the supplied descriptor.
+Validation: 40 focused tests plus 5 subtests passed. LLM samples and rendered
+asset previews are retained under `deliverables/topic2_assessment/visual_fixes`.
+

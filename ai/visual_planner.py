@@ -968,10 +968,28 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
         if kind == 'triangle_marks':
             nodes = by_id.get(ident, []) if isinstance(ident, str) else []
             try:
-                if len(nodes) != 1 or nodes[0].tag != ns+'g' or ident in unsafe_ids:
+                if len(nodes) != 1 or ident in unsafe_ids:
                     raise ValueError('missing or transformed triangle group')
                 from ai.triangle_marks import complete_triangle
-                complete_triangle(nodes[0], spec, (vx,vy,vw,vh))
+                node = nodes[0]
+                if node.tag == ns+'polygon' and (spec.get('construction') or 'from_vertices') == 'from_vertices':
+                    # Accept the same explicit owner when the model names the
+                    # polygon instead of an empty group. Require identical
+                    # measured vertices before adapting; never infer geometry.
+                    values = [float(v) for v in node.get('points','').replace(',',' ').split()]
+                    expected = [float(p[k]) for p in spec['vertices'] for k in ('x','y')]
+                    if len(values)!=6 or len(expected)!=6 or not all(map(math.isfinite,values+expected)) or any(abs(a-b)>1e-6 for a,b in zip(values,expected)):
+                        raise ValueError('polygon owner does not match supplied vertices')
+                    group=ElementTree.Element(ns+'g',{'id':ident})
+                    complete_triangle(group, spec, (vx,vy,vw,vh))
+                    parent=next((p for p in root.iter() if node in list(p)),None)
+                    if parent is None:raise ValueError('triangle owner has no parent')
+                    at=list(parent).index(node);parent.remove(node);parent.insert(at,group)
+                    by_id[ident]=[group]
+                elif node.tag == ns+'g':
+                    complete_triangle(node, spec, (vx,vy,vw,vh))
+                else:
+                    raise ValueError('triangle requires a group or matching measured polygon')
                 actions.append('triangle_marks')
                 record.update(status='applied', reason='vertex_grounded_marks')
             except (ValueError, KeyError, TypeError, OverflowError) as exc:
@@ -1987,7 +2005,8 @@ def validate_visual_candidate(
                           outcome='triangle_rejected', local_geometry=descriptors,
                           local_repair_diagnostics=diagnostics)
         print('[TUTOR_TRIANGLE_REJECTED]', json.dumps(diagnostics), flush=True)
-        return _safe_no_visual("Triangle markings did not match the supplied geometry.")
+        return {**_safe_no_visual("Triangle markings did not match the supplied geometry."),
+                'local_repair_diagnostics': diagnostics}
     normalized["visual_data"]["svg"] = _clean_svg(repaired)
     if not normalized["visual_data"]["svg"]:
         return _safe_no_visual("Completed SVG could not be normalized for display.")

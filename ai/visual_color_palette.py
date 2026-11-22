@@ -207,8 +207,11 @@ def _is_svg_canvas_background(node: ET.Element, root: ET.Element) -> bool:
         x, y, width, height = [float(v) for v in re.findall(r"[-+]?\d+(?:\.\d+)?", root.attrib.get("viewBox", ""))]
         rx = float(node.attrib.get("x", 0))
         ry = float(node.attrib.get("y", 0))
-        rw = float(str(node.attrib.get("width", "0")).replace("px", ""))
-        rh = float(str(node.attrib.get("height", "0")).replace("px", ""))
+        def extent(value, total):
+            value = str(value).strip()
+            return float(value[:-1])*total/100 if value.endswith('%') else float(value.replace('px',''))
+        rw = extent(node.attrib.get("width", "0"), width)
+        rh = extent(node.attrib.get("height", "0"), height)
         return rx <= x and ry <= y and rw >= width and rh >= height
     except (TypeError, ValueError):
         return False

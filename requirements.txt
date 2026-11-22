@@ -1,4 +1,4 @@
-# Deployment refresh: topic2-triangle-fallback-v3 (reload cached application modules).
+# Deployment refresh: topic2-visual-layout-v4 (reload cached application modules).
 streamlit>=1.35.0
 streamlit-authenticator>=0.4.2
 langchain>=0.2.0
