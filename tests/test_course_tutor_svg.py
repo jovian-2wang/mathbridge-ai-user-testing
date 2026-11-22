@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
-from ai.student_visual_bridge_v1_1 import course_tutor_svg_allowed
+from ai.student_visual_bridge_v1_1 import course_tutor_svg_allowed, reusable_course_visual
 from ai.tutor_chain import _build_messages
 
 
@@ -33,7 +33,7 @@ class CourseTutorSvgTests(unittest.TestCase):
         self.assertIn('LOCAL GEOMETRY HANDOFF', allowed)
         self.assertIn('COURSE TASK RESPONSE COMPOSITION', allowed)
 
-    def test_course_reply_commits_tutor_svg_without_second_drawing_call(self):
+    def test_course_followup_commits_new_svg_instead_of_history_metadata(self):
         task = {'source_task_id': 'test-course', 'micro_skill_id': 'test-skill',
                 'canonical_title': 'Triangle angles', 'visuals': [],
                 'task_spec': {'student_prompt': 'Compare the interior angles of a triangle.'}}
@@ -49,6 +49,10 @@ st.session_state.active_source_task_micro_skill_id=TASK['micro_skill_id']
 st.session_state.current_problem_text=TASK['task_spec']['student_prompt']
 if not st.session_state.get('ran'):
  st.session_state.ran=True
+ st.session_state.chat_history=[{'role':'assistant','content':'Earlier diagram',
+  'needs_visual':True,'visual_type':'llm_svg','representation_type':'earlier_triangle',
+  'visual_problem_text':TASK['task_spec']['student_prompt'],
+  'visual_data':{'svg':'<svg viewBox="0 0 720 360"><circle cx="100" cy="100" r="20"/></svg>'}}]
  s._reply('Can you give me a picture?',student_record={'name':'Test','grade_level':'6'})
 '''.replace('TASK', repr(task))
         captured = []
@@ -79,6 +83,18 @@ if not st.session_state.get('ran'):
         self.assertTrue(reply['needs_visual'], reply.get('reason'))
         self.assertEqual(reply['visual_type'], 'llm_svg')
         self.assertEqual(reply['visual_data']['svg'], svg)
+
+    def test_approved_course_reuse_restores_complete_image_only(self):
+        task={'visuals':[{'visual_id':'approved','visual_contract':{
+            'visual_id':'approved','representation':{'renderer':'fraction_bar','parameters':{}}}}]}
+        message={'needs_visual':True,'visual_id':'approved','visual_type':'llm_svg',
+                 'visual_data':{'svg':'<svg><rect width="10" height="10"/></svg>'}}
+        result=reusable_course_visual(task,{'history_index':0},[message])
+        self.assertEqual(result['visual_data'],message['visual_data'])
+        self.assertTrue(result['visual_contract_attached'])
+        self.assertEqual(reusable_course_visual({'visuals':[]},{'history_index':0},[message]),{})
+        self.assertEqual(reusable_course_visual(task,{'history_index':0},[
+            {**message,'visual_data':{'svg':''}}]),{})
 
 
 if __name__ == '__main__':

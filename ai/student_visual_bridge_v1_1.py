@@ -34,6 +34,27 @@ def course_tutor_svg_allowed(task: Mapping[str, Any] | None) -> bool:
     return bool(task is not None and not task_visual_contracts(task))
 
 
+def reusable_course_visual(task, latest, history):
+    """Restore an approved course image, never render history metadata alone."""
+    contracts = task_visual_contracts(task)
+    if not contracts:
+        return {}
+    index = latest.get('history_index')
+    if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(history):
+        return {}
+    message = history[index]
+    allowed = {c.get('visual_id') for c in contracts}
+    data = message.get('visual_data') or {}
+    if (message.get('visual_id') not in allowed or not data
+            or (message.get('visual_type') == 'llm_svg' and not data.get('svg'))):
+        return {}
+    keys = ('needs_visual', 'visual_type', 'visual_data', 'visual_id',
+            'representation_type', 'template', 'quality_gate', 'source_resolver',
+            'generated_by', 'reason', 'measurement')
+    return {**{k: message[k] for k in keys if k in message},
+            'visual_contract_attached': True}
+
+
 def build_visual_runtime_state(
     *,
     user_text: str,
@@ -487,6 +508,7 @@ def resolve_student_visual(
 
 
 __all__ = [
+    "reusable_course_visual",
     "course_tutor_svg_allowed",
     "build_visual_runtime_state",
     "resolve_student_visual",

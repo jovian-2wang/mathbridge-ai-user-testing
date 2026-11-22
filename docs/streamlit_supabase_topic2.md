@@ -131,3 +131,12 @@ accepts equivalent namespace-prefixed SVG serialization, and the Tutor handoff
 never reports visual success if final normalization returns an empty string.
 Regression validation: 27 tests plus 3 construction subtests passed.
 
+A subsequent production follow-up isolated the actual reuse defect: the
+history lookup deliberately returns metadata, not SVG data, but Course Mode
+was passing that metadata directly to the renderer. Courses without authored
+visuals now consume the current Tutor SVG on follow-ups. Reusing an approved
+course visual restores its complete payload and verifies the visual ID; empty
+SVG history entries are skipped. The Streamlit integration test now starts
+with an earlier displayed image to cover this repeated-request failure.
+Validation: 28 tests plus 3 construction subtests passed.
+

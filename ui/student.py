@@ -31,6 +31,7 @@ from ai.visual_renderer import create_visual
 from ai.student_visual_bridge_v1_1 import (
     build_visual_runtime_state,
     course_tutor_svg_allowed,
+    reusable_course_visual,
     resolve_student_visual,
 )
 from ai.approved_visual_runtime_v1_1 import execute_task_asset_only_v1_1
@@ -3608,6 +3609,8 @@ def latest_visual_for_problem(history, problem_text, normalize):
         data = message.get("visual_data")
         if not isinstance(data, dict) or not data or message.get("visual_type") == "none":
             continue
+        if message.get("visual_type") == "llm_svg" and not str(data.get("svg") or "").strip():
+            continue
         latest_visible = {
             "needs_visual": True,
             "visual_type": message.get("visual_type", "none"),
@@ -6742,7 +6745,8 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
         )
     )
     reusable_visual_plan = (
-        current_problem_visual
+        reusable_course_visual(active_source_task, current_problem_visual,
+                               st.session_state.get('chat_history', []))
         if (
             not free_mode_visual_turn
             and explicit_visual_request
