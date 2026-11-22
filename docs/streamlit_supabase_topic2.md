@@ -184,3 +184,14 @@ bypasses the geometry owner. The Tutor prompt explicitly requires the existing
 triangle_marks handoff for angle arcs. This is a conservative triangle-polygon
 plus arc-path check, not a general proof of all SVG geometry or semantic accuracy.
 Validation: 41 focused tests plus 5 subtests passed.
+
+Fresh measured-triangle samples exposed inconsistent edge proportions despite
+correct numeric labels. The existing triangle_marks descriptor now accepts
+nullable side_lengths in edge order. From-vertices figures validate one common
+scale within 3 percent; an explicit sides construction fits supplied lengths
+locally (SSS or two given sides with the illustrative included angle). The
+existing angles construction accepts one unknown angle as null and completes
+the geometry locally without printing that value. Numeric values still come
+from the Tutor descriptor, so this is not independent verification against
+all source wording. Unknown third sides/angles are never added as answer labels.
+Validation: 44 focused tests plus 5 subtests passed.

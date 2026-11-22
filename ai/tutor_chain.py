@@ -1455,7 +1455,7 @@ the drawing and earlier views. Describe only the layout you actually requested.
             "Earlier reference SVGs may already contain completed polygons and marks. Do not copy those children into a local_geometry owner: emit a fresh empty group and current metadata instead. "
             "fill as a hex color, angle_marks as {vertex:0/1/2,count:1/2/3,radius:number}, "
             "side_marks as {side:0/1/2,count:1/2/3} where side i joins vertex i to (i+1)%3, and right_vertices as indices. "
-            "Use empty arrays when a mark is not needed. Local code draws this triangle and places each arc at its actual vertex. "
+            "Use empty arrays when a mark is not needed. For a triangle with supplied measured sides, use triangle_marks even when no marks are needed: provide side_lengths as three numbers or null unknowns, in the same side-i order, in one common unit. Keep unknown values null, never compute or label their answers. Use construction=sides to build these supplied lengths locally inside the vertices bounding box: three known sides use SSS; two known sides preserve the illustrative included angle from vertices, without labeling the unknown third side. For an existing measured source figure use from_vertices and proportional coordinates; local code checks ratios within 3 percent. For purely illustrative figures use side_lengths=null. Local code draws this triangle and places each arc at its actual vertex. "
             "Set construction='equilateral', 'isosceles', or 'right' for an ILLUSTRATIVE example of that class; "
             "the local renderer fits the exact class inside the rectangle bounded by vertices. For equilateral/isosceles, "
             "vertex 0 is the upper apex and vertices 1/2 are the lower left/right. For right, right_vertices selects the right corner. "
@@ -1467,7 +1467,7 @@ the drawing and earlier views. Describe only the layout you actually requested.
             "using construction='angles' and angle_degrees with three distinct illustrative angles summing to 180; "
             "local code uses those angles to construct the exact triangle within the vertices' bounding rectangle. "
             "The angle order is vertex 0, 1, 2. These construction angles need not be printed or disclose an exercise's unknown answer. "
-            "Use angle_degrees=null for other constructions. Do not approximate a scalene example with nearly isosceles vertices. "
+            "For a triangle with given angles use construction=angles and angle_degrees in vertex order, with one unknown angle kept null; the local renderer completes the geometry without printing that unknown value. Use triangle_marks for these measured angles even when no arcs are needed. Use angle_degrees=null for other constructions. Do not approximate a scalene example with nearly isosceles vertices. "
             "A right-angle marker requires perpendicular sides. Do not draw loose arches across a triangle or duplicate the owned geometry. "
             "Keep figure labels outside the owned group in separate reserved label bands; use one short label per figure. "
             "Reserve at least 32px of outer padding. Side-length labels and blank measurement fields must sit entirely outside the triangle, not across its slanted sides. "
@@ -2231,8 +2231,9 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
     geometry = {
         "triangle_marks": {
             "vertices": array(obj({"x": number, "y": number})),
-            "construction": {"type": "string", "enum": ["from_vertices", "equilateral", "isosceles", "right", "angles"]},
-            "angle_degrees": optional(array(number)),
+            "construction": {"type": "string", "enum": ["from_vertices", "equilateral", "isosceles", "right", "angles", "sides"]},
+            "angle_degrees": optional(array(optional(number))),
+            "side_lengths": optional(array(optional(number))),
             "fill": string,
             "angle_marks": array(obj({"vertex": integer, "count": integer, "radius": number})),
             "side_marks": array(obj({"side": integer, "count": integer})),

@@ -68,7 +68,7 @@ def _repair(payload, issues, problem_text, student_message):
             'If no equality/right-angle marks or measured reconstruction are needed, draw a plain polygon '
             'and use local_geometry=[] instead of attaching unused triangle metadata. '
             'Use label_box_fit / label_object_clearance metadata only with accurate bounds and empty reserved space. '
-            'Retain measured diagrams and their supplied values; never change a measured figure into a schematic. '
+            'Retain measured diagrams and their supplied values; never change a measured figure into a schematic. For measured triangles provide side_lengths in side-i order with null unknowns and one common unit; use construction=sides to construct exact given ratios locally within the vertices bounding box; with two given sides the illustrative included angle comes from those vertices. Never label the unknown third length. Use from_vertices only for existing source figures whose coordinates already share one scale factor within 3 percent. Use triangle_marks even without angle/side marks when checking supplied side lengths. Do not compute unknown lengths. For supplied angles use construction=angles with angle_degrees in vertex order; one unknown may be null and is completed locally for geometry without printing the answer. '
             'Return show_visual=true only for a usable repaired diagram, matched_hint with empty strings, alternatives=[].'
         )),
         HumanMessage(content=json.dumps({'problem':problem_text,'request':student_message,

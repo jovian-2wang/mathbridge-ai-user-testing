@@ -20,7 +20,7 @@ def log_loaded_release(student_module):
     """Inspect loaded bytecode as well as disk, once per application process."""
     source = Path(student_module.__file__)
     print("[MATHBRIDGE_RELEASE] " + json.dumps({
-        "release": "topic2-visual-layout-v5",
+        "release": "topic2-visual-layout-v6",
         "student_source_sha256": hashlib.sha256(source.read_bytes()).hexdigest()[:16],
         "loaded_reuse_helper": callable(getattr(student_module, "reusable_course_visual", None)),
         "loaded_legacy_empty_svg_warning": any(

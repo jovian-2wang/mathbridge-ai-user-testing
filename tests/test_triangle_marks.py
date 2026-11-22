@@ -79,6 +79,38 @@ class TriangleMarkTests(unittest.TestCase):
                     a,b,c=pts[2],pts[0],pts[1]
                     self.assertAlmostEqual((b[0]-a[0])*(c[0]-a[0])+(b[1]-a[1])*(c[1]-a[1]),0)
 
+    def test_supplied_side_proportions_are_checked_without_solving_unknowns(self):
+        spec=self.spec(vertices=[{'x':100,'y':80},{'x':100,'y':380},{'x':290,'y':380}],
+                       side_lengths=[300,190,None])
+        complete_triangle(ET.Element(NS+'g',id='triangle'),spec,(0,0,720,480))
+        group=ET.Element(NS+'g',id='triangle')
+        with self.assertRaisesRegex(ValueError,'proportions contradict'):
+            complete_triangle(group,{**spec,'side_lengths':[190,300,None]},(0,0,720,480))
+        self.assertEqual(len(group),0)
+        with self.assertRaisesRegex(ValueError,'positive'):
+            complete_triangle(ET.Element(NS+'g',id='triangle'),{**spec,'side_lengths':[0,190,None]},(0,0,720,480))
+
+    def test_measured_construction_fits_two_and_three_sides_exactly(self):
+        for supplied in ([300,190,None],[3,2.9,5]):
+            group=ET.Element(NS+'g',id='triangle')
+            complete_triangle(group,self.spec(construction='sides',side_lengths=supplied),(0,0,720,480))
+            pts=[tuple(map(float,p.split(','))) for p in group.find(NS+'polygon').get('points').split()]
+            ratios=[math.dist(pts[i],pts[(i+1)%3])/v for i,v in enumerate(supplied) if v is not None]
+            self.assertLess(max(ratios)/min(ratios),1.0001)
+        with self.assertRaisesRegex(ValueError,'cannot form'):
+            complete_triangle(ET.Element(NS+'g',id='triangle'),self.spec(construction='sides',side_lengths=[4,5,12]),(0,0,720,480))
+
+    def test_two_supplied_angles_construct_geometry_without_answer_label(self):
+        group=ET.Element(NS+'g',id='triangle')
+        complete_triangle(group,self.spec(construction='angles',angle_degrees=[78,37,None]),(0,0,720,480))
+        pts=[tuple(map(float,p.split(','))) for p in group.find(NS+'polygon').get('points').split()]
+        for i,expected in enumerate([78,37,65]):
+            a,b,c=pts[i],pts[(i+1)%3],pts[(i+2)%3]
+            u=(b[0]-a[0],b[1]-a[1]);v=(c[0]-a[0],c[1]-a[1])
+            actual=math.degrees(math.acos(sum(x*y for x,y in zip(u,v))/math.hypot(*u)/math.hypot(*v)))
+            self.assertAlmostEqual(actual,expected,places=2)
+        self.assertEqual(group.findall(NS+'text'),[])
+
     def test_text_does_not_inherit_geometry_outline(self):
         svg='<svg viewBox="0 0 720 480"><g stroke="black" stroke-width="4"><text x="100" y="40">Angle clue</text></g></svg>'
         text=ET.fromstring(_clean_svg(svg)).find('.//'+NS+'text')

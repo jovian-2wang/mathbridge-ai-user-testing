@@ -57,8 +57,52 @@ def complete_triangle(group, spec, viewbox):
                 raise ValueError('right construction requires one chosen corner')
             i=index(corners[0]); pts=[None,None,None]
             pts[i]=(x0,y1); pts[(i+1)%3]=(x0,y0); pts[(i+2)%3]=(x1,y1)
+        elif construction == 'sides':
+            supplied = spec.get('side_lengths') or []
+            if len(supplied) != 3:
+                raise ValueError('three side lengths or null placeholders required')
+            known = [i for i,v in enumerate(supplied) if v is not None]
+            values = {i:number(supplied[i]) for i in known}
+            if len(known) < 2 or any(v <= 0 for v in values.values()):
+                raise ValueError('at least two positive supplied sides required')
+            if len(known) == 3:
+                a,b,c = (values[i] for i in range(3))
+                if a+b <= c or a+c <= b or b+c <= a:
+                    raise ValueError('supplied sides cannot form a triangle')
+                x=(a*a+c*c-b*b)/(2*a)
+                h=math.sqrt(max(0,c*c-x*x))
+                dx,dy=pts[1][0]-pts[0][0],pts[1][1]-pts[0][1]
+                norm=math.hypot(dx,dy)
+                if norm == 0:
+                    raise ValueError('invalid orientation')
+                ux,uy=dx/norm,dy/norm
+                cross=dx*(pts[2][1]-pts[0][1])-dy*(pts[2][0]-pts[0][0])
+                sign=1 if cross >= 0 else -1
+                raw=[(0,0),(a*ux,a*uy),(x*ux-sign*h*uy,x*uy+sign*h*ux)]
+            else:
+                shared=next(v for v in range(3) if all(v in (i,(i+1)%3) for i in known))
+                raw=[None,None,None];raw[shared]=(0,0)
+                for i in known:
+                    other=next(v for v in (i,(i+1)%3) if v != shared)
+                    dx,dy=pts[other][0]-pts[shared][0],pts[other][1]-pts[shared][1]
+                    norm=math.hypot(dx,dy)
+                    if norm == 0:
+                        raise ValueError('invalid orientation')
+                    raw[other]=(values[i]*dx/norm,values[i]*dy/norm)
+            minx,maxx=min(x for x,y in raw),max(x for x,y in raw)
+            miny,maxy=min(y for x,y in raw),max(y for x,y in raw)
+            if maxx-minx <= 0 or maxy-miny <= 0:
+                raise ValueError('degenerate measured triangle')
+            scale=min(width/(maxx-minx),height/(maxy-miny))
+            left=(x0+x1-scale*(maxx-minx))/2
+            top=(y0+y1-scale*(maxy-miny))/2
+            pts=[(left+(x-minx)*scale,top+(y-miny)*scale) for x,y in raw]
         elif construction == 'angles':
-            degrees=[number(a) for a in spec.get('angle_degrees') or []]
+            degrees=[None if a is None else number(a) for a in spec.get('angle_degrees') or []]
+            if len(degrees) == 3 and degrees.count(None) == 1:
+                degrees[degrees.index(None)] = 180 - sum(a for a in degrees if a is not None)
+            if any(a is None for a in degrees):
+                raise ValueError('at least two supplied angles required')
             if len(degrees)!=3 or min(degrees)<10 or abs(sum(degrees)-180)>1e-6:
                 raise ValueError('three readable angles summing to 180 required')
             a,b,c=map(math.radians,degrees)
@@ -75,6 +119,20 @@ def complete_triangle(group, spec, viewbox):
     if any(not (vx + 16 <= x <= vx + vw - 16 and vy + 16 <= y <= vy + vh - 16) for x, y in pts):
         raise ValueError('triangle outside safe canvas')
     lengths = [math.dist(pts[i], pts[(i + 1) % 3]) for i in range(3)]
+    supplied = spec.get('side_lengths')
+    if supplied is not None:
+        if len(supplied) != 3:
+            raise ValueError('three side lengths or null placeholders required')
+        scales = []
+        for i, value in enumerate(supplied):
+            if value is None:
+                continue
+            value = number(value)
+            if value <= 0:
+                raise ValueError('positive supplied side length required')
+            scales.append(lengths[i] / value)
+        if len(scales) >= 2 and max(scales) / min(scales) > 1.03:
+            raise ValueError('drawn side proportions contradict supplied side lengths')
     area2 = abs((pts[1][0]-pts[0][0])*(pts[2][1]-pts[0][1]) -
                 (pts[1][1]-pts[0][1])*(pts[2][0]-pts[0][0]))
     if min(lengths) < 40 or area2 < 400:
