@@ -62,7 +62,9 @@ if not st.session_state.get('ran'):
 
         with patch('ui.student.get_tutor_response_payload_with_context', side_effect=tutor) as model, \
              patch('ui.student.plan_visual') as extra_draw, \
+             patch('ui.student.load_student', return_value={'name': 'Test', 'grade_level': '6'}), \
              patch('ui.student.extract_signals', return_value={}), \
+             patch('ui.student.update_signals'), \
              patch('ui.student._auto_update_learning_record'), \
              patch('ui.student._save_student_session_state'), \
              patch('ui.student.record_source_task_answer_evidence'), \
