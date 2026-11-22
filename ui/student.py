@@ -28,6 +28,8 @@ from ai.prerequisite_support_adapter_v1_3 import (
 from ai.problem_relationship import classify_problem_relationship
 from ai.visual_planner import plan_visual, validate_visual_candidate
 from ai.tutor_visual_review import review_tutor_visual_candidate
+from ai.course_reference_flow import (course_reference_flow_enabled, course_original_reference,
+    original_was_shown, course_reference_plan)
 from ai.visual_renderer import create_visual
 from ai.student_visual_bridge_v1_1 import (
     build_visual_runtime_state,
@@ -1700,6 +1702,8 @@ def _task_presentation_visual_plan(task: dict | None) -> dict:
     runtime_state.setdefault("turn", {})
     runtime_state["turn"]["task_presentation"] = True
 
+    if course_reference_flow_enabled(task):
+        return execute_task_asset_only_v1_1(task=task, runtime_state=runtime_state)
     return resolve_student_visual(
         task=task,
         runtime_state=runtime_state,
@@ -3662,6 +3666,8 @@ def _reference_visual_history(history, problem_text):
             continue
         visuals.append({
             "svg": svg,
+            "visual_id": message.get("visual_id"),
+            "source_resolver": message.get("source_resolver"),
             "measurement": message.get("measurement"),
             "representation_type": message.get("representation_type") or message.get("template") or "",
             "visual_variant_id": message.get("visual_variant_id") or "",
@@ -6322,7 +6328,9 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
             and not post_solve_deepen_turn
         )
         reference_free_mode = bool(not active_source_task and not st.session_state.get("course_mode", False))
-        course_svg_fallback = course_tutor_svg_allowed(active_source_task)
+        course_reference_enabled = course_reference_flow_enabled(active_source_task)
+        course_original_plan = _task_presentation_visual_plan(active_source_task) if course_reference_enabled else {}
+        course_svg_fallback = course_reference_enabled or course_tutor_svg_allowed(active_source_task)
         reference_problem = current_problem_text or previous_problem_text or user_text
         reference_history = (
             _reference_visual_history(st.session_state.get("chat_history", []), reference_problem)
@@ -6343,6 +6351,12 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
                 ),
             )
         reference_context = _reference_visual_context(reference_history)
+        course_reference_images = []
+        course_variant_enabled = bool(course_reference_enabled and course_original_plan.get("needs_visual")
+                                      and original_was_shown(course_original_plan, reference_history))
+        if course_reference_enabled:
+            reference_context, course_reference_images = course_original_reference(
+                active_source_task, course_original_plan, reference_history)
         if "support_request_context" in tutor_params:
             support_request_context = _teaching_approach_history(
                 new_problem_turn=is_new_problem_turn,
@@ -6353,7 +6367,10 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
                 "same_problem_followup": same_problem_followup,
                 "free_hint_guidance": not st.session_state.get("course_mode", False),
                 "free_mode_visual_svg_enabled": reference_free_mode,
-                "course_mode_visual_svg_enabled": bool(course_svg_fallback and (explicit_visual_request or change_visual_request)),
+                "course_mode_visual_svg_enabled": bool((course_variant_enabled if course_reference_enabled else course_svg_fallback) and (explicit_visual_request or change_visual_request)),
+                "course_reference_visual_flow": course_reference_enabled,
+                "course_reference_variant_enabled": course_variant_enabled,
+                "course_reference_images": course_reference_images,
                 "free_mode_visual_svg_requested": bool(explicit_visual_request or change_visual_request or is_new_problem_turn),
                 "free_mode_visual_redraw_requested": bool(reference_history),
                 "free_mode_visual_reference": reference_context,
@@ -6752,6 +6769,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
             not free_mode_visual_turn
             and explicit_visual_request
             and not change_visual_request
+            and not course_reference_enabled
         )
         else {}
     )
@@ -6821,7 +6839,17 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
     print("4. structured_visual_selection:", structured_visual_selection, flush=True)
     print("===================================================\n", flush=True)
 
-    if reusable_visual_plan:
+    if course_reference_enabled and (visual_support_needed or structured_visual_selection):
+        visual_plan = course_reference_plan(active_source_task, course_original_plan, reference_history,
+            response_payload.get("tutor_visual_output") or {}, problem_text=visual_user_text,
+            student_message=user_text, hint_level=current_hint_level)
+        if visual_plan.get("course_reference_visual_id"):
+            visual_plan = enforce_free_mode_disclosure(visual_plan, tutor_visual_disclosure,
+                _load_visual_representation_policy(), fallback_to_scaffold=False)
+            if not visual_plan.get("needs_visual"):
+                visual_plan = {**course_original_plan, "reason":"Variant disclosure check failed; retained course original."}
+            visual_plan["visual_contract_attached"] = True
+    elif reusable_visual_plan:
         # Course Mode retains its existing approved-task behavior. Free Mode
         # never reaches this branch: its old visual is hidden and redrawn.
         visual_plan = reusable_visual_plan

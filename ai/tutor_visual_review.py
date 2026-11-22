@@ -39,7 +39,7 @@ def unowned_triangle_arcs(payload):
     return []
 
 
-def _repair(payload, issues, problem_text, student_message):
+def _repair(payload, issues, problem_text, student_message, reference_context=None, reference_images=None):
     # Reuse the Tutor's strict Visual Output / local_geometry schema.
     from ai.tutor_chain import _tutor_response_format, _normalize_tutor_visual_output
     root = _tutor_response_format()['json_schema']['schema']
@@ -47,6 +47,11 @@ def _repair(payload, issues, problem_text, student_message):
     schema['$defs'] = root['$defs']
     llm = ChatOpenAI(model=LLM_MODEL, temperature=0, api_key=os.getenv('OPENAI_API_KEY'),
                      timeout=45, max_retries=0)
+    repair_text = json.dumps({'problem':problem_text,'request':student_message,
+        'candidate':payload,'issues':issues,'course_reference':reference_context or {}},ensure_ascii=False)
+    repair_content = [{"type":"text","text":repair_text}]
+    for url in (reference_images or [])[:4]:
+        repair_content.append({"type":"image_url","image_url":{"url":url,"detail":"high"}})
     response = llm.invoke([
         SystemMessage(content=(
             'Repair exactly one existing mathematical SVG using the strict visual_output schema. '
@@ -62,7 +67,7 @@ def _repair(payload, issues, problem_text, student_message):
             'For three unspecified unequal angles, use construction=angles with valid distinct angle_degrees '
             'summing to 180 and do not print invented angle values. For an arbitrary triangle do not mark all '
             'angles equal: omit equality arcs or choose counts corresponding to actual distinct measures. '
-            'Never draw triangle angle arcs directly as SVG paths. Correct arc centers and ticks are drawn locally from vertices. Labels stay outside owned groups. '
+            'Never draw triangle angle arcs directly as SVG paths. Correct arc centers and ticks are drawn locally from vertices. Labels stay outside owned groups. The owner draws the ENTIRE triangle, not only its marks: never duplicate its polygon outside the group or add independent circles at approximate vertices. '
             'If the activity merely asks to identify the three angles or their sum without equality givens, '
             'use angle_marks=[] and vertex labels A/B/C. Never assert equal angles or distinct arc counts for that task. '
             'If no equality/right-angle marks or measured reconstruction are needed, draw a plain polygon '
@@ -71,16 +76,18 @@ def _repair(payload, issues, problem_text, student_message):
             'Retain measured diagrams and their supplied values; never change a measured figure into a schematic. For measured triangles provide side_lengths in side-i order with null unknowns and one common unit; use construction=sides to construct exact given ratios locally within the vertices bounding box; with two given sides the illustrative included angle comes from those vertices. Never label the unknown third length. Use from_vertices only for existing source figures whose coordinates already share one scale factor within 3 percent. Use triangle_marks even without angle/side marks when checking supplied side lengths. Do not compute unknown lengths. For supplied angles use construction=angles with angle_degrees in vertex order; one unknown may be null and is completed locally for geometry without printing the answer. '
             'Return show_visual=true only for a usable repaired diagram, matched_hint with empty strings, alternatives=[].'
         )),
-        HumanMessage(content=json.dumps({'problem':problem_text,'request':student_message,
-            'candidate':payload,'issues':issues},ensure_ascii=False)),
+        HumanMessage(content=repair_content),
     ], response_format={'type':'json_schema','json_schema':{
         'name':'visual_repair','strict':True,'schema':schema}})
     return _normalize_tutor_visual_output(json.loads(response.content))
 
 
-def review_tutor_visual_candidate(payload, *, problem_text='', student_message='', hint_level=0):
+def review_tutor_visual_candidate(payload, *, problem_text='', student_message='', hint_level=0, reference_context=None, reference_images=None):
     original = validate_visual_candidate(payload, hint_level, problem_text=problem_text)
     ownership_issues = unowned_triangle_arcs(payload)
+    if reference_context:
+        from ai.course_reference_flow import triangle_handoff_issues
+        ownership_issues += triangle_handoff_issues(payload)
     if ownership_issues:
         original = {**original, 'needs_visual':False, 'reason':ownership_issues[0], 'visual_data':{}}
     issues = presentation_issues(original) if original.get('needs_visual') else [original.get('reason','invalid candidate')]
@@ -90,10 +97,10 @@ def review_tutor_visual_candidate(payload, *, problem_text='', student_message='
         return original
     print('[TUTOR_VISUAL_REVIEW]', json.dumps({'issues':issues,'repair_attempts':1}), flush=True)
     try:
-        raw = _repair(payload, issues, problem_text, student_message)
+        raw = _repair(payload, issues, problem_text, student_message, reference_context, reference_images)
         candidate = validate_visual_candidate(raw, hint_level, problem_text=problem_text)
-        if unowned_triangle_arcs(raw):
-            candidate = {**candidate, 'needs_visual':False, 'reason':'unowned_triangle_angle_arcs', 'visual_data':{}}
+        if unowned_triangle_arcs(raw) or (reference_context and triangle_handoff_issues(raw)):
+            candidate = {**candidate, 'needs_visual':False, 'reason':'triangle ownership checks failed', 'visual_data':{}}
         remaining = presentation_issues(candidate) if candidate.get('needs_visual') else [candidate.get('reason','invalid repair')]
         # Never substitute a geometrically invalid repair. When a valid original
         # has only presentation issues, keep it if the single repair is worse.

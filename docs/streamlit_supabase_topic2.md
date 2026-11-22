@@ -195,3 +195,36 @@ the geometry locally without printing that value. Numeric values still come
 from the Tutor descriptor, so this is not independent verification against
 all source wording. Unknown third sides/angles are never added as answer labels.
 Validation: 44 focused tests plus 5 subtests passed.
+
+## Course original, then reference-based LLM variants
+
+Topic 2 opts in through `task_spec.visual_flow = "course_original_then_llm_variants"`.
+Unflagged tasks keep their existing routing. The task presentation resolves only
+an approved `task_asset`; it never starts with a model-created diagram. Subsequent
+visual requests pass the pinned course original and current view to the existing
+Tutor. Raster originals embedded in SVG are attached as actual image inputs;
+large base64 strings are not silently removed from the only reference. An invalid
+variant retains the checked course original; it does not enter a from-scratch
+fallback. The visual-only repair receives the same original reference.
+
+Eight activities with no configured source asset receive explicitly identified,
+source-based course illustrations (not textbook-art reproductions). Their source
+pages and provenance live in the visual metadata. The vector authoring code is
+`scripts/build_topic2_course_originals.py`; approved display assets are its rendered
+PNG crops wrapped in the existing SVG asset format, with visual review of labels
+and geometry. Segments remain unjoined where closing a triangle would reveal a
+classification. Unknown numeric answers remain unfilled. Dense grid artwork is
+reviewed visually rather than passed off as vector-label validation.
+
+Run `sql/20261122_topic2_original_reference_flow.sql` in Supabase SQL Editor, then
+`scripts/check_topic2_reference_flow.py --env-file <env-file>` for a read-only check.
+The migration modifies only Topic 2 assets, links and its opt-in field; it does not
+alter scoring or Topic 1 rows. The website backend key may lack INSERT/UPDATE on
+`curriculum_source_task_visuals`; use the migration through SQL Editor rather than
+expanding backend-key privileges. The code can deploy before import, but the new
+flow remains inactive on tasks until the migration is executed.
+
+Validation: 51 focused tests and 5 subtests pass, including a two-turn Streamlit
+integration check: first request uses the exact original and a second request
+passes it to the Tutor and commits the checked variant. This does not certify
+all future LLM diagrams or every Topic 1 question.
