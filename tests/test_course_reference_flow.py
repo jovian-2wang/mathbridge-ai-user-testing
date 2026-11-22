@@ -146,14 +146,20 @@ if st.button('Next'):
              patch('ui.student._auto_update_learning_record'), \
              patch('ui.student._save_student_session_state'), \
              patch('ui.student.record_source_task_answer_evidence'), \
+             patch('ui.student.course_tutor_svg_allowed',return_value=False), \
              patch('ai.visual_planner.record_svg_stages'):
             model.__signature__=__import__('inspect').signature(tutor)
             app=AppTest.from_string(script).run(timeout=20)
             app.button[0].click().run(timeout=20)
+            with patch('ai.course_reference_flow.reference_variant_semantic_issues',return_value=['Wrong source geometry.']):
+                app.button[0].click().run(timeout=20)
         self.assertFalse(app.exception)
         replies=[m for m in app.session_state['chat_history'] if m.get('role')=='assistant']
         self.assertEqual(replies[0]['visual_data']['svg'],SVG)
-        self.assertIn('160,300 500,300 300,80',replies[-1]['visual_data']['svg'])
+        self.assertIn('160,300 500,300 300,80',replies[1]['visual_data']['svg'])
+        self.assertEqual(replies[-1]['visual_data']['svg'],SVG)
+        self.assertEqual(replies[-1]['content'],
+                         'Here is the course diagram. Use its given labels and relationships to explore the activity.')
         self.assertFalse(contexts[0]['course_reference_variant_enabled'])
         self.assertTrue(contexts[1]['course_reference_variant_enabled'])
         self.assertEqual(contexts[1]['free_mode_visual_reference']['base']['visual_id'],'course-original')
