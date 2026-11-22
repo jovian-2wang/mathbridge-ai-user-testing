@@ -2911,7 +2911,7 @@ def render():
                         if english_caption:
                             st.caption(english_caption)
                     else:
-                        st.warning("DEBUG: llm_svg was requested, but SVG is empty.")
+                        st.warning("This diagram could not be displayed. Please request a new diagram.")
 
                 elif needs_visual and visual_type not in {"none", "llm_svg"}:
                     image = create_visual(

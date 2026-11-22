@@ -104,6 +104,23 @@ class TriangleMarkTests(unittest.TestCase):
                 'local_geometry':[spec]})
         self.assertFalse(result['needs_visual'])
 
+    def test_namespaced_repair_output_stays_displayable(self):
+        repaired='<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" viewBox="0 0 720 480"><ns0:polygon points="100,100 200,100 150,200"/></ns0:svg>'
+        with patch('ai.visual_planner.record_svg_stages'), patch(
+                'ai.visual_planner._complete_local_geometry',return_value=(repaired,['triangle_marks'])):
+            result=validate_visual_candidate({'show_visual':True,
+                'svg':'<svg viewBox="0 0 720 480"><g id="triangle"></g></svg>'})
+        self.assertTrue(result['needs_visual'])
+        root=ET.fromstring(result['visual_data']['svg'])
+        self.assertIsNotNone(root.find(NS+'polygon'))
+
+    def test_failed_normalization_never_claims_visual_success(self):
+        with patch('ai.visual_planner.record_svg_stages'), patch(
+                'ai.visual_planner._complete_local_geometry',return_value=('',[])):
+            result=validate_visual_candidate({'show_visual':True,
+                'svg':'<svg viewBox="0 0 720 480"><g id="triangle"></g></svg>'})
+        self.assertFalse(result['needs_visual'])
+
 
 if __name__=='__main__':
     unittest.main()

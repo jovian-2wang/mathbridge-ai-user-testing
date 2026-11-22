@@ -126,3 +126,8 @@ caption. Validation: 25 focused tests and 3 construction subtests passed; a
 real Tutor comparison response produced 8 locally completed triangles, whose
 PNG rendering was visually inspected for markings and spacing.
 
+The browser verification also exposed an empty SVG display case. Cleanup now
+accepts equivalent namespace-prefixed SVG serialization, and the Tutor handoff
+never reports visual success if final normalization returns an empty string.
+Regression validation: 27 tests plus 3 construction subtests passed.
+

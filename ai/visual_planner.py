@@ -478,13 +478,21 @@ def _clean_svg(svg: str) -> str:
     if not svg:
         return ""
 
-    first = svg.find("<svg")
-    last = svg.rfind("</svg>")
-
-    if first == -1 or last == -1:
+    opening = re.search(r'<((?:[A-Za-z_][\w.-]*:)?svg)\b', svg)
+    if not opening:
         return ""
-
-    svg = svg[first:last + len("</svg>")]
+    name = opening.group(1)
+    closing = list(re.finditer(r'</' + re.escape(name) + r'\s*>', svg))
+    if not closing:
+        return ""
+    svg = svg[opening.start():closing[-1].end()]
+    if ':' in name:
+        # ElementTree namespace registration is process-global. Another render
+        # may serialize SVG with ns0:/svg: prefixes; normalize that equivalent
+        # XML before cleanup rather than turning a valid completed image empty.
+        prefix = name.split(':', 1)[0]
+        svg = re.sub(r'(<\/?)' + re.escape(prefix) + r':', r'\1', svg)
+        svg = re.sub(r'xmlns:' + re.escape(prefix) + r'(?=\s*=)', 'xmlns', svg)
 
     blocked_patterns = [
         r"<script[\s\S]*?</script>",
@@ -1977,6 +1985,8 @@ def validate_visual_candidate(
     if any(d.get('kind') == 'triangle_marks' and d.get('status') == 'invalid' for d in diagnostics):
         return _safe_no_visual("Triangle markings did not match the supplied geometry.")
     normalized["visual_data"]["svg"] = _clean_svg(repaired)
+    if not normalized["visual_data"]["svg"]:
+        return _safe_no_visual("Completed SVG could not be normalized for display.")
     record_svg_stages({
         "candidate_input": str(payload.get("svg") or ""),
         "after_normalization_cleanup": svg,
