@@ -7356,7 +7356,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
         )
         print("=================================================\n", flush=True)
 
-    if free_mode_visual_turn or course_tutor_svg_allowed(active_source_task):
+    if course_reference_enabled or free_mode_visual_turn or course_tutor_svg_allowed(active_source_task):
         answer = _hint_for_selected_visual(answer, response_payload, visual_plan)
         if visual_plan.get("reuse_note") and visual_plan.get("needs_visual"):
             answer += "\n\n" + visual_plan["reuse_note"]
