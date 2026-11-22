@@ -176,3 +176,11 @@ are accepted only when their vertices exactly match the supplied descriptor.
 Validation: 40 focused tests plus 5 subtests passed. LLM samples and rendered
 asset previews are retained under `deliverables/topic2_assessment/visual_fixes`.
 
+
+A fresh generation audit found triangle angle arcs drawn directly as SVG paths,
+bypassing local vertex-based construction. Course Tutor review now routes that
+combination through its one visual repair and rejects a repair that still
+bypasses the geometry owner. The Tutor prompt explicitly requires the existing
+triangle_marks handoff for angle arcs. This is a conservative triangle-polygon
+plus arc-path check, not a general proof of all SVG geometry or semantic accuracy.
+Validation: 41 focused tests plus 5 subtests passed.

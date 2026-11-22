@@ -1450,7 +1450,7 @@ the drawing and earlier views. Describe only the layout you actually requested.
             "Include local_geometry for supported known structures; use [] when no reliable descriptor applies. "
             "Every descriptor MUST contain kind with exactly the schema name below and target_id. For geometry groups, target_id identifies one SVG group with only an id attribute and no ancestor transform; the label and number-line schemas below explicitly identify text or line elements instead. "
             "All values must describe this actual SVG and the current problem; field names below are a schema, not fixed values. "
-            "For triangle angle arcs, equal-side ticks, or a right-angle marker, use kind='triangle_marks' "
+            "Never draw triangle angle arcs directly as SVG paths: they must be rendered through the local triangle owner. For triangle angle arcs, equal-side ticks, or a right-angle marker, use kind='triangle_marks' "
             "with an EMPTY dedicated <g id='...'></g> in the SVG. Supply vertices as three {x,y} objects in perimeter order, "
             "Earlier reference SVGs may already contain completed polygons and marks. Do not copy those children into a local_geometry owner: emit a fresh empty group and current metadata instead. "
             "fill as a hex color, angle_marks as {vertex:0/1/2,count:1/2/3,radius:number}, "

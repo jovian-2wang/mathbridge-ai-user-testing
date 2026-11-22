@@ -1,6 +1,8 @@
 """One bounded visual-only repair; tutoring, answers and grading stay unchanged."""
 import json
 import os
+import re
+from xml.etree import ElementTree as ET
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
@@ -20,6 +22,21 @@ def presentation_issues(plan):
     prefixes = ('text_out_of_bounds:', 'text_overlap:', 'text_too_crowded:',
                 'text_over_geometry:line:')
     return [v for v in report.violations if v.startswith(prefixes)]
+
+
+def unowned_triangle_arcs(payload):
+    """Directly drawn triangle arcs bypass the vertex-based geometry owner."""
+    try:
+        root = ET.fromstring(payload.get('svg', ''))
+    except (ET.ParseError, TypeError):
+        return []
+    triangles = [n for n in root.iter() if n.tag.rsplit('}', 1)[-1] == 'polygon'
+                 and len(re.findall(r'[-+]?(?:\d*\.\d+|\d+)(?:[eE][-+]?\d+)?', n.get('points', ''))) == 6]
+    arcs = [n for n in root.iter() if n.tag.rsplit('}', 1)[-1] == 'path'
+            and re.search(r'[Aa]', n.get('d', ''))]
+    if triangles and arcs:
+        return ['unowned_triangle_angle_arcs: use empty triangle_marks owner groups and vertex-based local_geometry; do not draw angle arcs directly']
+    return []
 
 
 def _repair(payload, issues, problem_text, student_message):
@@ -45,7 +62,7 @@ def _repair(payload, issues, problem_text, student_message):
             'For three unspecified unequal angles, use construction=angles with valid distinct angle_degrees '
             'summing to 180 and do not print invented angle values. For an arbitrary triangle do not mark all '
             'angles equal: omit equality arcs or choose counts corresponding to actual distinct measures. '
-            'Correct arc centers and ticks are drawn locally from vertices. Labels stay outside owned groups. '
+            'Never draw triangle angle arcs directly as SVG paths. Correct arc centers and ticks are drawn locally from vertices. Labels stay outside owned groups. '
             'If the activity merely asks to identify the three angles or their sum without equality givens, '
             'use angle_marks=[] and vertex labels A/B/C. Never assert equal angles or distinct arc counts for that task. '
             'If no equality/right-angle marks or measured reconstruction are needed, draw a plain polygon '
@@ -63,6 +80,9 @@ def _repair(payload, issues, problem_text, student_message):
 
 def review_tutor_visual_candidate(payload, *, problem_text='', student_message='', hint_level=0):
     original = validate_visual_candidate(payload, hint_level, problem_text=problem_text)
+    ownership_issues = unowned_triangle_arcs(payload)
+    if ownership_issues:
+        original = {**original, 'needs_visual':False, 'reason':ownership_issues[0], 'visual_data':{}}
     issues = presentation_issues(original) if original.get('needs_visual') else [original.get('reason','invalid candidate')]
     if not original.get('needs_visual'):
         issues += [d.get('reason','') for d in original.get('local_repair_diagnostics',[]) if d.get('status')=='invalid']
@@ -72,6 +92,8 @@ def review_tutor_visual_candidate(payload, *, problem_text='', student_message='
     try:
         raw = _repair(payload, issues, problem_text, student_message)
         candidate = validate_visual_candidate(raw, hint_level, problem_text=problem_text)
+        if unowned_triangle_arcs(raw):
+            candidate = {**candidate, 'needs_visual':False, 'reason':'unowned_triangle_angle_arcs', 'visual_data':{}}
         remaining = presentation_issues(candidate) if candidate.get('needs_visual') else [candidate.get('reason','invalid repair')]
         # Never substitute a geometrically invalid repair. When a valid original
         # has only presentation issues, keep it if the single repair is worse.

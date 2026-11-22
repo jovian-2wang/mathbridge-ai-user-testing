@@ -35,6 +35,16 @@ class TutorVisualReviewTests(unittest.TestCase):
             result=review_tutor_visual_candidate(raw)
         self.assertTrue(result['needs_visual']);self.assertTrue(result['visual_review']['remaining_issues'])
 
+    def test_direct_triangle_arcs_cannot_bypass_geometry_review(self):
+        raw={'show_visual':True,'svg':'<svg viewBox="0 0 720 480"><polygon points="100,100 200,100 150,200"/><path d="M100 110 A20 20 0 0 1 120 120"/></svg>'}
+        fixed={'show_visual':True,'svg':'<svg viewBox="0 0 720 480"><polygon points="100,100 200,100 150,200"/></svg>'}
+        with patch.dict('os.environ',{'OPENAI_API_KEY':'test'}), patch('ai.tutor_visual_review._repair',return_value=fixed) as repair, patch('ai.visual_planner.record_svg_stages'):
+            result=review_tutor_visual_candidate(raw)
+        self.assertTrue(result['needs_visual']);self.assertEqual(repair.call_count,1)
+        with patch.dict('os.environ',{'OPENAI_API_KEY':'test'}), patch('ai.tutor_visual_review._repair',return_value=raw), patch('ai.visual_planner.record_svg_stages'):
+            result=review_tutor_visual_candidate(raw)
+        self.assertFalse(result['needs_visual'])
+
     def test_percentage_canvas_background_is_never_recolored(self):
         svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 260"><rect width="100%" height="100%" fill="white"/><line x1="100" y1="100" x2="200" y2="200" stroke="black"/></svg>'
         root=ET.fromstring(colorize_svg_if_monochrome(svg))
