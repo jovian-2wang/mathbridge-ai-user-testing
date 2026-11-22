@@ -70,6 +70,41 @@ class CourseReferenceFlowTests(unittest.TestCase):
         self.assertNotIn(url,messages[0].content)
         self.assertIn('pinned course original',messages[0].content)
 
+    def test_conflicting_edge_overlay_is_rejected_but_separate_legend_is_allowed(self):
+        from ai.course_reference_flow import triangle_handoff_issues
+        spec={'kind':'triangle_marks','target_id':'owned',
+              'vertices':[{'x':270,'y':105},{'x':150,'y':260},{'x':390,'y':260}]}
+        raw={'svg':'<svg><g id="owned"/><line x1="150" y1="125" x2="150" y2="245"/>'
+                    '<line x1="385" y1="245" x2="175" y2="125"/></svg>',
+             'local_geometry':[spec]}
+        self.assertTrue(triangle_handoff_issues(raw))
+        raw['svg']='<svg><g id="owned"/><line x1="495" y1="143" x2="525" y2="143"/></svg>'
+        self.assertEqual(triangle_handoff_issues(raw),[])
+
+    def test_overlapping_course_variant_retains_original_even_after_partial_improvement(self):
+        reviewed={'needs_visual':True,'visual_data':{'svg':'bad-layout'},
+                  'visual_review':{'remaining_issues':['text_overlap:C|via C']}}
+        with patch('ai.tutor_visual_review.review_tutor_visual_candidate',return_value=reviewed):
+            result=course_reference_plan(TASK,ORIGINAL,HISTORY,{})
+        self.assertEqual(result['visual_data']['svg'],SVG)
+
+    def test_semantically_wrong_variant_retains_original(self):
+        with patch('ai.tutor_visual_review.review_tutor_visual_candidate',return_value={
+                'needs_visual':True,'visual_data':{'svg':'missing-edge'}}), \
+             patch('ai.course_reference_flow.reference_variant_semantic_issues',return_value=['Missing source edge.']):
+            result=course_reference_plan(TASK,ORIGINAL,HISTORY,{})
+        self.assertEqual(result['visual_data']['svg'],SVG)
+        self.assertEqual(result['reference_semantic_issues'],['Missing source edge.'])
+
+    def test_raster_reading_is_explicit_and_does_not_modify_source_svg(self):
+        from ui.student import _render_svg
+        with patch('ui.student.components.html') as html,patch('ai.visual_planner.record_svg_stages'):
+            _render_svg(SVG)
+            self.assertNotIn('data-mathbridge-raster-reading="true"',html.call_args.args[0])
+            _render_svg(SVG,raster_reading=True)
+            self.assertIn('data-mathbridge-raster-reading="true"',html.call_args.args[0])
+        self.assertNotIn('data-mathbridge-raster-reading',SVG)
+
 class CourseReferenceIntegrationTests(unittest.TestCase):
     def test_two_course_requests_show_original_then_referenced_tutor_variant(self):
         from streamlit.testing.v1 import AppTest

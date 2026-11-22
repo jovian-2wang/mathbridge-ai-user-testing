@@ -2912,7 +2912,8 @@ def render():
                     )
 
                     if svg:
-                        _render_svg(svg, height=360, representation_type=message.get("representation_type", ""), representation_hint=message.get("visual_representation_hint", ""))
+                        _render_svg(svg, height=360, representation_type=message.get("representation_type", ""), representation_hint=message.get("visual_representation_hint", ""),
+                                    raster_reading=str(message.get("visual_id") or "").startswith("G6.M1.T2."))
                         english_caption, translated_caption = _split_visual_caption(caption, voice_language)
                         if english_caption:
                             st.caption(english_caption)
@@ -4848,12 +4849,14 @@ def _svg_label_layout_script() -> str:
 </script>'''
 
 
-def _render_svg(svg: str, height: int = 360, representation_type: str = "", representation_hint: str = "") -> None:
+def _render_svg(svg: str, height: int = 360, representation_type: str = "", representation_hint: str = "", raster_reading: bool = False) -> None:
     try:
         from ai.visual_planner import record_svg_stages
         record_svg_stages({"render_input": svg}, iframe_height=height)
     except Exception:
         pass
+    if raster_reading:
+        svg = svg.replace("<svg", '<svg data-mathbridge-raster-reading="true"', 1)
     # An existing semantic field selects this display-only adaptation. No new
     # model call and no inference from a particular pair of fractions.
     if any(str(value or "").strip().lower().startswith("fraction_")
@@ -5106,8 +5109,10 @@ def _render_svg(svg: str, height: int = 360, representation_type: str = "", repr
                 return;
             }
         }
+        const rasterFactor = hasRaster && svg.dataset.mathbridgeRasterReading === 'true'
+            ? Math.max(1, view.width / fitWidth) : 1;
         const factor = Number.isFinite(unitFont) && unitFont > 0
-            ? Math.max(1, readablePixels / (unitFont * fitWidth / view.width)) : 1;
+            ? Math.max(rasterFactor, readablePixels / (unitFont * fitWidth / view.width)) : rasterFactor;
         const cx = (viewport.scrollLeft + viewport.clientWidth / 2) / (viewport.scrollWidth || 1);
         const cy = (viewport.scrollTop + viewport.clientHeight / 2) / (viewport.scrollHeight || 1);
         controls.hidden = !(factor > 1.01 || reading);
