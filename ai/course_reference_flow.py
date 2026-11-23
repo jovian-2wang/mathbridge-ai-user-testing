@@ -162,6 +162,8 @@ def reference_variant_semantic_issues(task, original, history, plan):
                 'A cut-and-rearrange diagram must preserve piece shapes, area, base and perpendicular height; '
                 'do not accept a visually unrelated rectangle or inaccurate congruent copy. '
                 'Check actual SVG coordinates for claimed congruence, perpendicularity, grid counts and supplied angle measures. '
+                'A visible unit grid is mathematical data, not decoration: source grid vertices must remain on '
+                'intersections at the reviewed cell counts. Reject an arbitrary shape over an unrelated grid. '
                 'Allow at most 3 percent relative error from coordinate rounding for lengths and ratios '
                 '(5 percent for approximate ratios explicitly measured from raster source art); do not reject '
                 'a 300:190 segment pair rendered as 380:240. Unit-grid cell counts and edge identities remain exact. '

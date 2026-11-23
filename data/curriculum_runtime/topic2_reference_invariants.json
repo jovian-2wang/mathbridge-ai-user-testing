@@ -70,6 +70,7 @@
   ],
   "L3.TTT": [
     "The course figure for Part 3 has triangles RGM and PGM sharing EXACTLY the same base segment GM. R and P lie on the same grid row; RG is perpendicular to GM. Preserve that shared base and their original heights, without printing an area-comparison conclusion.",
+    "Private source grid coordinates in unit cells: G=(0,0), M=(21,0), R=(0,7), P=(6,7). If keeping a visible grid, use these same unit-cell counts and put every vertex on an intersection. Do not put a decorative grid behind arbitrarily positioned vertices. These private coordinates are not numerical labels to add.",
     "If separating the two triangles into panels, use the same scale and common baseline length. Part 1 is a distinct draw-your-own parallelogram/triangle/trapezoid exercise; do not label the Part 3 course figure as Part 1."
   ],
   "L4.GS": [
