@@ -17,7 +17,9 @@ for tid,t in unique.items():
  plan=execute_task_asset_only_v1_1(task=t,runtime_state={'turn':{'task_presentation':True}})
  results.append({'source_task_id':tid,'reference_flow_enabled':course_reference_flow_enabled(t),
                  'original_passed':bool(plan.get('needs_visual') and plan.get('source_resolver')=='task_asset'),
+                 'reviewed_reference_constraints':bool(((plan.get('contract') or {}).get('metadata') or {}).get('reference_constraints')),
                  'visual_id':plan.get('visual_id')})
 print(json.dumps({'released_topic2_tasks':len(unique),'reference_flow_enabled':sum(x['reference_flow_enabled'] for x in results),
-                  'course_originals_passed':sum(x['original_passed'] for x in results),'tasks':results},indent=2))
-if len(results)!=22 or not all(r['reference_flow_enabled'] and r['original_passed'] for r in results):sys.exit(1)
+                  'course_originals_passed':sum(x['original_passed'] for x in results),
+                  'reviewed_reference_constraints':sum(x['reviewed_reference_constraints'] for x in results),'tasks':results},indent=2))
+if len(results)!=22 or not all(r['reference_flow_enabled'] and r['original_passed'] and r['reviewed_reference_constraints'] for r in results):sys.exit(1)
