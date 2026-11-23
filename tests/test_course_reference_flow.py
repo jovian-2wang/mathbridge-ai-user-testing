@@ -39,6 +39,13 @@ class CourseReferenceFlowTests(unittest.TestCase):
         self.assertEqual(result['course_reference_visual_id'],'course-original')
         self.assertEqual(review.call_args.kwargs['reference_context']['base']['svg'],SVG)
 
+    def test_reviewed_source_facts_stay_pinned_when_a_later_variant_has_different_facts(self):
+        constraints=['Source set 1 keeps c longer than b, and b longer than a.']
+        original={**ORIGINAL,'contract':{'metadata':{'reference_constraints':constraints}}}
+        context,_=course_original_reference(TASK,original,HISTORY+[{'reference_constraints':['wrong replacement']}])
+        self.assertEqual(context['base']['reference_constraints'],constraints)
+        self.assertEqual(context['base']['visual_id'],'course-original')
+
     def test_rejected_variant_returns_original_without_free_drawing_fallback(self):
         with patch('ai.tutor_visual_review.review_tutor_visual_candidate',return_value={'needs_visual':False}):
             result=course_reference_plan(TASK,ORIGINAL,HISTORY,{})

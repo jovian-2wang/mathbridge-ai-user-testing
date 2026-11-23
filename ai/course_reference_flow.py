@@ -55,6 +55,9 @@ def course_original_reference(task, original, history):
             'visual_summary': data.get('caption') or original.get('reason') or '',
             'representation_type': original.get('representation_type') or '',
             'raster_image_attached': bool(images)}
+    constraints=((original.get('contract') or {}).get('metadata') or {}).get('reference_constraints')
+    if isinstance(constraints,list) and len(json.dumps(constraints))<=16000:
+        base['reference_constraints']=constraints
     if svg and len(svg) <= 24000 and not images:
         base['svg'] = svg
     if images:
@@ -148,6 +151,9 @@ def reference_variant_semantic_issues(task, original, history, plan):
                 'counterexamples, written explanations, or every investigation step. Do not reject a given-only reference '
                 'triangle just because it does not solve the always/sometimes questions. Read the attached original image '
                 'directly; an empty metadata labels list does not mean that the raster has no visible vertex labels. '
+                'Use the original metadata reference_constraints as reviewed source facts, including the private drawing '
+                'proportions, grid counts, edge roles, connected-network topology and answers that must stay unknown. '
+                'Private drawing facts are for validation, not new numerical givens to print. '
                 'Check that its selected part, givens, units, unknowns, vertex identities, connections and angle-to-corner '
                 'associations agree. Reject missing or invented edges in a geometric network; do not confuse a separate legend, '
                 'bar-chart baseline, coordinate axis or dimension leader with a geometric edge. '

@@ -1,0 +1,96 @@
+{
+  "L1.GS": [
+    "The course illustration has vertices A=(160,310), B=(600,310), C=(430,95) in its 760 by 420 authoring canvas. These are drawing coordinates, not student measurements. A reflected or rotated view of this same triangle must preserve corresponding side ratios and corner identities.",
+    "No equal-side, equal-angle, right-angle or numerical measurement claims are given. Do not label an always/sometimes answer. A genuinely different example is allowed only when explicitly requested and identified as a new example."
+  ],
+  "L1.A1_1": [
+    "Part 1 uses THREE separate pasta/paper pieces, each with an unfilled centimeter measurement. Keep all three when illustrating Part 1; do not reduce Part 1 to a single measured piece.",
+    "The pictured lengths are illustrative. No absolute measurements, triangle-existence result or triangle-inequality conclusion are supplied. Do not join the pieces or fill measurement blanks."
+  ],
+  "L1.TTT": [
+    "Five separate sets: (3,2.9,5) inches; (112,300) millimeters with the third length unknown; (5,10,21) yards; (8,9,11) feet; (13.8,6.3,7.5) kilometers. Keep each set and its unit separate.",
+    "Show unjoined segments with proportional lengths. Triangle existence and none/one/many classifications are student answers; do not close a triangle or print a classification."
+  ],
+  "L1.ASSIGNMENT": [
+    "Part 1a has only separate lengths 300 mm and 190 mm. Parts 1b-1e have (4,5.1,12.5) m, (7.4,8.1,9.8) cm, (12,7,14) ft and (20.2,11,8.2) in. A view may select one named subpart.",
+    "Preserve segment ratios and units. A layout baseline must be clearly separate from the mathematical segments. No added third side, constructed triangle or existence answer."
+  ],
+  "L1.A1_2": [
+    "Set 1 has separate segments a, b, c. Their source length ratio is approximately a:b:c = 1:1.30:1.84, so c is longest, b intermediate, a shortest. These are private drawing proportions, NOT numerical givens to print.",
+    "Set 2 has separate segments d, e, f. e is much longer than d and f; d and f are approximately equal in the source. Keep the original lengths when repositioning or rotating each segment, using one common scale for a set.",
+    "No absolute measurements, units or triangle-existence results are supplied by this image. Do not join the segments, swap their names, or invent centimeter labels."
+  ],
+  "L1.A1_3": [
+    "The opening route illustrations each have direct AB and the route A-C-B, with C at different positions. They are qualitative route comparisons, not drawings of numeric Part 3.",
+    "Part 3a is a separate UNJOINED set (2,5.1,2.4) cm. Part 3b is a separate UNJOINED set (9.2,7,1.9) cm. Never title an unrelated closed route triangle as 3a or 3b; do not imply that either supplied set forms a triangle."
+  ],
+  "L2.GS": [
+    "The reference triangle has A=(180,305), B=(610,305), C=(430,95) on a 760 by 420 canvas. Its interior corner names are alpha at A, beta at B, gamma at C; names do not assert equality. Coordinates are private drawing facts, not measurements to display.",
+    "A view described as the SAME triangle preserves its corner shapes and side ratios. Torn-corner representations must preserve the actual individual wedges, not use three identical angle icons. A differently shaped test triangle is allowed only if clearly identified as another example.",
+    "Do not print the angle-sum conclusion or add equality/right-angle marks. Keep interior angle names inside the correct wedge or use unambiguous leaders."
+  ],
+  "L2.A2_1": [
+    "Circuit One has base angles 50 and 40 degrees, Circuit Two 25 and 43 degrees, Circuit Three 50 and 70 degrees. Show all three if claiming to represent numbered Part 1; each third angle stays question-marked.",
+    "Harper's 57 and 61 degree example is a distinct Part 3. Do not mix those angles with circuit labels. Do not print missing-angle answers, classifications or side-order answers.",
+    "Draw actual triangle angles faithfully; use angle strips only as a clearly schematic sum representation, without filling an unknown angle."
+  ],
+  "L2.TTT": [
+    "The source is ONE connected angle network. Use private positional names TL=top-left, TR=top-right, B=bottom, L=left interior point, J=interior junction, X=intersection of TL-B with horizontal L-J. The source has edges TL-TR, TR-B, B-TL, TL-L, L-J, TL-J, J-TR and J-B. L-J passes through X. There is NO L-B edge. These private positional names are not printed vertex names.",
+    "Side labels: a belongs to TL-J, b to J-B, c to J-TR, d to TL-TR. Preserve all seven angle givens 10,26,27,35,35,46,114 degrees and their exact wedges/leaders from the original. Do not infer wedge assignments from a nearby text bounding box.",
+    "Keep the connected network intact when changing layout. Unknown angle values and ordering a,b,c,d are student answers; do not print them. If a faithful network cannot be drawn, retain the original."
+  ],
+  "L2.ASSIGNMENT": [
+    "Part 1: A=78 degrees, B=37 degrees, C unknown in triangle ABC. Part 2: P=80 degrees, Q=66 degrees, R unknown in triangle PQR. Part 3: X=90 degrees, Y=32 degrees, Z unknown. Part 4: U=28, V=118, W=34 degrees.",
+    "Every angle label must identify its actual vertex wedge, with vertex labels near their true corners. Do not reuse pre-construction label positions after local geometry changes triangle vertices. Unknown angles and longest/shortest-side answers remain unfilled."
+  ],
+  "L3.GS": [
+    "The FOUR shaded figures each have area 20 square units; 20 is an explicit given, not an answer. Figure a is a grid rectangle 4 cells wide and 5 cells high. If isolating a, retain that rectangle and its unit-cell structure.",
+    "Names, attributes and justification methods are student responses. Do not label an unknown shape name or fill the attribute blanks. Other figures must retain the exact original unit grid rather than inventing dimensions."
+  ],
+  "L3.A3_1": [
+    "The original shows a parallelogram cut and rearranged into a rectangle. A valid rearrangement preserves the same base, perpendicular height, piece shapes and area; the slanted side is not the height.",
+    "A triangle cut off one side moves to the other side, rather than a larger unrelated rectangle appearing. No numerical dimensions are given. Do not fill the area formula the student is asked to derive."
+  ],
+  "L3.A3_2": [
+    "Private source grid counts: Triangle 1 has base 4 cells and perpendicular height 3 cells; Triangle 2 has base 5 cells and height 4 cells; Triangle 3 has base 2 cells and height 5 cells. Preserve the original unit grid and corresponding proportions. These counts are for geometry validation, not numerical annotations to add.",
+    "For Triangle 1, a congruent copy must also have base 4 grid cells and height 3 grid cells. Copies must be truly congruent; a composing parallelogram consists of exactly those two copies. Do not fill unknown areas or an area-formula conclusion."
+  ],
+  "L3.A3_3": [
+    "The two source construction diagrams represent the same trapezoid with parallel bases 12 and 6 GRID CELLS and perpendicular height 6 GRID CELLS, in opposite orientations. Preserve these unit-grid counts, not merely the ratio of the two bases. These private validation counts must not become invented printed dimensions.",
+    "The first construction uses a diagonal to split the trapezoid into two triangles. The second uses two perpendicular cuts to show a rectangle and two triangles. Cut pieces retain their shapes, grid scale and total area. Do not print the unknown area or the requested formula."
+  ],
+  "L3.A3_4": [
+    "Figure 1: parallelogram base 9, perpendicular height 6, slanted side 7. The 7 is NOT a height. Figure 2: right triangle perpendicular legs 7 and 24, hypotenuse 25. Use no invented units.",
+    "A rectangle representing the same parallelogram area must have the same base and perpendicular height; changing orientation may not swap the given side 7 into a height. Unknown areas remain unknown."
+  ],
+  "L3.ASSIGNMENT": [
+    "Parts 1 and 3 are draw-your-own examples, not supplied numerical givens. The reviewed Part 1 example is a grid parallelogram with base 9 cells and perpendicular height 6 cells; if transforming that SAME example, keep its grid intersections and area. A different example must be identified as different, not claimed congruent.",
+    "Part 2 gives base 14 yd and height 32 yd. Part 4 gives triangle base 20 mm and height 11 mm. Part 5a has parallel bases 7 and 4 in., height 5 in.; Part 5b bases 3 and 5 in., height 3 in.",
+    "Part 6 has common base AC, B 12 grid squares above AC and D 11 squares above AC. Use one shared grid unit. All calculated areas and the comparison answer stay unfilled. Do not put grid vertices between grid intersections."
+  ],
+  "L3.TTT": [
+    "The course figure for Part 3 has triangles RGM and PGM sharing EXACTLY the same base segment GM. R and P lie on the same grid row; RG is perpendicular to GM. Preserve that shared base and their original heights, without printing an area-comparison conclusion.",
+    "If separating the two triangles into panels, use the same scale and common baseline length. Part 1 is a distinct draw-your-own parallelogram/triangle/trapezoid exercise; do not label the Part 3 course figure as Part 1."
+  ],
+  "L4.GS": [
+    "One brick is a rectangular prism: HEIGHT 12 inches, LENGTH 12 inches, WIDTH/DEPTH 6 inches. Keep three distinct edge directions and these role-to-measurement associations. A camera rotation must not silently relabel its height as 6 inches.",
+    "Volume and all conversions to feet are student answers. Do not print their values, a completed volume equation, unit-cube counts or a layer count revealing the answer."
+  ],
+  "L4.A4_1": [
+    "Foundation height 4 feet is GIVEN. Each brick's height 1 foot, length 1 foot and width 1/2 foot are GIVEN. The original contains first-layer TOP and SIDE views of the actual brick arrangement; preserve that arrangement if redrawing it.",
+    "The NUMBER OF LAYERS is an UNKNOWN asked in Part 1. Do not draw four counted strips, label '4 layers', or otherwise give that answer. Foundation length/width, bricks per layer, total brick count, base area and volume are also student answers; leave them unfilled.",
+    "A neutral schematic can show the given outer height and one separate brick. Do not replace the actual first-layer arrangement with a guessed arrangement or new foundation dimensions."
+  ],
+  "L4.A4_2": [
+    "Part 1a prism: length 4 in., width/depth 1/2 in., height 3 in. Part 1b prism: dimensions 3,1 3/4,1/3 in. Keep the two subparts separate. Unknown volume stays question-marked.",
+    "A full rectangular-prism net needs SIX faces: two matching large faces and two matching pairs of side faces. A five-face cross is incomplete. Corresponding edges must match, whether or not the diagram is to scale. Do not give computed volumes or box counts."
+  ],
+  "L4.ASSIGNMENT": [
+    "Part 1 prism: length 3 1/2 in., width/depth 2 in., height 1 1/2 in. Fractions and units must remain attached to the correct edge roles. The volume is unknown.",
+    "Part 2 gives base area 22 square feet and height 2 3/4 feet. Part 3 has distinct dimension sets; do not mix them into the Part 1 drawing. Any net is complete only with six correctly paired faces."
+  ],
+  "L4.TTT": [
+    "Part 1 prism: length 2.5 ft, width/depth 1 ft, height 0.5 ft. Keep all three edge roles and units; volume is unknown.",
+    "An unfolded/split-face representation must retain the corresponding dimensions of each face, not assign one dimension arbitrarily to an unrelated face. Part 2 (1/6-ft cube) and Part 3 closet are separate questions. Do not print computed volume or carpeting answers."
+  ]
+}
