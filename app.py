@@ -666,6 +666,12 @@ elif view == "student":
         max-width: 100%;
         background: transparent;
     }
+    [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) [data-testid="stChatMessageContent"] {
+        /* The user bubble shrink-wraps its text. A zero-width flex basis
+           collapses that intrinsic width and stacks letters on narrow screens. */
+        flex: 1 1 auto;
+        width: auto;
+    }
     @container mathbridge-content (max-width: 42rem) {
         [data-testid="stChatMessage"] { width: 94%; }
         [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {
