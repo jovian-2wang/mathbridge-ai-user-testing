@@ -1416,6 +1416,64 @@ facts or rewrite an entire scene. These instructions replace generic object
 substitution; they are part of the original Tutor call, not a checking call.
 """
         system += """
+SHARED ARITHMETIC IN THE AUTHORED SVG (same single response):
+Keep choosing the composition, palette, fonts, objects and explanation freely.
+Do not use a fixed diagram template. For mathematical geometry, attach numeric
+calculations to the actual SVG elements instead of independently guessing their
+coordinates. The local runtime evaluates only arithmetic; it creates no scene.
+On the root SVG declare data-math-vars="name=expression;name2=expression" with
+arbitrary meaningful variable names, the confirmed quantities and your chosen
+layout constants. Expressions support + - * /, parentheses, pi, tau, sin, cos,
+sqrt, hypot(x,y), atan2(y,x) and previously declared names. Trig functions
+use radians. No JavaScript, user-defined functions or loops.
+For an actual numeric SVG attribute, add data-math-ATTRIBUTE="expression" and
+also supply the ordinary attribute. These bindings may set x,y,x1,y1,x2,y2,
+cx,cy,r,rx,ry,width,height,dx,dy. For path d or points, data-math-d or
+ data-math-points contains ordinary SVG path syntax with {expression} numeric
+slots. data-math-transform uses the same numeric slots inside native SVG
+translate(), rotate(), scale() or matrix(); SVG rotate uses DEGREES.
+No external references. XML-escape attribute values.
+Never bind color, stroke, text or content.
+The SVG string must be valid XML before any arithmetic is evaluated. Emit each
+attribute name exactly ONCE per element, with one quoted value; edit an existing
+attribute instead of appending another occurrence. Ordinary numeric attributes
+contain finite numeric literals, never words, unresolved placeholders or
+arithmetic expressions. Expressions belong only in data-math-* attributes.
+Supply a valid ordinary points/path value as well as its arithmetic binding.
+Use unique IDs, balanced tags and escaped text; do not rely on the XML cleaner
+or a generic fallback picture to recover the intended mathematical construction.
+Expressions may reference the actual numeric attribute of another SVG element
+as identifier.attribute (for example, a point's cx/cy or a rectangle's y+height).
+Use valid identifier-style SVG IDs. References resolve even when the referenced
+element appears later in paint order; circular references and transformed
+coordinate frames are unsupported. Quantitative connecting/step guides MUST
+bind their endpoints to the actual referenced points, without decorative inset
+or endpoint gaps that shorten the measured change. Keep labels clear by moving
+their text, never by shortening or offsetting the measured guide itself.
+Use shared axis origin, scale and confirmed data in ALL ticks, plotted points,
+connecting paths, guides and their label anchors. A linear scale has constant
+pixel displacement per unit, including from zero to the first nonzero tick.
+For a perpendicular measured segment, bind its two endpoints and its reference
+line to named x/y variables in data-math-vars. On the root add
+data-math-constraints containing a JSON array of {"kind":"perpendicular",
+"baseline":[["xA","yA"],["xB","yB"]],
+"segment":[["xP","yP"],["xF","yF"]],
+"length_ratio":"measuredLength/referenceLength"}. These are placeholder variable
+names, not fixed coordinates: use your actual declared names. All point entries are strings
+naming declared variables; the ratio uses the given quantities in the SAME unit.
+The existing arithmetic pass projects the foot onto the reference line and sets
+the other endpoint perpendicular at that ratio, preserving its chosen side.
+Bind EVERY incident edge, polygon, dimension line and right-angle marker to those
+same variables through data-math-*; never leave their duplicate coordinates literal.
+Compute marker corners from the corrected unit tangent and normal. Keep enough
+canvas space for the given lengths; this constraint adds no elements or colors.
+XML-escape the JSON attribute or use a single-quoted attribute around valid JSON.
+For numeric axes, describe only the marks actually drawn. A caption may claim
+equal partitions only when ALL their boundaries are visible and equally spaced;
+otherwise describe the displayed values on the shared scale without claiming a
+partition. Do not introduce a second axis to explain points on one requested axis.
+"""
+        system += """
 MEASURED DRAWINGS (same Tutor response). For an explicit task to draw equal-unit
 ratio tapes, add given fractions with strips, place given values on a specified
 number line, or graph a known proportional rate over a given domain, use one

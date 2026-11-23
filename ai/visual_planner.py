@@ -497,7 +497,7 @@ def _clean_svg(svg: str) -> str:
     blocked_patterns = [
         r"<script[\s\S]*?</script>",
         r"<foreignObject[\s\S]*?</foreignObject>",
-        r"on\w+\s*=",
+        r'''\s+on[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)''',
         r"javascript:",
         r"xlink:href\s*=",
         r"href\s*=",
@@ -514,8 +514,14 @@ def _clean_svg(svg: str) -> str:
   
 
     
+    # Authored arithmetic can make the root tag long; inspect the whole tag
+    # so valid existing dimensions/namespaces are never duplicated.
+    root_tag = re.search(r"<svg\b[^>]*>", svg, re.IGNORECASE).group(0)
+    def root_has(name):
+        return bool(re.search(r"(?:\s)" + name + r"\s*=", root_tag))
+
     # Keep the UI layout stable even when the model forgets explicit size.
-    if "viewBox" not in svg[:160]:
+    if not root_has("viewBox"):
         svg = re.sub(
             r"<svg\b",
             '<svg viewBox="0 0 720 360"',
@@ -524,7 +530,7 @@ def _clean_svg(svg: str) -> str:
             flags=re.IGNORECASE,
         )
 
-    if "width" not in svg[:160]:
+    if not root_has("width"):
         svg = re.sub(
             r"<svg\b",
             '<svg width="720"',
@@ -533,7 +539,7 @@ def _clean_svg(svg: str) -> str:
             flags=re.IGNORECASE,
         )
 
-    if "height" not in svg[:180]:
+    if not root_has("height"):
         svg = re.sub(
             r"<svg\b",
             '<svg height="360"',
@@ -542,7 +548,7 @@ def _clean_svg(svg: str) -> str:
             flags=re.IGNORECASE,
         )
 
-    if "xmlns" not in svg[:220]:
+    if not root_has("xmlns"):
         svg = re.sub(
             r"<svg\b",
             '<svg xmlns="http://www.w3.org/2000/svg"',
@@ -1982,6 +1988,9 @@ def validate_visual_candidate(
 
     svg = str((normalized.get("visual_data") or {}).get("svg") or "")
     diagnostics = []
+    from ai.svg_arithmetic import apply_arithmetic
+    arithmetic_svg, arithmetic_diagnostics = apply_arithmetic(svg)
+    diagnostics.extend(arithmetic_diagnostics)
     from ai.measured_diagrams import KINDS, complete_measurement
     descriptors = payload.get("local_geometry") or []
     measured = [item for item in descriptors if isinstance(item, dict) and item.get("kind") in KINDS]
@@ -1989,7 +1998,7 @@ def validate_visual_candidate(
         try:
             if len(measured) != 1:
                 raise ValueError("one scoped measurement descriptor is required")
-            repaired, fingerprint = complete_measurement(svg, measured[0], problem_text, previous_measurement)
+            repaired, fingerprint = complete_measurement(arithmetic_svg, measured[0], problem_text, previous_measurement)
             normalized["measurement"] = fingerprint
             actions = [measured[0]["kind"]]
             diagnostics.append({"kind": actions[0], "status": "applied"})
@@ -1997,7 +2006,7 @@ def validate_visual_candidate(
             record_svg_stages({"candidate_input": svg}, outcome="measurement_rejected", reason=str(exc))
             return {**_safe_no_visual(str(exc)), "measurement_rejected": True}
     else:
-        repaired, actions = _complete_local_geometry(svg, descriptors, diagnostics)
+        repaired, actions = _complete_local_geometry(arithmetic_svg, descriptors, diagnostics)
     if any(d.get('kind') == 'prism_layers' and d.get('status') == 'invalid' for d in diagnostics):
         return _safe_no_visual("Incomplete prism layer geometry.")
     if any(d.get('kind') == 'triangle_marks' and d.get('status') == 'invalid' for d in diagnostics):
@@ -2013,6 +2022,7 @@ def validate_visual_candidate(
     record_svg_stages({
         "candidate_input": str(payload.get("svg") or ""),
         "after_normalization_cleanup": svg,
+        "after_shared_arithmetic": arithmetic_svg,
         "after_local_repair": repaired,
         "after_final_cleanup": normalized["visual_data"]["svg"],
     }, local_geometry=payload.get("local_geometry"),

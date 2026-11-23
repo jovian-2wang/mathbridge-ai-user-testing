@@ -18,10 +18,16 @@ def _contains_legacy_warning(code):
 @lru_cache(maxsize=1)
 def log_loaded_release(student_module):
     """Inspect loaded bytecode as well as disk, once per application process."""
+    from ai import svg_arithmetic, tutor_chain, visual_planner
     source = Path(student_module.__file__)
     print("[MATHBRIDGE_RELEASE] " + json.dumps({
-        "release": "diagram-message-fit-v8",
+        "release": "shared-svg-coordinates-v1",
         "student_source_sha256": hashlib.sha256(source.read_bytes()).hexdigest()[:16],
+        "drawing_source_sha256": {
+            module.__name__: hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest()[:16]
+            for module in (svg_arithmetic, tutor_chain, visual_planner)
+        },
+        "loaded_shared_arithmetic": "apply_arithmetic" in visual_planner.validate_visual_candidate.__code__.co_names,
         "loaded_reuse_helper": callable(getattr(student_module, "reusable_course_visual", None)),
         "loaded_legacy_empty_svg_warning": any(
             _contains_legacy_warning(value.__code__)
