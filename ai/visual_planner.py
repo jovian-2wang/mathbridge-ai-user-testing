@@ -752,6 +752,8 @@ def _normalize_visual_payload(
         "representation_type": str(payload.get("representation_type") or "llm_generated_visual").strip()[:80],
         "visual_variant_id": str(payload.get("visual_variant_id") or "").strip()[:120],
         "visual_summary": str(payload.get("visual_summary") or caption or "").strip()[:240],
+        "matched_hint": payload.get("matched_hint") or "",
+        "hint_base_answer": payload.get("hint_base_answer") or "",
         "visible_relations": [
             str(value).strip()
             for value in payload.get("visible_relations", [])
@@ -1970,7 +1972,7 @@ def record_svg_stages(stages: Mapping[str, str], **metadata: Any) -> None:
 def validate_visual_candidate(
     payload: dict[str, Any],
     hint_level: int = 0,
-    *, problem_text: str = "", previous_measurement=None,
+    *, problem_text: str = "", previous_measurement=None, reference_context=None,
 ) -> dict[str, Any]:
     """Normalize Tutor SVG and complete only explicitly supplied local geometry.
 
@@ -1987,13 +1989,24 @@ def validate_visual_candidate(
         return normalized
 
     svg = str((normalized.get("visual_data") or {}).get("svg") or "")
+    normalized_svg = svg
     diagnostics = []
+    descriptors = payload.get("local_geometry") or []
+    from ai.geometry_handoff import apply_source_transforms
+    try:
+        svg, source_diagnostics = apply_source_transforms(
+            svg, descriptors, ((reference_context or {}).get('base') or {}).get('reference_points') or {})
+        diagnostics.extend(source_diagnostics)
+    except (ValueError,TypeError,KeyError,IndexError,ElementTree.ParseError) as exc:
+        return {**_safe_no_visual('Source geometry handoff: '+str(exc)),
+                'local_repair_diagnostics':[{'kind':'source_transform','status':'invalid','reason':str(exc)}]}
     from ai.svg_arithmetic import apply_arithmetic
     arithmetic_svg, arithmetic_diagnostics = apply_arithmetic(svg)
     diagnostics.extend(arithmetic_diagnostics)
-    from ai.measured_diagrams import KINDS, complete_measurement
-    descriptors = payload.get("local_geometry") or []
+    from ai.measured_diagrams import KINDS, complete_measurement, DrawingLayoutError
     measured = [item for item in descriptors if isinstance(item, dict) and item.get("kind") in KINDS]
+    label_kinds={'label_box_fit','label_circle_clearance','label_object_clearance'}
+    layout_specs=[s for s in descriptors if isinstance(s,dict) and s.get('kind') not in KINDS | {'source_transform'}]
     if measured or payload.get("representation_type") in KINDS:
         try:
             if len(measured) != 1:
@@ -2002,11 +2015,33 @@ def validate_visual_candidate(
             normalized["measurement"] = fingerprint
             actions = [measured[0]["kind"]]
             diagnostics.append({"kind": actions[0], "status": "applied"})
+            # Measurement ownership does not consume independent label/layout
+            # descriptors from the same response. Resolve generated anchors first.
+
         except (TypeError, ValueError, KeyError, ArithmeticError, ElementTree.ParseError) as exc:
             record_svg_stages({"candidate_input": svg}, outcome="measurement_rejected", reason=str(exc))
-            return {**_safe_no_visual(str(exc)), "measurement_rejected": True}
+            return {**_safe_no_visual(str(exc)), "measurement_rejected": True,
+                    'failure_kind':'layout' if isinstance(exc,DrawingLayoutError) else 'mathematics'}
     else:
-        repaired, actions = _complete_local_geometry(arithmetic_svg, descriptors, diagnostics)
+        repaired, actions = arithmetic_svg, []
+    repaired, binding_diagnostics = apply_arithmetic(repaired)
+    diagnostics.extend(binding_diagnostics)
+    before_layout=ElementTree.fromstring(repaired)
+    label_ids={s.get('target_id') for s in layout_specs if s.get('kind') in label_kinds}
+    before_positions={n.get('id'):(n.get('x'),n.get('y')) for n in before_layout.iter() if n.get('id') in label_ids}
+    repaired,layout_actions=_complete_local_geometry(repaired,layout_specs,diagnostics)
+    actions.extend(layout_actions)
+    if before_positions and 'data-math-' in repaired:
+        root=ElementTree.fromstring(repaired)
+        for node in root.iter():
+            old=before_positions.get(node.get('id'))
+            if old:
+                for index,key in enumerate(('x','y')):
+                    if node.get(key)!=old[index] and node.get('data-math-'+key):
+                        node.set('data-math-'+key,node.get(key))
+        repaired,binding_diagnostics=apply_arithmetic(ElementTree.tostring(root,encoding='unicode'))
+        diagnostics.extend(binding_diagnostics)
+    actions = [d['kind'] for d in diagnostics if d.get('kind')=='source_transform' and d.get('status')=='applied'] + actions
     if any(d.get('kind') == 'prism_layers' and d.get('status') == 'invalid' for d in diagnostics):
         return _safe_no_visual("Incomplete prism layer geometry.")
     if any(d.get('kind') == 'triangle_marks' and d.get('status') == 'invalid' for d in diagnostics):
@@ -2021,7 +2056,8 @@ def validate_visual_candidate(
         return _safe_no_visual("Completed SVG could not be normalized for display.")
     record_svg_stages({
         "candidate_input": str(payload.get("svg") or ""),
-        "after_normalization_cleanup": svg,
+        "after_normalization_cleanup": normalized_svg,
+        "after_source_transform": svg,
         "after_shared_arithmetic": arithmetic_svg,
         "after_local_repair": repaired,
         "after_final_cleanup": normalized["visual_data"]["svg"],

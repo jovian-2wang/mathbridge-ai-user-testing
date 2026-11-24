@@ -86,11 +86,22 @@ def _strips(group, box, items, kind, vertical, guides):
                     _element(row,"circle",cx=cx,cy=cy,r=min(3,thick/8),fill=INK)
 
 
-def _axis_marks(group,box,items,start,end,vertical,guides):
+class DrawingLayoutError(ValueError):
+    """The numeric facts are valid, but the requested layout cannot contain them."""
+
+
+def _axis_marks(group,box,items,start,end,vertical,guides,label_positions=None,authored_axis=None):
     x,y,w,h=box
+    if (h <= 55 if vertical else w <= 90):
+        raise DrawingLayoutError('axis endpoints have no usable separation')
+    if label_positions is not None and len(label_positions) != len(items):
+        raise DrawingLayoutError('label positions must correspond to every input')
     x0=x+w*.45 if vertical else x+45
     y0=y+h-25 if vertical else y+h*.55
     dx,dy=(0,-(h-55)) if vertical else (w-90,0)
+    if authored_axis is not None:
+        x0,y0,a,b=authored_axis
+        dx,dy=a-x0,b-y0
     def position(q):
         t=float((q-start)/(end-start))
         return x0+t*dx,y0+t*dy
@@ -103,23 +114,65 @@ def _axis_marks(group,box,items,start,end,vertical,guides):
         v=start+(end-start)*Fraction(i,steps);xx,yy=position(v)
         _element(group,"line",x1=xx-5 if vertical else xx,y1=yy if vertical else yy-5,
                  x2=xx+5 if vertical else xx,y2=yy if vertical else yy+5,stroke=INK,stroke_width=1.5)
-        if i in (0,steps):
+        if i in (0,steps) and v not in {item[0] for item in items}:
             _text(group,xx-13 if vertical else xx,yy+5 if vertical else yy+32,
                   _number_label(v),anchor="end" if vertical else "middle")
     # Alternate label lanes when adjacent points would otherwise collide.
     last=[-float("inf")]*3
-    for v,label,fill,literal in sorted(items,key=lambda item:item[0]):
+    for index,(v,label,fill,literal) in sorted(enumerate(items),key=lambda item:item[1][0]):
         if not start <= v <= end:
             raise ValueError("point outside the requested axis")
         xx,yy=position(v)
         distance=abs(xx-x0)+abs(yy-y0)
-        lane=next((k for k,pos in enumerate(last) if distance-pos>max(44,len(literal)*9)),None)
+        lane=(0 if label_positions is not None else
+              next((k for k,pos in enumerate(last) if distance-pos>max(44,len(literal)*9)),None))
         if lane is None:raise ValueError("point labels too dense")
         last[lane]=distance
         offset=25+lane*21 if not vertical else 20+lane*53
-        _element(group,"circle",cx=xx,cy=yy,r=5,fill=fill,stroke=INK,stroke_width=1)
-        _text(group,xx+offset if vertical else xx,yy+4 if vertical else yy-offset,literal,
-              anchor="start" if vertical else "middle",fill=fill)
+        _element(group,"circle",id=group.get('id')+'_point_'+str(index),
+                 cx=xx,cy=yy,r=5,fill=fill,stroke=INK,stroke_width=1)
+        tx,ty= (xx+offset,yy+4) if vertical else (xx,yy-offset)
+        anchor="start" if vertical else "middle"
+        if label_positions is not None:
+            label_spec=label_positions[index]
+            tx,ty=float(label_spec['x']),float(label_spec['y'])
+            anchor=label_spec['anchor']
+            if not all(map(isfinite,(tx,ty))) or anchor not in {'start','middle','end'}:
+                raise DrawingLayoutError('invalid label position')
+            width=len(literal)*16*.62
+            if width>w or 20>h:
+                raise DrawingLayoutError('label cannot fit the reserved region')
+            # Fit the authored label, retaining its chosen side/arrangement.
+            # Point coordinates stay exact; leaders follow the fitted text.
+            left_extent=width if anchor=='end' else width/2 if anchor=='middle' else 0
+            tx=min(max(tx,x+left_extent),x+w-(width-left_extent))
+            ty=min(max(ty,y+16),y+h-4)
+            if label_spec.get('leader') is True:
+                # End the leader at the edge of the label, never through its text.
+                left=tx-(width if anchor=='end' else width/2 if anchor=='middle' else 0)
+                ex=min(max(xx,left),left+width)
+                ey=ty+4 if yy>ty else ty-16
+                _element(group,'line',x1=xx,y1=yy,x2=ex,y2=ey,stroke=fill,stroke_width=1.5,
+                         data_axis_role='label-leader')
+        _text(group,tx,ty,literal,anchor=anchor,fill=fill)
+    # Content-derived bounds replace the blanket 100px height cutoff. This
+    # checks the actual labels/ticks in both orientations, including callouts.
+    for node in group:
+        tag=node.tag.rsplit('}',1)[-1]
+        if tag=='text':
+            tx,ty=float(node.get('x')),float(node.get('y'));size=float(node.get('font-size',16))
+            width=len(node.text or '')*size*.62
+            left=tx-(width if node.get('text-anchor')=='end' else width/2 if node.get('text-anchor')=='middle' else 0)
+            bounds=(left,ty-size,left+width,ty+size*.25)
+        elif tag=='circle':
+            cx,cy,r=map(float,(node.get('cx'),node.get('cy'),node.get('r')))
+            bounds=(cx-r,cy-r,cx+r,cy+r)
+        elif tag=='line':
+            xs=[float(node.get(k)) for k in ('x1','x2')];ys=[float(node.get(k)) for k in ('y1','y2')]
+            bounds=(min(xs),min(ys),max(xs),max(ys))
+        else:continue
+        if bounds[0]<x or bounds[1]<y or bounds[2]>x+w or bounds[3]>y+h:
+            raise DrawingLayoutError('axis marks or labels exceed the reserved region')
 
 
 def _rate_segment(group,box,item,start,end,x_label,y_label,guides):
@@ -199,20 +252,51 @@ def complete_measurement(svg,spec,problem,previous=None):
     if len(matches)!=1 or matches[0] not in list(root) or matches[0].tag!=NS+"g":
         raise ValueError("the math group must be a unique direct child of the SVG")
     group=matches[0]
-    if set(group.attrib)-{"id"}:raise ValueError("the math group must be untransformed")
+    if set(group.attrib)-{"id","data-mathbridge-measure"}:
+        raise ValueError("the math group must be untransformed")
+    if group.get('data-mathbridge-measure',kind)!=kind:
+        raise ValueError('measurement owner kind changed')
     vx,vy,vw,vh=map(float,root.get("viewBox","").replace(","," ").split())
     box=tuple(float(spec["box"][key]) for key in ("x","y","width","height"))
     x,y,w,h=box
-    if (not all(map(isfinite,(*box,vx,vy,vw,vh))) or w<180 or h<100 or
+    minimum_ok=(w>0 and h>0) if kind=='axis_marks' else (w>=180 and h>=100)
+    if (not all(map(isfinite,(*box,vx,vy,vw,vh))) or not minimum_ok or
         x<vx or y<vy or x+w>vx+vw or y+h>vy+vh):
-        raise ValueError("unusable drawing region")
-    group[:]=[]
+        raise DrawingLayoutError("unusable drawing region")
     vertical=spec.get("orientation")=="vertical"
     guides=spec.get("guides") is True
+    authored_axis=None
+    extensions=[]
+    if kind=='axis_marks':
+        # A populated owner already has a layout. Keep its unambiguous baseline
+        # instead of applying a second, inset coordinate system to its neighbors.
+        candidates=[]
+        for node in group:
+            if node.tag!=NS+'line' or node.get('transform'):continue
+            try:a,b,c,d=(float(node.get(k)) for k in ('x1','y1','x2','y2'))
+            except (TypeError,ValueError):continue
+            parallel=abs(a-c)<1e-7 if vertical else abs(b-d)<1e-7
+            inside=x<=min(a,c)<=max(a,c)<=x+w and y<=min(b,d)<=max(b,d)<=y+h
+            if parallel and inside:candidates.append((abs(a-c)+abs(b-d),(a,b,c,d)))
+        candidates.sort(reverse=True)
+        if candidates and candidates[0][0]>0 and (len(candidates)==1 or candidates[0][0]>candidates[1][0]*2):
+            authored_axis=candidates[0][1]
+            a,b,c,d=authored_axis
+            if (vertical and b<d) or (not vertical and a>c):authored_axis=(c,d,a,b)
+            # Cross-region connector lines are part of the surrounding scene,
+            # not ticks owned by this measurement region. Keep their bindings.
+            for node in group:
+                if node.tag!=NS+'line':continue
+                try:a,b,c,d=(float(node.get(k)) for k in ('x1','y1','x2','y2'))
+                except (TypeError,ValueError):continue
+                inside=lambda xx,yy:x<=xx<=x+w and y<=yy<=y+h
+                if inside(a,b)!=inside(c,d):extensions.append(node)
+    group[:]=[]
     if kind in {"ratio_units","fraction_addends"}:
         _strips(group,box,items,kind,vertical,guides)
     elif kind=="axis_marks":
-        _axis_marks(group,box,items,start,end,vertical,guides)
+        _axis_marks(group,box,items,start,end,vertical,guides,spec.get('label_positions'),authored_axis)
+        group.extend(extensions)
     elif kind=="rate_segment":
         _rate_segment(group,box,items[0],start,end,spec["x_label"],spec["y_label"],guides)
     else:raise ValueError("unknown measurement kind")

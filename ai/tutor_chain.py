@@ -431,7 +431,10 @@ RUNTIME MODE:
 FIRST-TURN RULE:
 - If the tutor-facing message contains ``NEW_UNSOLVED_PROBLEM``, this is a new
   unsolved problem even when the learner asks "what is ...?".
-- Do not give the final answer or a complete end-to-end solution.
+- Do not give a computed final answer or a complete end-to-end solution.
+  A requested drawing still shows the supplied quantities and their positions;
+  displaying given data does not count as solving for an unknown. Leave the
+  conversion calculation, comparison or explanation for the learner.
 - Teach one small relevant idea, optionally use one short parallel example with
   different simpler numbers, connect it back to the learner's problem, and end
   with exactly one meaningful next step.
@@ -1699,8 +1702,8 @@ the drawing and earlier views. Describe only the layout you actually requested.
             "for lengths that violate the triangle inequality. If showing only one part, use that part's "
             "exact title and givens, without adjoining figures from another part. "
             "One geometric shape has one owner: do not draw a second set of edges over a triangle_marks "
-            "owner. If no marks or measured construction are needed, prefer a plain polygon and "
-            "local_geometry=[]; attach all vertex labels to its actual corners. "
+            "owner. Source-derived polygons use reference_transforms when reference_points are available; "
+            "only unrelated illustrative polygons without marks use local_geometry=[]. Attach all vertex labels to actual corners. "
             "The pinned base may contain reviewed reference_constraints: preserve those exact segment proportions, "
             "unit-grid counts, edge roles, topology and unknowns. Private coordinates/ratios/grid counts are "
             "drawing facts, not extra student-facing givens; do not print them. When reconstructing triangles "
@@ -1712,6 +1715,8 @@ the drawing and earlier views. Describe only the layout you actually requested.
         )
         if not support_context.get("course_reference_variant_enabled"):
             system += "Return visual_output.show_visual=false and svg='': no displayed course original is available for a transformation yet."
+    from ai.geometry_handoff import HANDOFF_INSTRUCTIONS
+    system += HANDOFF_INSTRUCTIONS
     messages: list[Any] = [SystemMessage(content=system)]
     for message in history:
         content = str(message.get("content") or "")
@@ -1860,7 +1865,9 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
         "svg": str(raw_candidate.get("svg") or "").strip()[:120_000],
         "caption": _format_visual_caption(raw_candidate.get("caption"), response_language),
         "matched_hint": _format_instruction_sections(raw_candidate.get("matched_hint"), response_language, formula, symbol_notes),
-        "local_geometry": _omit_null_geometry_fields(raw_candidate.get("local_geometry")) if isinstance(raw_candidate.get("local_geometry"), list) else [],
+        "local_geometry": _omit_null_geometry_fields(
+            (raw_candidate.get("local_geometry") if isinstance(raw_candidate.get("local_geometry"),list) else [])
+            + (raw_candidate.get("reference_transforms") if isinstance(raw_candidate.get("reference_transforms"),list) else [])),
         "reason": str(raw_candidate.get("reason") or "").strip()[:300],
         "reveals_answer": (
             raw_candidate.get("reveals_answer") is True
@@ -2287,7 +2294,7 @@ def _normalise_intent(value: Any, message: str) -> str:
     return "answer_check_question" if is_question_like(message) else "answer_attempt"
 
 
-def _tutor_response_format(textbook_references: list | None = None, *, formula_focus=False, formula_required=False, conditional_formula=False) -> dict[str, Any]:
+def _tutor_response_format(textbook_references: list | None = None, *, formula_focus=False, formula_required=False, conditional_formula=False, reference_points=None) -> dict[str, Any]:
     """Strict wire contract for the existing single Tutor call.
 
     Schemas describe existing consumer fields, not lesson content or drawing
@@ -2326,6 +2333,10 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
     comparison = {"comparison_id": optional(string)}
     # These are precisely the descriptors accepted by the existing repair path.
     geometry = {
+        "source_transform": {
+            "points": array(obj({"start":string,"end":string,"fraction":number})),
+            "attach":optional(obj({"target_id":string,"from_vertex":integer,"to_vertex":integer})),
+        },
         "triangle_marks": {
             "vertices": array(obj({"x": number, "y": number})),
             "construction": {"type": "string", "enum": ["from_vertices", "equilateral", "isosceles", "right", "angles", "sides"]},
@@ -2375,18 +2386,31 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
             fields["orientation"] = {"type": "string", "enum": ["horizontal", "vertical"]}
         if kind in {"axis_marks", "rate_segment"}:
             fields.update(minimum=string, maximum=string)
+        if kind == "axis_marks":
+            fields['label_positions']=optional(array(obj({**xy,
+                'anchor':{'type':'string','enum':['start','middle','end']},'leader':boolean})))
         if kind == "rate_segment":
             fields.update(x_label=string, y_label=string)
         geometry[kind] = fields
     for kind, properties in geometry.items():
         definitions[kind] = obj({"kind": {"type": "string", "enum": [kind]},
                                  "target_id": string, **properties})
+    source_fields={}
+    local_kinds=list(geometry)
+    if reference_points:
+        # Source identifiers are catalog data, not topic IDs or diagram presets.
+        names={'type':'string','enum':sorted(reference_points)}
+        definitions['source_transform']['properties']['points']=array(obj({'start':names,'end':names,'fraction':number}))
+        source_fields['reference_transforms']={**array(ref('source_transform')),'minItems':1}
+        local_kinds.remove('source_transform')
     visual = obj({
-        "show_visual": boolean, "svg": string, "matched_hint": ref("hint"),
+        "show_visual": boolean, "svg": string,
+        **source_fields,
+        "local_geometry": array({"anyOf": [ref(kind) for kind in local_kinds]}),
+        "matched_hint": ref("hint"),
         **{name: string for name in ("caption", "reason", "representation_type",
                                      "visual_variant_id", "visual_summary")},
         "reveals_answer": boolean, "visible_relations": strings,
-        "local_geometry": array({"anyOf": [ref(kind) for kind in geometry]}),
         "alternatives": {"type": "array", "items": {"type": "null"}, "maxItems": 0},
     })
     symbols = sorted({key for reference in textbook_references or []
@@ -2514,7 +2538,9 @@ def _call_tutor(
         # Hint, SVG and grading metadata share one object. Enforce its JSON
         # envelope in this existing call. JSON syntax alone still allows the
         # model to omit the visual_output object entirely.
-        response_format = _tutor_response_format(textbook_references, formula_focus=formula_focus, formula_required=formula_required, conditional_formula=conditional_formula)
+        source_points=(((support.get('free_mode_visual_reference') or {}).get('base') or {}).get('reference_points')
+                       if support.get('course_reference_variant_enabled') else None)
+        response_format = _tutor_response_format(textbook_references, formula_focus=formula_focus, formula_required=formula_required, conditional_formula=conditional_formula,reference_points=source_points)
         print("[TUTOR_OUTPUT_CONTRACT]", json.dumps({"version": "strict-envelope-v1", "strict": True}), flush=True)
         response = llm.invoke(tutor_messages, response_format=response_format)
         payload = _parse_json_response(response.content, response_language, textbook_references,

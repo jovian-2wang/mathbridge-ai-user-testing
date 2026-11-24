@@ -7171,9 +7171,12 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
             if visual_plan is None and candidate.get("measurement_rejected"):
                 visual_plan = candidate
                 if verified_reference:
-                    note = "The new drawing did not pass the math check. Here is the previous checked diagram."
+                    layout_failure=candidate.get('failure_kind')=='layout'
+                    note = ("The new drawing could not fit its labels and geometry. Here is the previous checked diagram."
+                            if layout_failure else "The new drawing did not pass the math check. Here is the previous checked diagram.")
                     if "chinese" in str(language_preference).lower():
-                        note += "\n\n新图未通过数学核对，这里沿用上一次核对过的图。"
+                        note += ("\n\n本次重画的标签与图形布局未成功，这里沿用上一次核对过的图。" if layout_failure
+                                 else "\n\n新图未通过数学核对，这里沿用上一次核对过的图。")
                     elif "spanish" in str(language_preference).lower():
                         note += "\n\nEl nuevo dibujo no pasó la comprobación. Se muestra el diagrama anterior ya verificado."
                     visual_plan = {"needs_visual": True, "visual_type": "llm_svg",

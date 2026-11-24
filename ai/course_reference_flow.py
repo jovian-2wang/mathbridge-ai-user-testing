@@ -58,6 +58,10 @@ def course_original_reference(task, original, history):
     constraints=((original.get('contract') or {}).get('metadata') or {}).get('reference_constraints')
     if isinstance(constraints,list) and len(json.dumps(constraints))<=16000:
         base['reference_constraints']=constraints
+    from ai.geometry_handoff import reference_points
+    points=reference_points(((original.get('contract') or {}).get('metadata') or {}))
+    if points:
+        base['reference_points']=points
     if svg and len(svg) <= 24000 and not images:
         base['svg'] = svg
     if images:

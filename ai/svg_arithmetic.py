@@ -156,7 +156,9 @@ def apply_arithmetic(svg):
                 pending.remove(key)
         def reference(identifier, attribute):
             matches = ids.get(identifier, [])
-            if len(matches) != 1 or attribute not in numeric:
+            vertex = re.fullmatch(r'([xy])(\d+)', attribute)
+            polygon = len(matches)==1 and matches[0].tag.rsplit('}',1)[-1] in {'polygon','polyline','path'}
+            if len(matches) != 1 or (attribute not in numeric and not (polygon and vertex)):
                 raise ValueError('unknown or ambiguous SVG coordinate')
             el = matches[0]
             ancestor = el
@@ -164,6 +166,25 @@ def apply_arithmetic(svg):
                 if ancestor.get('transform'):
                     raise ValueError('coordinate reference has a transformed frame')
                 ancestor = parents.get(id(ancestor))
+            if polygon and vertex:
+                if el.tag.rsplit('}',1)[-1]=='path':
+                    from ai.geometry_handoff import shape_vertices
+                    points=shape_vertices(el);index=int(vertex[2])
+                    if index>=len(points):raise ValueError('unknown path vertex')
+                    return points[index][vertex[1]=='y']
+                raw=el.get('points','')
+                bound=el.get('data-math-points')
+                if bound:
+                    key=(id(el),'points')
+                    if key in pending:raise ValueError('cyclic polygon reference')
+                    pending.add(key)
+                    try:
+                        raw=re.sub(r'\{([^{}]+)\}',lambda m:str(calculate(m[1],names,reference)),bound)
+                    finally:pending.remove(key)
+                values=[float(v) for v in raw.replace(',',' ').split()]
+                index=2*int(vertex[2])+(vertex[1]=='y')
+                if len(values)%2 or index>=len(values):raise ValueError('unknown polygon vertex')
+                return values[index]
             return coordinate(el, attribute)
         definitions = root.get('data-math-vars', '')
         if len(definitions) > 12000:
