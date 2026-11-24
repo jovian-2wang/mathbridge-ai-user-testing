@@ -3,8 +3,8 @@ import math
 import unittest
 from xml.etree import ElementTree as ET
 
-from ai.svg_arithmetic import apply_arithmetic
-from ai.visual_planner import _clean_svg
+from ai.visuals.svg_arithmetic import apply_arithmetic
+from ai.visuals.visual_planner import _clean_svg
 
 
 class SegmentConstraintTests(unittest.TestCase):

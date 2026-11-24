@@ -1,7 +1,7 @@
 import unittest
 
-from ai.visual_planner import FREE_LLM_VISUAL_QUALITY_CONTRACT
-from ai.visual_quality_gate_v1_1 import evaluate_visual_quality
+from ai.visuals.visual_planner import FREE_LLM_VISUAL_QUALITY_CONTRACT
+from ai.visuals.visual_quality_gate_v1_1 import evaluate_visual_quality
 
 
 class CanvasBackgroundQualityTests(unittest.TestCase):

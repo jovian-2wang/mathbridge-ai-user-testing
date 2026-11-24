@@ -6,8 +6,8 @@ p=argparse.ArgumentParser();p.add_argument('--env-file',type=Path,required=True)
 from dotenv import load_dotenv
 load_dotenv(args.env_file,override=True)
 from ai.curriculum_repository import _client
-from ai.approved_visual_runtime_v1_1 import execute_task_asset_only_v1_1
-from ai.course_reference_flow import course_reference_flow_enabled
+from ai.visuals.approved_visual_runtime_v1_1 import execute_task_asset_only_v1_1
+from ai.visuals.course_reference_flow import course_reference_flow_enabled
 c=_client()
 tasks=c.table('curriculum_runtime_source_tasks').select('source_task_id,task_spec').like('source_task_id','G6.M1.T2.%').execute().data
 visuals=c.table('curriculum_runtime_source_task_visuals').select('source_task_id,visual_id,visual_payload').like('source_task_id','G6.M1.T2.%').execute().data

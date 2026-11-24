@@ -12,7 +12,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 from ai.signals import extract_signals
 from ai.evidence_contract import free_attempt_feedback
-from ai.tutor_chain import get_tutor_response_payload_with_context
+from ai.hints.tutor_chain import get_tutor_response_payload_with_context
 from ai.prerequisite_routing_runtime_v1_1 import (
     route_after_prerequisite_probe,
     route_after_remediation_independent_check,
@@ -22,30 +22,29 @@ from ai.prerequisite_remediation_runtime_v1_2 import (
     evaluate_independent_check,
     independent_check_from_bundle,
 )
-from ai.prerequisite_support_adapter_v1_3 import (
-    remediation_support_payload,
-)
+from ai.hints.prerequisite_support_adapter_v1_3 import remediation_support_payload
 from ai.problem_relationship import classify_problem_relationship
-from ai.visual_planner import plan_visual, validate_visual_candidate
-from ai.tutor_visual_review import review_tutor_visual_candidate
-from ai.course_reference_flow import (course_reference_flow_enabled, course_original_reference,
-    original_was_shown, course_reference_plan)
-from ai.visual_renderer import create_visual
-from ai.student_visual_bridge_v1_1 import (
-    build_visual_runtime_state,
-    course_tutor_svg_allowed,
-    reusable_course_visual,
-    resolve_student_visual,
-)
-from ai.approved_visual_runtime_v1_1 import execute_task_asset_only_v1_1
-from ai.visual_disclosure_gate_v1 import enforce_free_mode_disclosure
-from ai.visual_representation_selector import _load_policy as _load_visual_representation_policy
-from ai.deterministic_visuals import plan_deterministic_visual
-from ai.visual_followup_routing import is_visual_only_followup_request
+from ai.visuals.visual_planner import plan_visual
+from ai.visuals.visual_planner import validate_visual_candidate
+from ai.visuals.tutor_visual_review import review_tutor_visual_candidate
+from ai.visuals.course_reference_flow import course_reference_flow_enabled
+from ai.visuals.course_reference_flow import course_original_reference
+from ai.visuals.course_reference_flow import original_was_shown
+from ai.visuals.course_reference_flow import course_reference_plan
+from ai.visuals.visual_renderer import create_visual
+from ai.visuals.student_visual_bridge_v1_1 import build_visual_runtime_state
+from ai.visuals.student_visual_bridge_v1_1 import course_tutor_svg_allowed
+from ai.visuals.student_visual_bridge_v1_1 import reusable_course_visual
+from ai.visuals.student_visual_bridge_v1_1 import resolve_student_visual
+from ai.visuals.approved_visual_runtime_v1_1 import execute_task_asset_only_v1_1
+from ai.visuals.visual_disclosure_gate_v1 import enforce_free_mode_disclosure
+from ai.visuals.visual_representation_selector import _load_policy as _load_visual_representation_policy
+from ai.visuals.deterministic_visuals import plan_deterministic_visual
+from ai.visuals.visual_followup_routing import is_visual_only_followup_request
 from ai.free_mode_curriculum_bridge_v1 import (
     match_free_mode_problem_to_curriculum,
 )
-from ai.free_fraction_bar_runtime_v1 import plan_structured_fraction_bar
+from ai.visuals.free_fraction_bar_runtime_v1 import plan_structured_fraction_bar
 from memory.student_memory import (
     get_context_profile,
     list_student_ids,
@@ -4853,7 +4852,7 @@ def _svg_label_layout_script() -> str:
 
 def _render_svg(svg: str, height: int = 360, representation_type: str = "", representation_hint: str = "", raster_reading: bool = False) -> None:
     try:
-        from ai.visual_planner import record_svg_stages
+        from ai.visuals.visual_planner import record_svg_stages
         record_svg_stages({"render_input": svg}, iframe_height=height)
     except Exception:
         pass

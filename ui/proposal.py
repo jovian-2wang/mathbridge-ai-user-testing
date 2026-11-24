@@ -25,7 +25,7 @@ def _picture(message):
             return None
         mime, raw = "image/svg+xml", svg.encode()
     else:
-        from ai.visual_renderer import create_visual
+        from ai.visuals.visual_renderer import create_visual
         figure = create_visual(kind, data)
         if figure is None:
             return None

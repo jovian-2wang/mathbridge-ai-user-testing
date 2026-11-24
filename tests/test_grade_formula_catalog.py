@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest.mock import Mock, patch
 
-from ai import instructional_support_repository as repo
+from ai.hints import instructional_support_repository as repo
 
 
 def sample(grade):
@@ -49,7 +49,8 @@ class FormulaCatalogTests(unittest.TestCase):
             self.assertEqual(refs[0]['reference_id'], 'narrow')
 
     def test_display_after_definition_in_both_hints_and_languages(self):
-        from ai.tutor_chain import _parse_json_response, _tutor_response_format
+        from ai.hints.tutor_chain import _parse_json_response
+        from ai.hints.tutor_chain import _tutor_response_format
         row = dict(sample('5'), formula='u=v', symbol_glossary={
             k: {'en':k+' quantity', 'es':'cantidad '+k, 'zh':'量'+k} for k in ('u','v')})
         text = {k:{'en': k+' en','es':k+' es','zh':''} for k in ('explanation','example','question')}
@@ -79,7 +80,7 @@ class FormulaCatalogTests(unittest.TestCase):
             self.assertFalse(repo.textbook_hint_references('lesson 4', '6'))
 
     def test_requested_formula_cannot_silently_choose_none(self):
-        from ai.tutor_chain import _tutor_response_format
+        from ai.hints.tutor_chain import _tutor_response_format
         formula = _tutor_response_format([sample('4')], formula_focus=True,
                                          formula_required=True)['json_schema']['schema']
         self.assertIn('formula_choice',formula['required'])
@@ -88,7 +89,8 @@ class FormulaCatalogTests(unittest.TestCase):
         self.assertEqual(set(choices[1]['required']), {'latex','symbols'})
 
     def test_ordinary_hint_choice_even_without_a_catalog_hit(self):
-        from ai.tutor_chain import _tutor_response_format, _parse_json_response
+        from ai.hints.tutor_chain import _tutor_response_format
+        from ai.hints.tutor_chain import _parse_json_response
         schema = _tutor_response_format([], formula_focus=True, formula_required=True,
                                         conditional_formula=True)['json_schema']['schema']
         self.assertIn('formula_choice',schema['required'])

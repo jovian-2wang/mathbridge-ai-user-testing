@@ -1,0 +1,37 @@
+{
+  "baseline_commit": "d08e8c4f9a6b8bb59771c52524b1fb41608d1f55",
+  "original_python_files_retained": 119,
+  "logic_ast_equivalent_excluding_imports_resource_paths_and_test_path_discovery": true,
+  "long_string_literals_including_prompts_unchanged": true,
+  "existing_model_and_embedding_call_sites_before": 30,
+  "existing_model_and_embedding_call_sites_after": 30,
+  "unchanged_resource_files": 84,
+  "unchanged_application_import_graph_excluding_empty_package_initializers": true,
+  "archive_reachable_from_app": false,
+  "baseline_tests": {
+    "passed": 142,
+    "failure": 11
+  },
+  "after_tests": {
+    "passed": 146,
+    "failure": 10
+  },
+  "new_failures": [],
+  "remaining_failures": [
+    "test_course_task_rendering.test_redraw_hides_same_problem_images_but_leaves_other_problem_visible",
+    "test_course_task_rendering.test_latest_visual_supplies_text_summary_without_passing_old_svg",
+    "test_course_task_rendering.test_tutor_candidate_pool_keeps_primary_and_caps_same_call_alternatives",
+    "test_course_task_rendering.test_tutor_visual_output_sanitizes_and_caps_model_alternatives",
+    "test_course_task_rendering.test_chinese_request_to_draw_something_else_is_a_redraw",
+    "test_source_task_runtime.SourceTaskRuntimeTests.test_count_model_uses_only_declared_groups_and_colours",
+    "test_source_task_runtime.SourceTaskRuntimeTests.test_curriculum_grounding_schema_and_modules_are_shipped",
+    "test_source_task_runtime.SourceTaskRuntimeTests.test_generic_visual_registry_supports_other_course_representations",
+    "test_source_task_runtime.SourceTaskRuntimeTests.test_similar_problem_reads_approved_database_tasks_only",
+    "test_source_task_runtime.SourceTaskRuntimeTests.test_unified_catalog_and_general_contract_migration_are_shipped"
+  ],
+  "baseline_failures_now_passing": [
+    "test_source_task_runtime.SourceTaskRuntimeTests.test_runtime_code_has_no_pilot_lesson_or_validator_constants"
+  ],
+  "network_access_during_tests": "blocked",
+  "real_llm_calls_during_tests": 0
+}

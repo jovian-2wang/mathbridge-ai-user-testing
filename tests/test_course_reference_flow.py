@@ -1,10 +1,13 @@
 import base64
 import unittest
 from unittest.mock import patch
-from ai.course_reference_flow import (FLOW, course_reference_flow_enabled,
-    course_original_reference, original_was_shown, course_reference_plan,
-    raster_reference_images)
-from ai.tutor_chain import _build_messages
+from ai.visuals.course_reference_flow import FLOW
+from ai.visuals.course_reference_flow import course_reference_flow_enabled
+from ai.visuals.course_reference_flow import course_original_reference
+from ai.visuals.course_reference_flow import original_was_shown
+from ai.visuals.course_reference_flow import course_reference_plan
+from ai.visuals.course_reference_flow import raster_reference_images
+from ai.hints.tutor_chain import _build_messages
 
 SVG='<svg viewBox="0 0 760 420"><polygon points="100,300 600,300 400,90"/></svg>'
 ORIGINAL={'needs_visual':True,'visual_type':'llm_svg','visual_id':'course-original',
@@ -17,12 +20,12 @@ class CourseReferenceFlowTests(unittest.TestCase):
     def test_flow_is_explicitly_opted_in_and_first_image_is_never_model_svg(self):
         self.assertFalse(course_reference_flow_enabled({'source_task_id':'topic1'}))
         self.assertTrue(course_reference_flow_enabled(TASK))
-        with patch('ai.tutor_visual_review.review_tutor_visual_candidate') as model:
+        with patch('ai.visuals.tutor_visual_review.review_tutor_visual_candidate') as model:
             result=course_reference_plan(TASK,ORIGINAL,[],{'show_visual':True,'svg':'invented'})
         self.assertEqual(result['visual_data'],ORIGINAL['visual_data']);model.assert_not_called()
 
     def test_missing_original_does_not_create_a_new_first_image(self):
-        with patch('ai.tutor_visual_review.review_tutor_visual_candidate') as model:
+        with patch('ai.visuals.tutor_visual_review.review_tutor_visual_candidate') as model:
             result=course_reference_plan(TASK,{},HISTORY,{'show_visual':True,'svg':SVG})
         self.assertFalse(result['needs_visual']);model.assert_not_called()
         self.assertFalse(original_was_shown(ORIGINAL,[{**HISTORY[0],'visual_id':'other-task'}]))
@@ -33,7 +36,7 @@ class CourseReferenceFlowTests(unittest.TestCase):
         self.assertEqual(context['base']['svg'],SVG)
         self.assertEqual(context['current']['svg'],history[-1]['svg'])
         self.assertEqual(context['base']['source_task_id'],'same-task')
-        with patch('ai.tutor_visual_review.review_tutor_visual_candidate',return_value={
+        with patch('ai.visuals.tutor_visual_review.review_tutor_visual_candidate',return_value={
             'needs_visual':True,'visual_type':'llm_svg','visual_data':{'svg':'third'}}) as review:
             result=course_reference_plan(TASK,ORIGINAL,history,{'show_visual':True,'svg':'third'})
         self.assertEqual(result['course_reference_visual_id'],'course-original')
@@ -47,13 +50,13 @@ class CourseReferenceFlowTests(unittest.TestCase):
         self.assertEqual(context['base']['visual_id'],'course-original')
 
     def test_rejected_variant_returns_original_without_free_drawing_fallback(self):
-        with patch('ai.tutor_visual_review.review_tutor_visual_candidate',return_value={'needs_visual':False}):
+        with patch('ai.visuals.tutor_visual_review.review_tutor_visual_candidate',return_value={'needs_visual':False}):
             result=course_reference_plan(TASK,ORIGINAL,HISTORY,{})
         self.assertEqual(result['visual_data']['svg'],SVG)
         self.assertTrue(result['visual_contract_attached'])
 
     def test_duplicate_model_polygon_cannot_overlay_the_locally_built_triangle(self):
-        from ai.course_reference_flow import triangle_handoff_issues
+        from ai.visuals.course_reference_flow import triangle_handoff_issues
         raw={'svg':'<svg><polygon points="100,100 200,100 150,200"/><g id="owned"/></svg>',
              'local_geometry':[{'kind':'triangle_marks','target_id':'owned',
               'vertices':[{'x':100,'y':100},{'x':200,'y':100},{'x':150,'y':200}]}]}
@@ -78,7 +81,7 @@ class CourseReferenceFlowTests(unittest.TestCase):
         self.assertIn('pinned course original',messages[0].content)
 
     def test_conflicting_edge_overlay_is_rejected_but_separate_legend_is_allowed(self):
-        from ai.course_reference_flow import triangle_handoff_issues
+        from ai.visuals.course_reference_flow import triangle_handoff_issues
         spec={'kind':'triangle_marks','target_id':'owned',
               'vertices':[{'x':270,'y':105},{'x':150,'y':260},{'x':390,'y':260}]}
         raw={'svg':'<svg><g id="owned"/><line x1="150" y1="125" x2="150" y2="245"/>'
@@ -91,14 +94,14 @@ class CourseReferenceFlowTests(unittest.TestCase):
     def test_overlapping_course_variant_retains_original_even_after_partial_improvement(self):
         reviewed={'needs_visual':True,'visual_data':{'svg':'bad-layout'},
                   'visual_review':{'remaining_issues':['text_overlap:C|via C']}}
-        with patch('ai.tutor_visual_review.review_tutor_visual_candidate',return_value=reviewed):
+        with patch('ai.visuals.tutor_visual_review.review_tutor_visual_candidate',return_value=reviewed):
             result=course_reference_plan(TASK,ORIGINAL,HISTORY,{})
         self.assertEqual(result['visual_data']['svg'],SVG)
 
     def test_semantically_wrong_variant_retains_original(self):
-        with patch('ai.tutor_visual_review.review_tutor_visual_candidate',return_value={
+        with patch('ai.visuals.tutor_visual_review.review_tutor_visual_candidate',return_value={
                 'needs_visual':True,'visual_data':{'svg':'missing-edge'}}), \
-             patch('ai.course_reference_flow.reference_variant_semantic_issues',return_value=['Missing source edge.']):
+             patch('ai.visuals.course_reference_flow.reference_variant_semantic_issues',return_value=['Missing source edge.']):
             result=course_reference_plan(TASK,ORIGINAL,HISTORY,{})
         self.assertEqual(result['visual_data']['svg'],SVG)
         self.assertEqual(result['reference_semantic_issues'],['Missing source edge.'])
@@ -109,7 +112,7 @@ class CourseReferenceFlowTests(unittest.TestCase):
 
     def test_raster_reading_is_explicit_and_does_not_modify_source_svg(self):
         from ui.student import _render_svg
-        with patch('ui.student.components.html') as html,patch('ai.visual_planner.record_svg_stages'):
+        with patch('ui.student.components.html') as html,patch('ai.visuals.visual_planner.record_svg_stages'):
             _render_svg(SVG)
             self.assertNotIn('data-mathbridge-raster-reading="true"',html.call_args.args[0])
             _render_svg(SVG,raster_reading=True)
@@ -154,11 +157,11 @@ if st.button('Next'):
              patch('ui.student._save_student_session_state'), \
              patch('ui.student.record_source_task_answer_evidence'), \
              patch('ui.student.course_tutor_svg_allowed',return_value=False), \
-             patch('ai.visual_planner.record_svg_stages'):
+             patch('ai.visuals.visual_planner.record_svg_stages'):
             model.__signature__=__import__('inspect').signature(tutor)
             app=AppTest.from_string(script).run(timeout=20)
             app.button[0].click().run(timeout=20)
-            with patch('ai.course_reference_flow.reference_variant_semantic_issues',return_value=['Wrong source geometry.']):
+            with patch('ai.visuals.course_reference_flow.reference_variant_semantic_issues',return_value=['Wrong source geometry.']):
                 app.button[0].click().run(timeout=20)
         self.assertFalse(app.exception)
         replies=[m for m in app.session_state['chat_history'] if m.get('role')=='assistant']

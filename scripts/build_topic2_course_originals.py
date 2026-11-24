@@ -8,7 +8,8 @@ from pathlib import Path
 from html import escape
 from xml.etree import ElementTree as ET
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
-from ai.triangle_marks import complete_triangle,NS
+from ai.visuals.triangle_marks import complete_triangle
+from ai.visuals.triangle_marks import NS
 
 BLUE='#225d98';GREEN='#297342';ORANGE='#a95712';INK='#243a4a'
 def text(x,y,s,size=18,anchor='start',color=INK):

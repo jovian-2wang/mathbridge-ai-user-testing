@@ -10,7 +10,7 @@ from ai.llm_runtime import install_global_llm_queue
 # instances already imported by tutor_chain.py.
 install_global_llm_queue()
 
-from ai import tutor_chain as _tutor_llm
+from ai.hints import tutor_chain as _tutor_llm
 
 _ALLOWED_RELATIONSHIPS = {
     "same_problem",

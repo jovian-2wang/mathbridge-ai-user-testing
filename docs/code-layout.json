@@ -1,0 +1,559 @@
+{
+  "baseline_commit": "d08e8c4f9a6b8bb59771c52524b1fb41608d1f55",
+  "entry_point": "app.py",
+  "definition_of_unused": "Not reachable from the current application import graph, including conditional/local imports; not a claim that external consumers cannot use it.",
+  "active_hints": [
+    "ai/hints/tutor_chain.py",
+    "ai/hints/instructional_support_repository.py",
+    "ai/hints/prerequisite_support_adapter_v1_3.py"
+  ],
+  "active_visuals": [
+    "ai/visuals/approved_visual_runtime_v1_1.py",
+    "ai/visuals/constrained_llm_visual_renderer_v1_1.py",
+    "ai/visuals/course_reference_flow.py",
+    "ai/visuals/deterministic_visuals.py",
+    "ai/visuals/free_fraction_bar_runtime_v1.py",
+    "ai/visuals/free_visual_contract_adapter.py",
+    "ai/visuals/geometry_handoff.py",
+    "ai/visuals/measured_diagrams.py",
+    "ai/visuals/student_visual_bridge_v1_1.py",
+    "ai/visuals/svg_arithmetic.py",
+    "ai/visuals/triangle_marks.py",
+    "ai/visuals/tutor_visual_review.py",
+    "ai/visuals/visual_color_palette.py",
+    "ai/visuals/visual_contract_v1_1.py",
+    "ai/visuals/visual_disclosure_gate_v1.py",
+    "ai/visuals/visual_followup_routing.py",
+    "ai/visuals/visual_planner.py",
+    "ai/visuals/visual_quality_gate_v1_1.py",
+    "ai/visuals/visual_renderer.py",
+    "ai/visuals/visual_renderer_registry_v1_1.py",
+    "ai/visuals/visual_representation_selector.py"
+  ],
+  "archived_unused": [
+    {
+      "old_path": "ai/adaptive_diagnosis_pipeline_v1_4.py",
+      "path": "archive/unused/ai/adaptive_diagnosis_pipeline_v1_4.py",
+      "imported_by": [],
+      "status": "not_reachable_from_app",
+      "evidence": "No import path from app.py, including function-local and conditional imports; repository references reviewed."
+    },
+    {
+      "old_path": "ai/adaptive_diagnosis_update_v1_4.py",
+      "path": "archive/unused/ai/adaptive_diagnosis_update_v1_4.py",
+      "imported_by": [
+        "ai/adaptive_diagnosis_pipeline_v1_4.py"
+      ],
+      "status": "not_reachable_from_app",
+      "evidence": "No import path from app.py, including function-local and conditional imports; repository references reviewed."
+    },
+    {
+      "old_path": "ai/adaptive_difficulty_hypothesis_v1_2.py",
+      "path": "archive/unused/ai/adaptive_difficulty_hypothesis_v1_2.py",
+      "imported_by": [
+        "ai/adaptive_diagnosis_pipeline_v1_4.py"
+      ],
+      "status": "not_reachable_from_app",
+      "evidence": "No import path from app.py, including function-local and conditional imports; repository references reviewed."
+    },
+    {
+      "old_path": "ai/adaptive_evidence_collection_v1_1.py",
+      "path": "archive/unused/ai/adaptive_evidence_collection_v1_1.py",
+      "imported_by": [
+        "ai/adaptive_diagnosis_pipeline_v1_4.py",
+        "ai/adaptive_evidence_diagnostic_tags_v1_1.py"
+      ],
+      "status": "not_reachable_from_app",
+      "evidence": "No import path from app.py, including function-local and conditional imports; repository references reviewed."
+    },
+    {
+      "old_path": "ai/adaptive_evidence_diagnostic_tags_v1_1.py",
+      "path": "archive/unused/ai/adaptive_evidence_diagnostic_tags_v1_1.py",
+      "imported_by": [
+        "ai/adaptive_diagnosis_pipeline_v1_4.py"
+      ],
+      "status": "not_reachable_from_app",
+      "evidence": "No import path from app.py, including function-local and conditional imports; repository references reviewed."
+    },
+    {
+      "old_path": "ai/adaptive_prerequisite_mapping_bridge_v1.py",
+      "path": "archive/unused/ai/adaptive_prerequisite_mapping_bridge_v1.py",
+      "imported_by": [
+        "ai/adaptive_diagnosis_pipeline_v1_4.py"
+      ],
+      "status": "not_reachable_from_app",
+      "evidence": "No import path from app.py, including function-local and conditional imports; repository references reviewed."
+    },
+    {
+      "old_path": "ai/adaptive_probe_selection_v1_3.py",
+      "path": "archive/unused/ai/adaptive_probe_selection_v1_3.py",
+      "imported_by": [
+        "ai/adaptive_diagnosis_pipeline_v1_4.py"
+      ],
+      "status": "not_reachable_from_app",
+      "evidence": "No import path from app.py, including function-local and conditional imports; repository references reviewed."
+    },
+    {
+      "old_path": "ai/answer_evaluator.py",
+      "path": "archive/unused/ai/answer_evaluator.py",
+      "imported_by": [],
+      "status": "not_reachable_from_app",
+      "evidence": "No import path from app.py, including function-local and conditional imports; repository references reviewed."
+    },
+    {
+      "old_path": "ai/free_mode_course_visual_matcher_v1.py",
+      "path": "archive/unused/ai/free_mode_course_visual_matcher_v1.py",
+      "imported_by": [],
+      "status": "not_reachable_from_app",
+      "evidence": "No import path from app.py, including function-local and conditional imports; repository references reviewed."
+    },
+    {
+      "old_path": "ai/hint_agent.py",
+      "path": "archive/unused/hints/hint_agent.py",
+      "imported_by": [],
+      "status": "not_reachable_from_app",
+      "evidence": "No import path from app.py, including function-local and conditional imports; repository references reviewed."
+    },
+    {
+      "old_path": "ai/learning_evidence.py",
+      "path": "archive/unused/ai/learning_evidence.py",
+      "imported_by": [],
+      "status": "not_reachable_from_app",
+      "evidence": "No import path from app.py, including function-local and conditional imports; repository references reviewed."
+    },
+    {
+      "old_path": "ai/misconception_rule_runtime_v1.py",
+      "path": "archive/unused/ai/misconception_rule_runtime_v1.py",
+      "imported_by": [],
+      "status": "not_reachable_from_app",
+      "evidence": "No import path from app.py, including function-local and conditional imports; repository references reviewed."
+    },
+    {
+      "old_path": "ai/practice_generator.py",
+      "path": "archive/unused/ai/practice_generator.py",
+      "imported_by": [],
+      "status": "not_reachable_from_app",
+      "evidence": "No import path from app.py, including function-local and conditional imports; repository references reviewed."
+    },
+    {
+      "old_path": "ai/prerequisite_mapping_repository.py",
+      "path": "archive/unused/ai/prerequisite_mapping_repository.py",
+      "imported_by": [
+        "ai/adaptive_prerequisite_mapping_bridge_v1.py"
+      ],
+      "status": "not_reachable_from_app",
+      "evidence": "No import path from app.py, including function-local and conditional imports; repository references reviewed."
+    },
+    {
+      "old_path": "ai/rag.py",
+      "path": "archive/unused/ai/rag.py",
+      "imported_by": [],
+      "status": "not_reachable_from_app",
+      "evidence": "No import path from app.py, including function-local and conditional imports; repository references reviewed."
+    },
+    {
+      "old_path": "approved_visual_runtime.py",
+      "path": "archive/unused/approved_visual_runtime.py",
+      "imported_by": [],
+      "status": "not_reachable_from_app",
+      "evidence": "No import path from app.py, including function-local and conditional imports; repository references reviewed."
+    },
+    {
+      "old_path": "deterministic_visuals.py",
+      "path": "archive/unused/deterministic_visuals.py",
+      "imported_by": [],
+      "status": "not_reachable_from_app",
+      "evidence": "No import path from app.py, including function-local and conditional imports; repository references reviewed."
+    },
+    {
+      "old_path": "ui/curriculum_check.py",
+      "path": "archive/unused/ui/curriculum_check.py",
+      "imported_by": [],
+      "status": "not_reachable_from_app",
+      "evidence": "No import path from app.py, including function-local and conditional imports; repository references reviewed."
+    },
+    {
+      "old_path": "visual_planner.py",
+      "path": "archive/unused/visual_planner.py",
+      "imported_by": [],
+      "status": "not_reachable_from_app",
+      "evidence": "No import path from app.py, including function-local and conditional imports; repository references reviewed."
+    }
+  ],
+  "moves": [
+    {
+      "from": "ai/tutor_chain.py",
+      "to": "ai/hints/tutor_chain.py",
+      "before_sha256": "412981fcb8fd306123e6214950d8b246aba00c5e8cf8bd5d3f87f7e2babfd431"
+    },
+    {
+      "from": "ai/instructional_support_repository.py",
+      "to": "ai/hints/instructional_support_repository.py",
+      "before_sha256": "daf450dd6ef00c59cad8e4a80f1f2e611ddcf65bb7a1fc0e1e46d8ebe24acdd0"
+    },
+    {
+      "from": "ai/prerequisite_support_adapter_v1_3.py",
+      "to": "ai/hints/prerequisite_support_adapter_v1_3.py",
+      "before_sha256": "9cea7d1b1c3c7be2b1fb7c18fd218204bb59363aa36c025b199c60d37ce08c67"
+    },
+    {
+      "from": "ai/approved_visual_runtime_v1_1.py",
+      "to": "ai/visuals/approved_visual_runtime_v1_1.py",
+      "before_sha256": "6d5050816d11e965e45d43ff1ee0a3a7e6c9b923a2a01587f4db3c06039d37c6"
+    },
+    {
+      "from": "ai/constrained_llm_visual_renderer_v1_1.py",
+      "to": "ai/visuals/constrained_llm_visual_renderer_v1_1.py",
+      "before_sha256": "afcf7feb6c41fcd47730bfe98f273d27f8ada63e28fc4692f86a81c0b64acef3"
+    },
+    {
+      "from": "ai/course_reference_flow.py",
+      "to": "ai/visuals/course_reference_flow.py",
+      "before_sha256": "b40b3413c88d702a5d9f7a8136c162bc2cac72c711f7a6b07ba2b5d9a34c4c93"
+    },
+    {
+      "from": "ai/deterministic_visuals.py",
+      "to": "ai/visuals/deterministic_visuals.py",
+      "before_sha256": "841cddd5cbff224e17ea7ec715367f7b764556c08a8507da474ea4f410da9e6d"
+    },
+    {
+      "from": "ai/free_fraction_bar_runtime_v1.py",
+      "to": "ai/visuals/free_fraction_bar_runtime_v1.py",
+      "before_sha256": "7a74452519f0530771444356557e58e607bc2ddfde08f90bf8ce589dbbd48ee5"
+    },
+    {
+      "from": "ai/free_visual_contract_adapter.py",
+      "to": "ai/visuals/free_visual_contract_adapter.py",
+      "before_sha256": "c07939bad2b3767ceb2a8e64fa8f6a5ebcd2be9e575f0bd923fb7c11db9efcbe"
+    },
+    {
+      "from": "ai/geometry_handoff.py",
+      "to": "ai/visuals/geometry_handoff.py",
+      "before_sha256": "7ebe8df78926a18ec7522f5b39c4fbc1f1362e0f63ef10b76498934644484fcf"
+    },
+    {
+      "from": "ai/measured_diagrams.py",
+      "to": "ai/visuals/measured_diagrams.py",
+      "before_sha256": "c550a6c82005057d3a8b3769f25a42f7a9246aaac0cd304ffc4ca5dd07994c70"
+    },
+    {
+      "from": "ai/student_visual_bridge_v1_1.py",
+      "to": "ai/visuals/student_visual_bridge_v1_1.py",
+      "before_sha256": "60b3935f691931d5d0ab3a87f8e26505c23240cbc2a058bdd16670bc48e09596"
+    },
+    {
+      "from": "ai/svg_arithmetic.py",
+      "to": "ai/visuals/svg_arithmetic.py",
+      "before_sha256": "f314bd1ffa71b85e60de6b4eb873ab420538a70699e98769b082b89af95750c5"
+    },
+    {
+      "from": "ai/triangle_marks.py",
+      "to": "ai/visuals/triangle_marks.py",
+      "before_sha256": "60c7e03f8d2c025366ce44ee5d356a5926dbbd875b55e44acde303595d77cd5c"
+    },
+    {
+      "from": "ai/tutor_visual_review.py",
+      "to": "ai/visuals/tutor_visual_review.py",
+      "before_sha256": "3cfb658c836b0ea52f9a7f008af66bd7119cce486801157599a853ed50faa76d"
+    },
+    {
+      "from": "ai/visual_color_palette.py",
+      "to": "ai/visuals/visual_color_palette.py",
+      "before_sha256": "e591d5b745dbc418aec01f80b3ddafc74f99003fe04f2983ecc28a4e2fdf7a39"
+    },
+    {
+      "from": "ai/visual_contract_v1_1.py",
+      "to": "ai/visuals/visual_contract_v1_1.py",
+      "before_sha256": "a886f7b22348eb7faa92b1d45f6916c9e6135e54565b748c8082048d628f4851"
+    },
+    {
+      "from": "ai/visual_disclosure_gate_v1.py",
+      "to": "ai/visuals/visual_disclosure_gate_v1.py",
+      "before_sha256": "afc62283f6823bc33287c4a39059a48cdd7366994b88576164278831dfef705b"
+    },
+    {
+      "from": "ai/visual_followup_routing.py",
+      "to": "ai/visuals/visual_followup_routing.py",
+      "before_sha256": "4b3067401a58f4c0355f3d9c72569df6aacaef8faf057a6d1f3a06b4c9354d4d"
+    },
+    {
+      "from": "ai/visual_planner.py",
+      "to": "ai/visuals/visual_planner.py",
+      "before_sha256": "332e0825765e15e67163ad73f8a84f95d5fda12d52ebc02f70576937710937ae"
+    },
+    {
+      "from": "ai/visual_quality_gate_v1_1.py",
+      "to": "ai/visuals/visual_quality_gate_v1_1.py",
+      "before_sha256": "f8d755a3d6f6b464492d3c541704e4056e64d2d826979212b1845947f42610db"
+    },
+    {
+      "from": "ai/visual_renderer.py",
+      "to": "ai/visuals/visual_renderer.py",
+      "before_sha256": "c4b34ae2cb601bfa5f1cb336f24b5bf4ab25461142d7f41c648f2b4245b10978"
+    },
+    {
+      "from": "ai/visual_renderer_registry_v1_1.py",
+      "to": "ai/visuals/visual_renderer_registry_v1_1.py",
+      "before_sha256": "b15f40d732703b3e638b1b0cbfb215804e1efdf7b707603194b5c1443aa70a73"
+    },
+    {
+      "from": "ai/visual_representation_selector.py",
+      "to": "ai/visuals/visual_representation_selector.py",
+      "before_sha256": "932379ca7b6697678440f103bd30954bff0044db8b635add3d8eb983b26d5b48"
+    },
+    {
+      "from": "ai/adaptive_diagnosis_pipeline_v1_4.py",
+      "to": "archive/unused/ai/adaptive_diagnosis_pipeline_v1_4.py",
+      "before_sha256": "4a6f687ef97b970369fd67de3e410bd13d082ab5ed8c359ff6e28f0df48cb070"
+    },
+    {
+      "from": "ai/adaptive_diagnosis_update_v1_4.py",
+      "to": "archive/unused/ai/adaptive_diagnosis_update_v1_4.py",
+      "before_sha256": "ea03c9825fafbfb348946caf3047e23be621fd2a814877fc63c5252084e42646"
+    },
+    {
+      "from": "ai/adaptive_difficulty_hypothesis_v1_2.py",
+      "to": "archive/unused/ai/adaptive_difficulty_hypothesis_v1_2.py",
+      "before_sha256": "a1036fa2c16246eedc12ea6a4dc5925adbc6fd937d0ccccfbf16a400dd3f17c2"
+    },
+    {
+      "from": "ai/adaptive_evidence_collection_v1_1.py",
+      "to": "archive/unused/ai/adaptive_evidence_collection_v1_1.py",
+      "before_sha256": "c5c00acc7ea344ee43967bdd72d772c9955edae6620f7263bfd7e1dcb60346b3"
+    },
+    {
+      "from": "ai/adaptive_evidence_diagnostic_tags_v1_1.py",
+      "to": "archive/unused/ai/adaptive_evidence_diagnostic_tags_v1_1.py",
+      "before_sha256": "8a6184160b4fb757869ccc88fb504fc85513484c4bdfa9009cdfba6f0fcd6e02"
+    },
+    {
+      "from": "ai/adaptive_prerequisite_mapping_bridge_v1.py",
+      "to": "archive/unused/ai/adaptive_prerequisite_mapping_bridge_v1.py",
+      "before_sha256": "2d900cfd94cba5c0b8b013bf6a6d23cce44b5884bd8839f6044bfd4f7143e178"
+    },
+    {
+      "from": "ai/adaptive_probe_selection_v1_3.py",
+      "to": "archive/unused/ai/adaptive_probe_selection_v1_3.py",
+      "before_sha256": "6ca7827b5fbd2c18eb60d5752f828f155ce2001329c24942f3c4f818d4aa6594"
+    },
+    {
+      "from": "ai/answer_evaluator.py",
+      "to": "archive/unused/ai/answer_evaluator.py",
+      "before_sha256": "c5e0b2ce37af6065fa8e7b94ac030019d082659eb7409f79264bb8562d3ec057"
+    },
+    {
+      "from": "ai/free_mode_course_visual_matcher_v1.py",
+      "to": "archive/unused/ai/free_mode_course_visual_matcher_v1.py",
+      "before_sha256": "747f4547cc01f75df3cf04c8bad473b48e11d43be362a83a6dbf1a0dabe90aae"
+    },
+    {
+      "from": "ai/hint_agent.py",
+      "to": "archive/unused/hints/hint_agent.py",
+      "before_sha256": "138b8b894456c37ec0818009ff7dc770e07e09099fd13787ea112587368dac99"
+    },
+    {
+      "from": "ai/learning_evidence.py",
+      "to": "archive/unused/ai/learning_evidence.py",
+      "before_sha256": "69795fd6fe93815cd850e5b4f2fce3d7beefd57ae5fe48916ed49ef2f6e34da5"
+    },
+    {
+      "from": "ai/misconception_rule_runtime_v1.py",
+      "to": "archive/unused/ai/misconception_rule_runtime_v1.py",
+      "before_sha256": "d9360eed17dd3f34f8c32d304d76b331386a588a371f8560b9bb156c7a1e0551"
+    },
+    {
+      "from": "ai/practice_generator.py",
+      "to": "archive/unused/ai/practice_generator.py",
+      "before_sha256": "f74d973b21e91f2079762abae7955cc9fc8815c077d7fc6cf0fc0057d466b614"
+    },
+    {
+      "from": "ai/prerequisite_mapping_repository.py",
+      "to": "archive/unused/ai/prerequisite_mapping_repository.py",
+      "before_sha256": "eb108fe5dd62d86fa078f39bd2926471c01008fd3b9a848456e9d87527c56d2f"
+    },
+    {
+      "from": "ai/rag.py",
+      "to": "archive/unused/ai/rag.py",
+      "before_sha256": "409535fd7f7e4539f7fe73643e9848d0145c6d93fe88e50e68465195d708ed6b"
+    },
+    {
+      "from": "approved_visual_runtime.py",
+      "to": "archive/unused/approved_visual_runtime.py",
+      "before_sha256": "3a9383b67a3cd43fbe030a6f2ea53f49e4b5fc7c77f8ae7ee314465d1f90ada2"
+    },
+    {
+      "from": "deterministic_visuals.py",
+      "to": "archive/unused/deterministic_visuals.py",
+      "before_sha256": "40410054734b800a0c6bdd3ccde5f383b54f2d7b245282e87dd2c2334260db96"
+    },
+    {
+      "from": "ui/curriculum_check.py",
+      "to": "archive/unused/ui/curriculum_check.py",
+      "before_sha256": "fbcc7bed7dc7bb63a3c932d8b89593568b33c7f960bebf5b7de6f8a0ffe51d59"
+    },
+    {
+      "from": "visual_planner.py",
+      "to": "archive/unused/visual_planner.py",
+      "before_sha256": "76a76c9951c6544a60f921ea4765dfb5efe05111617046b50aca031a14437e3d"
+    },
+    {
+      "from": "ai/test_course_task_rendering.py",
+      "to": "tests/test_course_task_rendering.py",
+      "before_sha256": "9721820f6a863bc974a1ac5f942c278803bb33ed0f4ed49a0c8f8fb1c0ef51ed"
+    },
+    {
+      "from": "ai/test_visual_quality_gate_representation_v1_1.py",
+      "to": "tests/test_visual_quality_gate_representation_v1_1.py",
+      "before_sha256": "d4e981a06374f899ab79727aed88833ddbe19a7246792fc7de91e1632424b91e"
+    },
+    {
+      "from": "download_curriculum_web.py",
+      "to": "scripts/download_curriculum_web.py",
+      "before_sha256": "e8bb1d211b28e4ee3cad8ea72affec6c6f6aed31943bb0f41bc2fbaf75a580bd"
+    },
+    {
+      "from": "ai/visual_representation_policy_v1.json",
+      "to": "ai/visuals/visual_representation_policy_v1.json",
+      "before_sha256": "c7e2c087158780b2adf9ed271e66a3e65f2083ff982de64e1d0baeda0c620e4e"
+    },
+    {
+      "from": "scripts/retire_legacy_curriculum_runtime.sh",
+      "to": "archive/legacy_migration/retire_legacy_curriculum_runtime.sh",
+      "before_sha256": "0ea7f2e640cbd09f6d34717433a0da40fe191038c5bd6c2f85148c110ebec061"
+    },
+    {
+      "from": "scripts/verify_student_runtime_replacement.sh",
+      "to": "archive/legacy_migration/verify_student_runtime_replacement.sh",
+      "before_sha256": "9500b072a01b7bbc5f063f90b6c5b515d8ac75a939f2f54c46ed04566227ea53"
+    }
+  ],
+  "application_modules_before": [
+    "ai",
+    "ai.adaptive_diagnosis_schema_v1",
+    "ai.approved_visual_runtime_v1_1",
+    "ai.class_insights",
+    "ai.constrained_llm_visual_renderer_v1_1",
+    "ai.contextualization",
+    "ai.course_action_evidence",
+    "ai.course_reference_flow",
+    "ai.curriculum_grounding",
+    "ai.curriculum_repository",
+    "ai.deterministic_visuals",
+    "ai.diagnostic_agent",
+    "ai.evidence_contract",
+    "ai.free_fraction_bar_runtime_v1",
+    "ai.free_mode_curriculum_bridge_v1",
+    "ai.free_visual_contract_adapter",
+    "ai.geometry_handoff",
+    "ai.grade_scope_guard",
+    "ai.grounding_agent",
+    "ai.insights",
+    "ai.instructional_support_repository",
+    "ai.llm_runtime",
+    "ai.measured_diagrams",
+    "ai.practice_template_runtime",
+    "ai.prerequisite_remediation_runtime_v1_2",
+    "ai.prerequisite_repository",
+    "ai.prerequisite_routing_runtime_v1_1",
+    "ai.prerequisite_support_adapter_v1_3",
+    "ai.problem_personalization_adapter",
+    "ai.problem_relationship",
+    "ai.signals",
+    "ai.source_task_repository",
+    "ai.source_task_validator",
+    "ai.staar_question_matcher",
+    "ai.student_visual_bridge_v1_1",
+    "ai.svg_arithmetic",
+    "ai.triangle_marks",
+    "ai.tutor_chain",
+    "ai.tutor_visual_review",
+    "ai.visual_color_palette",
+    "ai.visual_contract_v1_1",
+    "ai.visual_disclosure_gate_v1",
+    "ai.visual_followup_routing",
+    "ai.visual_planner",
+    "ai.visual_quality_gate_v1_1",
+    "ai.visual_renderer",
+    "ai.visual_renderer_registry_v1_1",
+    "ai.visual_representation_selector",
+    "ai.vocabulary_diagnosis",
+    "app",
+    "config",
+    "memory.student_memory",
+    "runtime_release",
+    "ui",
+    "ui.class_overview",
+    "ui.landing",
+    "ui.login",
+    "ui.parent",
+    "ui.proposal",
+    "ui.student",
+    "ui.teacher",
+    "ui.voice_support"
+  ],
+  "application_modules_after_expected": [
+    "ai",
+    "ai.adaptive_diagnosis_schema_v1",
+    "ai.class_insights",
+    "ai.contextualization",
+    "ai.course_action_evidence",
+    "ai.curriculum_grounding",
+    "ai.curriculum_repository",
+    "ai.diagnostic_agent",
+    "ai.evidence_contract",
+    "ai.free_mode_curriculum_bridge_v1",
+    "ai.grade_scope_guard",
+    "ai.grounding_agent",
+    "ai.hints.instructional_support_repository",
+    "ai.hints.prerequisite_support_adapter_v1_3",
+    "ai.hints.tutor_chain",
+    "ai.insights",
+    "ai.llm_runtime",
+    "ai.practice_template_runtime",
+    "ai.prerequisite_remediation_runtime_v1_2",
+    "ai.prerequisite_repository",
+    "ai.prerequisite_routing_runtime_v1_1",
+    "ai.problem_personalization_adapter",
+    "ai.problem_relationship",
+    "ai.signals",
+    "ai.source_task_repository",
+    "ai.source_task_validator",
+    "ai.staar_question_matcher",
+    "ai.visuals.approved_visual_runtime_v1_1",
+    "ai.visuals.constrained_llm_visual_renderer_v1_1",
+    "ai.visuals.course_reference_flow",
+    "ai.visuals.deterministic_visuals",
+    "ai.visuals.free_fraction_bar_runtime_v1",
+    "ai.visuals.free_visual_contract_adapter",
+    "ai.visuals.geometry_handoff",
+    "ai.visuals.measured_diagrams",
+    "ai.visuals.student_visual_bridge_v1_1",
+    "ai.visuals.svg_arithmetic",
+    "ai.visuals.triangle_marks",
+    "ai.visuals.tutor_visual_review",
+    "ai.visuals.visual_color_palette",
+    "ai.visuals.visual_contract_v1_1",
+    "ai.visuals.visual_disclosure_gate_v1",
+    "ai.visuals.visual_followup_routing",
+    "ai.visuals.visual_planner",
+    "ai.visuals.visual_quality_gate_v1_1",
+    "ai.visuals.visual_renderer",
+    "ai.visuals.visual_renderer_registry_v1_1",
+    "ai.visuals.visual_representation_selector",
+    "ai.vocabulary_diagnosis",
+    "app",
+    "config",
+    "memory.student_memory",
+    "runtime_release",
+    "ui",
+    "ui.class_overview",
+    "ui.landing",
+    "ui.login",
+    "ui.parent",
+    "ui.proposal",
+    "ui.student",
+    "ui.teacher",
+    "ui.voice_support"
+  ],
+  "retained_maintenance": "scripts/, SQL, schemas, curriculum assets and memory remain available; lack of app imports alone does not make maintenance scripts unused."
+}

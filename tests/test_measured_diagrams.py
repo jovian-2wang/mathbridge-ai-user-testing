@@ -3,8 +3,8 @@ from xml.etree import ElementTree as ET
 from fractions import Fraction
 from unittest.mock import patch
 
-from ai.visual_planner import validate_visual_candidate
-from ai.measured_diagrams import NS
+from ai.visuals.visual_planner import validate_visual_candidate
+from ai.visuals.measured_diagrams import NS
 
 
 class MeasuredDiagrams(unittest.TestCase):
@@ -18,7 +18,7 @@ class MeasuredDiagrams(unittest.TestCase):
                     orientation="vertical" if vertical else "horizontal")
         if bounds:
             spec.update(minimum=bounds[0], maximum=bounds[1], x_label="Time", y_label="Distance")
-        with patch("ai.visual_planner.record_svg_stages"):
+        with patch('ai.visuals.visual_planner.record_svg_stages'):
             return validate_visual_candidate({"show_visual":True, "svg":self.svg, "local_geometry":[spec]},
                                              problem_text=problem, previous_measurement=previous)
 

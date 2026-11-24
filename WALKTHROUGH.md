@@ -1,3 +1,5 @@
+> 历史演示文档：其中 RAG、模块位置、模型名称及调用次数不代表当前运行流程。当前代码入口见 [README.md](README.md)、[Hint](ai/hints/README.md) 和 [图像调用](ai/visuals/README.md)。
+
 # MathBridge AI — Internal Walkthrough
 
 A beginner-friendly, step-by-step guide to what actually happens when a student types a message.

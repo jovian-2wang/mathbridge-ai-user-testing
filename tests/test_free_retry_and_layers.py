@@ -4,8 +4,8 @@ from unittest.mock import Mock, patch
 from xml.etree import ElementTree as ET
 
 from ai.evidence_contract import free_attempt_state, free_retry_focus
-from ai.tutor_chain import get_tutor_response_payload_with_context
-from ai.visual_planner import validate_visual_candidate
+from ai.hints.tutor_chain import get_tutor_response_payload_with_context
+from ai.visuals.visual_planner import validate_visual_candidate
 
 
 class RetryTests(unittest.TestCase):
@@ -21,7 +21,7 @@ class RetryTests(unittest.TestCase):
                                "zh": "五段等长丝带共多少钱？"}}
         wire = json.dumps({"free_turn": report, "answer": answer, "visual_output": {},
                            "student_intent": "answer_attempt", "subject_domain": "math"})
-        with patch("ai.tutor_chain.ChatOpenAI") as model, patch("ai.tutor_chain.textbook_hint_references", return_value=[]):
+        with patch('ai.hints.tutor_chain.ChatOpenAI') as model, patch('ai.hints.tutor_chain.textbook_hint_references', return_value=[]):
             model.return_value.invoke.return_value = Mock(content=wire, response_metadata={})
             payload, _ = get_tutor_response_payload_with_context(
                 submitted, [], response_language="English/Chinese", current_problem_text=problem,

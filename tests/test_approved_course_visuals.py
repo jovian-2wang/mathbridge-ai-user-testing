@@ -1,6 +1,6 @@
 import unittest
 
-from ai.visual_renderer import create_visual
+from ai.visuals.visual_renderer import create_visual
 
 
 class ApprovedCourseVisualTests(unittest.TestCase):

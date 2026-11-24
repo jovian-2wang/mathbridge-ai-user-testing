@@ -1,3 +1,5 @@
+> 当前代码目录见 [README.md](README.md)。本文保留历史升级背景，下面的架构路径已更新；旧独立 hint / 评估模块已归档。
+
 # MathBridge AI
 
 **Contextualized, curriculum-grounded math tutoring for students, teachers, parents, and class-level instruction.**
@@ -177,11 +179,10 @@ app.py
   ├── ui/login.py
   ├── ui/landing.py
   ├── ui/student.py
-  │     ├── ai/tutor_chain.py
-  │     ├── ai/answer_evaluator.py
-  │     ├── ai/hint_agent.py
-  │     ├── ai/deterministic_visuals.py
-  │     ├── ai/visual_planner.py
+  │     ├── ai/hints/tutor_chain.py
+  │     ├── ai/hints/instructional_support_repository.py
+  │     ├── ai/visuals/deterministic_visuals.py
+  │     ├── ai/visuals/visual_planner.py
   │     ├── ai/contextualization.py
   │     └── memory/student_memory.py
   ├── ui/teacher.py

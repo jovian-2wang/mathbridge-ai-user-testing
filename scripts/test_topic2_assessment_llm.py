@@ -5,7 +5,7 @@ from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from dotenv import load_dotenv
 load_dotenv(ROOT.parent/'mathbridge-ai-upstream-20261121/.env',override=True)
-from ai.tutor_chain import get_tutor_response_payload_with_context
+from ai.hints.tutor_chain import get_tutor_response_payload_with_context
 records=json.loads((ROOT/'deliverables/topic2_assessment/assessment_contracts.json').read_text(encoding='utf8'))
 row=records[0]
 task={'source_task_id':row['source_task_id'],'canonical_title':row['title'],
@@ -22,7 +22,7 @@ report=[]
 for name,answer in cases:
     # Bind only the source-checked task; network calls use the real existing
     # Tutor, while unrelated database workflow/micro-skill reads are isolated.
-    with patch('ai.tutor_chain.get_runtime_micro_skill',return_value={}), patch('ai.tutor_chain.get_runtime_learning_workflow',return_value={}):
+    with patch('ai.hints.tutor_chain.get_runtime_micro_skill',return_value={}), patch('ai.hints.tutor_chain.get_runtime_learning_workflow',return_value={}):
         payload,retrieval=get_tutor_response_payload_with_context(
             user_message=answer,history=[],source_task=copy.deepcopy(task),
             current_problem_text=task['canonical_student_prompt'],response_language='English',

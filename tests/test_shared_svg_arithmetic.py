@@ -1,7 +1,8 @@
 import math
 import unittest
 from xml.etree import ElementTree as ET
-from ai.svg_arithmetic import calculate, apply_arithmetic
+from ai.visuals.svg_arithmetic import calculate
+from ai.visuals.svg_arithmetic import apply_arithmetic
 
 class ArithmeticTests(unittest.TestCase):
     def test_coordinate_references_resolve_forward_bindings_and_keep_paint(self):
@@ -48,7 +49,7 @@ class ArithmeticTests(unittest.TestCase):
         self.assertEqual(d[0]['status'],'applied')
 
     def test_long_arithmetic_metadata_keeps_existing_root_attributes(self):
-        from ai.visual_planner import _clean_svg
+        from ai.visuals.visual_planner import _clean_svg
         raw = '<svg data-math-vars="' + ';'.join(f'n{i}={i}' for i in range(45)) + '" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 460" width="820" height="460"><line x1="0" y1="0" x2="1" y2="1"/></svg>'
         root = ET.fromstring(_clean_svg(raw))
         self.assertEqual(root.get('viewBox'), '0 0 820 460')
@@ -56,7 +57,7 @@ class ArithmeticTests(unittest.TestCase):
         self.assertEqual(root.get('height'), '460')
 
     def test_cleanup_preserves_constraints_and_removes_event_attributes(self):
-        from ai.visual_planner import _clean_svg
+        from ai.visuals.visual_planner import _clean_svg
         raw = '<svg data-math-constraints="[]" onload="alert(1)"><line x1="0" y1="0" x2="1" y2="1" onclick="alert(2)"/></svg>'
         root = ET.fromstring(_clean_svg(raw))
         self.assertEqual(root.get('data-math-constraints'), '[]')

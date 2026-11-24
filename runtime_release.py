@@ -19,7 +19,11 @@ def _contains_legacy_warning(code):
 @lru_cache(maxsize=1)
 def log_loaded_release(student_module):
     """Inspect loaded bytecode as well as disk, once per application process."""
-    from ai import geometry_handoff, measured_diagrams, svg_arithmetic, tutor_chain, visual_planner
+    from ai.visuals import geometry_handoff
+    from ai.visuals import measured_diagrams
+    from ai.visuals import svg_arithmetic
+    from ai.hints import tutor_chain
+    from ai.visuals import visual_planner
     source = Path(student_module.__file__)
     print("[MATHBRIDGE_RELEASE] " + json.dumps({
         "release": "geometry-handoff-v1",

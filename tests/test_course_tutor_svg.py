@@ -2,8 +2,9 @@ import unittest
 from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
-from ai.student_visual_bridge_v1_1 import course_tutor_svg_allowed, reusable_course_visual
-from ai.tutor_chain import _build_messages
+from ai.visuals.student_visual_bridge_v1_1 import course_tutor_svg_allowed
+from ai.visuals.student_visual_bridge_v1_1 import reusable_course_visual
+from ai.hints.tutor_chain import _build_messages
 
 
 class CourseTutorSvgTests(unittest.TestCase):
@@ -72,7 +73,7 @@ if not st.session_state.get('ran'):
              patch('ui.student._auto_update_learning_record'), \
              patch('ui.student._save_student_session_state'), \
              patch('ui.student.record_source_task_answer_evidence'), \
-             patch('ai.visual_planner.record_svg_stages'):
+             patch('ai.visuals.visual_planner.record_svg_stages'):
             # Preserve the callable signature used by the runtime's compatibility adapter.
             model.__signature__ = __import__('inspect').signature(tutor)
             app = AppTest.from_string(script).run(timeout=20)

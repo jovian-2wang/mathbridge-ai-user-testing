@@ -4,16 +4,17 @@ import unittest
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
-from ai.geometry_handoff import reference_points, apply_source_transforms
-from ai.visual_planner import validate_visual_candidate
-from ai.svg_arithmetic import apply_arithmetic
+from ai.visuals.geometry_handoff import reference_points
+from ai.visuals.geometry_handoff import apply_source_transforms
+from ai.visuals.visual_planner import validate_visual_candidate
+from ai.visuals.svg_arithmetic import apply_arithmetic
 
 NS='{http://www.w3.org/2000/svg}'
 
 
 class GeometryHandoffTests(unittest.TestCase):
     def render(self,payload,**kwargs):
-        with patch('ai.visual_planner.record_svg_stages'):
+        with patch('ai.visuals.visual_planner.record_svg_stages'):
             return validate_visual_candidate(payload,**kwargs)
 
     def test_reviewed_coordinates_are_generic_and_ambiguity_is_not_guessed(self):
@@ -89,11 +90,11 @@ class GeometryHandoffTests(unittest.TestCase):
         self.assertIn('label_box_fit:note',plan['local_repair_actions'])
 
     def test_source_facts_reach_existing_repair_validation(self):
-        from ai.tutor_visual_review import review_tutor_visual_candidate
+        from ai.visuals.tutor_visual_review import review_tutor_visual_candidate
         context={'base':{'reference_points':{'X':dict(x=1,y=1)}}}
         invalid={'show_visual':True,'svg':'invalid'}
-        with patch('ai.tutor_visual_review.validate_visual_candidate',return_value={'needs_visual':False,'reason':'invalid'}) as validate, \
-             patch('ai.tutor_visual_review._repair',return_value=invalid) as repair, \
+        with patch('ai.visuals.tutor_visual_review.validate_visual_candidate',return_value={'needs_visual':False,'reason':'invalid'}) as validate, \
+             patch('ai.visuals.tutor_visual_review._repair',return_value=invalid) as repair, \
              patch.dict('os.environ',{'OPENAI_API_KEY':'test'}):
             review_tutor_visual_candidate(invalid,reference_context=context)
         self.assertEqual(repair.call_count,1)
@@ -101,17 +102,18 @@ class GeometryHandoffTests(unittest.TestCase):
         for call in validate.call_args_list:self.assertEqual(call.kwargs['reference_context'],context)
 
     def test_existing_repair_receives_the_completed_geometry_it_is_asked_to_fix(self):
-        from ai.tutor_visual_review import review_tutor_visual_candidate
+        from ai.visuals.tutor_visual_review import review_tutor_visual_candidate
         raw=dict(show_visual=True,svg='<svg/>')
         completed=dict(needs_visual=True,visual_data={'svg':'<svg viewBox="0 0 200 100"><text x="199" y="30">Long label</text></svg>'},local_repair_diagnostics=[{'kind':'source_transform','status':'applied'}])
-        with patch('ai.tutor_visual_review.validate_visual_candidate',return_value=completed),patch('ai.tutor_visual_review.presentation_issues',return_value=['text_out_of_bounds:label']),patch('ai.tutor_visual_review._repair',return_value=raw) as repair,patch.dict('os.environ',{'OPENAI_API_KEY':'test'}):
+        with patch('ai.visuals.tutor_visual_review.validate_visual_candidate',return_value=completed),patch('ai.visuals.tutor_visual_review.presentation_issues',return_value=['text_out_of_bounds:label']),patch('ai.visuals.tutor_visual_review._repair',return_value=raw) as repair,patch.dict('os.environ',{'OPENAI_API_KEY':'test'}):
             review_tutor_visual_candidate(raw)
         self.assertEqual(repair.call_count,1)
         self.assertEqual(repair.call_args.args[0]['completed_svg'],completed['visual_data']['svg'])
         self.assertEqual(repair.call_args.args[0]['svg'],raw['svg'])
 
     def test_reviewed_source_copy_is_required_and_survives_wire_normalization(self):
-        from ai.tutor_chain import _tutor_response_format,_normalize_tutor_visual_candidate
+        from ai.hints.tutor_chain import _tutor_response_format
+        from ai.hints.tutor_chain import _normalize_tutor_visual_candidate
         points={'P':{'x':3,'y':9},'Q':{'x':82,'y':14},'R':{'x':31,'y':99}}
         schema=_tutor_response_format(reference_points=points)['json_schema']['schema']
         visual=schema['properties']['visual_output']['properties']
@@ -119,7 +121,7 @@ class GeometryHandoffTests(unittest.TestCase):
         fields=schema['$defs']['source_transform']['properties']['points']['items']['properties']
         self.assertEqual(fields['start']['enum'],['P','Q','R'])
         spec={'kind':'source_transform','target_id':'copy'}
-        with patch('ai.visual_planner.record_svg_stages'):
+        with patch('ai.visuals.visual_planner.record_svg_stages'):
             normalized=_normalize_tutor_visual_candidate({'show_visual':True,'svg':'<svg/>','reference_transforms':[spec],'local_geometry':[]})
         self.assertEqual(normalized['local_geometry'],[spec])
 
@@ -137,7 +139,7 @@ class GeometryHandoffTests(unittest.TestCase):
         for n in texts:self.assertGreaterEqual(float(n.get('y'))-16,70)
 
     def test_authored_path_layout_is_preserved_while_source_angles_are_exact(self):
-        from ai.geometry_handoff import shape_vertices
+        from ai.visuals.geometry_handoff import shape_vertices
         src={'P':dict(x=0,y=0),'Q':dict(x=100,y=0),'R':dict(x=20,y=-60)}
         spec=dict(kind='source_transform',target_id='piece',points=[dict(start=k,end=k,fraction=0) for k in src],attach=None)
         for outline in ['<polygon id="piece" points="200,300 280,300 250,220" fill="#d19431"/>',
@@ -153,7 +155,7 @@ class GeometryHandoffTests(unittest.TestCase):
             self.assertEqual(root[0].get('fill'),'#d19431')
 
     def test_attached_copies_choose_opposite_sides_of_the_shared_edge(self):
-        from ai.geometry_handoff import shape_vertices
+        from ai.visuals.geometry_handoff import shape_vertices
         src={'P':dict(x=0,y=0),'Q':dict(x=100,y=0),'R':dict(x=30,y=60)}
         base=dict(kind='source_transform',points=[dict(start=k,end=k,fraction=0) for k in src])
         svg='<svg viewBox="0 0 800 600"><polygon id="one" points="300,300 400,300 330,360"/><polygon id="two" points="500,300 600,300 530,360"/></svg>'
@@ -163,7 +165,8 @@ class GeometryHandoffTests(unittest.TestCase):
         self.assertGreater(a[2][1],300);self.assertLess(b[2][1],300)
 
     def test_authored_shared_corner_topology_and_interior_labels_survive_shape_correction(self):
-        from ai.geometry_handoff import shape_vertices, _interior_weights
+        from ai.visuals.geometry_handoff import shape_vertices
+        from ai.visuals.geometry_handoff import _interior_weights
         src={'P':dict(x=0,y=0),'Q':dict(x=200,y=0),'R':dict(x=70,y=-130)}
         def selected(a,b,c):return [dict(start=a,end=a,fraction=0),dict(start=a,end=b,fraction=.3),dict(start=a,end=c,fraction=.3)]
         specs=[dict(kind='source_transform',target_id=name,points=selected(*points),attach=None)

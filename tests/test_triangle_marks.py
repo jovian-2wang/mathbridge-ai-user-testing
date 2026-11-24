@@ -3,8 +3,10 @@ import unittest
 from xml.etree import ElementTree as ET
 from unittest.mock import patch
 
-from ai.triangle_marks import complete_triangle, NS
-from ai.visual_planner import _clean_svg, validate_visual_candidate
+from ai.visuals.triangle_marks import complete_triangle
+from ai.visuals.triangle_marks import NS
+from ai.visuals.visual_planner import _clean_svg
+from ai.visuals.visual_planner import validate_visual_candidate
 
 
 class TriangleMarkTests(unittest.TestCase):
@@ -130,7 +132,7 @@ class TriangleMarkTests(unittest.TestCase):
 
     def test_invalid_triangle_is_not_published_by_tutor_handoff(self):
         spec=self.spec(right_vertices=[0])
-        with patch('ai.visual_planner.record_svg_stages'):
+        with patch('ai.visuals.visual_planner.record_svg_stages'):
             result=validate_visual_candidate({'show_visual':True,
                 'svg':'<svg viewBox="0 0 720 480"><g id="triangle"></g></svg>',
                 'local_geometry':[spec]})
@@ -138,8 +140,8 @@ class TriangleMarkTests(unittest.TestCase):
 
     def test_namespaced_repair_output_stays_displayable(self):
         repaired='<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" viewBox="0 0 720 480"><ns0:polygon points="100,100 200,100 150,200"/></ns0:svg>'
-        with patch('ai.visual_planner.record_svg_stages'), patch(
-                'ai.visual_planner._complete_local_geometry',return_value=(repaired,['triangle_marks'])):
+        with patch('ai.visuals.visual_planner.record_svg_stages'), patch(
+                'ai.visuals.visual_planner._complete_local_geometry',return_value=(repaired,['triangle_marks'])):
             result=validate_visual_candidate({'show_visual':True,
                 'svg':'<svg viewBox="0 0 720 480"><g id="triangle"></g></svg>'})
         self.assertTrue(result['needs_visual'])
@@ -147,8 +149,8 @@ class TriangleMarkTests(unittest.TestCase):
         self.assertIsNotNone(root.find(NS+'polygon'))
 
     def test_failed_normalization_never_claims_visual_success(self):
-        with patch('ai.visual_planner.record_svg_stages'), patch(
-                'ai.visual_planner._complete_local_geometry',return_value=('',[])):
+        with patch('ai.visuals.visual_planner.record_svg_stages'), patch(
+                'ai.visuals.visual_planner._complete_local_geometry',return_value=('',[])):
             result=validate_visual_candidate({'show_visual':True,
                 'svg':'<svg viewBox="0 0 720 480"><g id="triangle"></g></svg>'})
         self.assertFalse(result['needs_visual'])
@@ -187,14 +189,14 @@ class TriangleMarkTests(unittest.TestCase):
     def test_explicit_polygon_owner_preserves_measured_vertices(self):
         spec=self.spec(vertices=[{'x':100,'y':100},{'x':100,'y':220},{'x':260,'y':220}],right_vertices=[1])
         raw={'show_visual':True,'svg':'<svg viewBox="0 0 720 480"><polygon id="triangle" points="100,100 100,220 260,220"/></svg>','local_geometry':[spec]}
-        with patch('ai.visual_planner.record_svg_stages'):
+        with patch('ai.visuals.visual_planner.record_svg_stages'):
             result=validate_visual_candidate(raw)
         self.assertTrue(result['needs_visual'])
         root=ET.fromstring(result['visual_data']['svg'])
         self.assertEqual(root.find('.//'+NS+'polygon').get('points'),'100,100 100,220 260,220')
         self.assertEqual(len(root.findall('.//'+NS+'polyline')),1)
         raw['svg']=raw['svg'].replace('260,220','280,220')
-        with patch('ai.visual_planner.record_svg_stages'):
+        with patch('ai.visuals.visual_planner.record_svg_stages'):
             self.assertFalse(validate_visual_candidate(raw)['needs_visual'])
 
 

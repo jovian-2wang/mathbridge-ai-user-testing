@@ -24,7 +24,7 @@ from ai.vocabulary_diagnosis import (
     build_vocabulary_probe_payload,
     evaluate_vocabulary_probe,
 )
-from ai.visual_renderer import create_visual
+from ai.visuals.visual_renderer import create_visual
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -127,7 +127,7 @@ class SourceTaskRuntimeTests(unittest.TestCase):
 
     def test_runtime_does_not_ship_a_visual_scoring_selector(self):
         repository = (ROOT / "ai" / "source_task_repository.py").read_text(encoding="utf-8")
-        tutor = (ROOT / "ai" / "tutor_chain.py").read_text(encoding="utf-8")
+        tutor = (ROOT / "ai" / "hints" / "tutor_chain.py").read_text(encoding="utf-8")
         self.assertNotIn("score +=", repository)
         self.assertIn("_validate_llm_curriculum_choices", tutor)
         self.assertIn("selected_visual_id", tutor)
@@ -159,7 +159,7 @@ class SourceTaskRuntimeTests(unittest.TestCase):
         runtime = "\n".join(
             path.read_text(encoding="utf-8")
             for folder in (ROOT / "ai", ROOT / "ui")
-            for path in folder.glob("*.py")
+            for path in folder.rglob("*.py")
         )
         forbidden = (
             "G6.M2.TASK", "R1A", "VR_ORDERED_RATIO", "VR_NUMERIC_FORMULA",
