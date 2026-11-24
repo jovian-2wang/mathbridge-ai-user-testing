@@ -95,6 +95,38 @@ def test_schema_uses_nullable_dynamic_choices_not_a_math_topic_enum():
     assert list(props)[:2] == ['clarification', 'clarified_request']
     choice = props['clarification']['anyOf'][0]
     options = choice['properties']['options']
-    assert options['items'] == {'type': 'string'}
+    goals = options['items']['properties']['goals']
+    assert goals['items'] == {'$ref': '#/$defs/localized'}
+    assert goals['minItems'] == 1
     assert options['minItems'] == 2 and options['maxItems'] == 3
     assert props['clarified_request']['anyOf'][1] == {'type': 'null'}
+
+
+def test_alternative_intentions_become_separate_buttons_without_keyword_rules():
+    result = normalize_clarification({'question': 'What would you like to find?', 'options': [
+        {'goals': ['Find the combined amount.', 'Find the difference.']},
+        {'goals': ['Show where the pair belongs.', 'Find the combined amount.']}]})
+    assert result['options'] == ['Find the combined amount.', 'Find the difference.', 'Show where the pair belongs.']
+
+
+def test_structured_intentions_use_the_same_single_tutor_response():
+    payload, _ = call_model(wire(clarification={'question': 'Which goal?', 'options': [
+        {'goals': [{'en':'Compare the given quantities.','zh':'比较已知数量。','es':''}]},
+        {'goals': [{'en':'Find the total.','zh':'求总数。','es':''}, {'en':'Find the difference.','zh':'求差。','es':''}]}]}))
+    assert payload['clarification']['options'] == ['Compare the given quantities.', 'Find the total.', 'Find the difference.']
+
+
+def test_translations_of_one_goal_stay_on_one_button():
+    raw={'question':'Which goal?', 'options':[
+        {'goals':[{'en':'Compare the quantities.','zh':'比较数量。','es':''}]},
+        {'goals':[{'en':'Find their total.','zh':'求总数。','es':''}]}]}
+    result=normalize_clarification(raw,'English/Chinese')
+    assert result['options']==['Compare the quantities. / 比较数量。','Find their total. / 求总数。']
+
+
+def test_draft_labels_are_never_used_as_buttons():
+    result=normalize_clarification({'question':'Which intention?',
+        'draft_options':[{'en':'Find the total or the difference.','zh':'求总数或差。','es':''}],
+        'options':[{'goals':[{'en':'Find the total.','zh':'求总数。','es':''},
+                             {'en':'Find the difference.','zh':'求差。','es':''}]}]},'English/Chinese')
+    assert result['options']==['Find the total. / 求总数。','Find the difference. / 求差。']

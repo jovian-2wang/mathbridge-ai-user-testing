@@ -7215,7 +7215,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
                 "disclosure_gate": candidate.get("disclosure_gate"),
                 "shown_count": len(reference_history),
             }, flush=True)
-            if visual_plan is None and candidate.get("measurement_rejected"):
+            if visual_plan is None and (candidate.get("measurement_rejected") or candidate.get("geometry_rejected")):
                 visual_plan = candidate
                 if verified_reference:
                     layout_failure=candidate.get('failure_kind')=='layout'
@@ -7226,6 +7226,12 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
                                  else "\n\n新图未通过数学核对，这里沿用上一次核对过的图。")
                     elif "spanish" in str(language_preference).lower():
                         note += "\n\nEl nuevo dibujo no pasó la comprobación. Se muestra el diagrama anterior ya verificado."
+                    if candidate.get('failure_kind') == 'handoff':
+                        note = "The new drawing could not be completed. Here is the previous checked diagram."
+                        if "chinese" in str(language_preference).lower():
+                            note += "\n\n本次重画的图形处理未完成，这里沿用上一次核对过的图。"
+                        elif "spanish" in str(language_preference).lower():
+                            note += "\n\nNo se pudo completar el nuevo dibujo. Se muestra el diagrama anterior ya verificado."
                     visual_plan = {"needs_visual": True, "visual_type": "llm_svg",
                                    "visual_data": {"svg": verified_reference["svg"], "caption": note},
                                    "measurement": verified_reference["measurement"],

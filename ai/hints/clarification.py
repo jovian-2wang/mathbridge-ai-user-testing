@@ -19,8 +19,20 @@ them to choose before teaching an inferred solution. Derive these interpretation
 from this conversation, not a fixed menu of topics or drawing types. Each
 option should say what the learner wants to do, preserve all given quantities
 and units, and be understandable without knowing technical diagram names.
-Each option must identify ONE actionable goal; do not bundle different goals
-with 'or', 'another operation', or a broad topic label. Do not invent givens,
+First write draft_options with plausible interpretations. Then inspect those
+drafts and produce options by decomposing each into its independently selectable
+intentions. A draft containing "A or B" needs two complete goals, not a single
+restatement of that draft. draft_options is internal and is never displayed.
+Encode each final option as {"goals": [independent student intentions]}.
+Each goal is ONE localized object: {en, es, zh}. Translations of the SAME goal
+belong in those fields, never in separate goals. Include the current response
+languages; unused language fields can be empty.
+Decompose alternatives BEFORE writing their student-facing text: every goals
+entry is one independently selectable, complete intention. If a candidate
+contains a choice between actions, put each action in a separate goals entry.
+The interface flattens these entries into separate buttons; there is no combined
+option label. Do not bundle goals with 'or', 'another operation', or a broad
+topic label. Do not invent givens,
 supply the answer, or repeat synonymous options. Do not
 ask a broad 'provide more details' question when you can name the actual choice.
 The student can always type a different intention; do not force these options.
@@ -47,7 +59,7 @@ Without clarification_followup, clarified_request=null.
 """
 
 
-def normalize_clarification(value):
+def normalize_clarification(value, response_language=None):
     if not isinstance(value, dict):
         return None
     question = value.get('question')
@@ -55,7 +67,23 @@ def normalize_clarification(value):
         return None
     options = []
     seen = set()
-    for item in value.get('options', []) if isinstance(value.get('options'), list) else []:
+    candidates = value.get('options', []) if isinstance(value.get('options'), list) else []
+    # New responses expose independent meanings before UI labels. Saved chat
+    # messages still contain the already flattened strings; keep them readable.
+    items = []
+    for candidate in candidates:
+        if isinstance(candidate, dict):
+            goals = candidate.get('goals')
+            if isinstance(goals, list):
+                items.extend(goals)
+        elif isinstance(candidate, str):
+            items.append(candidate)
+    for item in items:
+        if isinstance(item, dict):
+            codes = {'Chinese': ('zh',), 'Spanish': ('es',),
+                     'English/Chinese': ('en', 'zh'), 'English/Spanish': ('en', 'es')}.get(response_language, ('en',))
+            item = ' / '.join(item[code].strip() for code in codes
+                              if isinstance(item.get(code), str) and item[code].strip())
         if not isinstance(item, str):
             continue
         label = item.strip()

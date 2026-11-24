@@ -8,12 +8,14 @@ from PIL import ImageColor
 
 KINDS = {"ratio_units", "fraction_addends", "axis_marks", "rate_segment"}
 NS = "{http://www.w3.org/2000/svg}"
-LITERAL = re.compile(r"(?<![\w./])[-+−]?(?:\d+\s*/\s*\d+|\d+(?:\.\d+)?|\.\d+)(?![\w/]|\.\d)")
+# Chinese prose has no word spaces. Protect numeric/ASCII identifier boundaries
+# without treating adjacent Han characters as part of a numeric literal.
+LITERAL = re.compile(r"(?<![A-Za-z0-9_./])[-+−]?(?:\d+\s*/\s*\d+|\d+(?:\.\d+)?|\.\d+)(?![A-Za-z0-9_/]|\.\d)")
 INK = "#263E4B"
 
 
 def _values(text):
-    return [Fraction(m.group().replace("−", "-").replace(" ", "")) for m in LITERAL.finditer(text)]
+    return [Fraction(''.join(m.group().split()).replace("−", "-")) for m in LITERAL.finditer(text)]
 
 
 def _element(parent, tag, **attrs):
@@ -90,6 +92,116 @@ class DrawingLayoutError(ValueError):
     """The numeric facts are valid, but the requested layout cannot contain them."""
 
 
+class DrawingHandoffError(ValueError):
+    """The SVG and its geometry ownership metadata do not agree."""
+
+
+def _verify_authored_axis(root, axis, items, start, end, vertical, box):
+    """Keep an already drawn axis in place, verifying its actual marks/labels.
+
+    A line owner is a reference to existing geometry, not an empty construction
+    group. Never wrap it and construct a second axis beside its original points.
+    """
+    x, y, w, h = box
+    vx, vy, vw, vh = map(float, root.get('viewBox', '').replace(',', ' ').split())
+    try:
+        a, b, c, d = (float(axis.get(k)) for k in ('x1', 'y1', 'x2', 'y2'))
+    except (TypeError, ValueError) as exc:
+        raise DrawingHandoffError('axis owner has invalid endpoints') from exc
+    if (not all(map(isfinite, (a, b, c, d))) or axis.get('transform') or
+            (abs(a-c) > 1e-7 if vertical else abs(b-d) > 1e-7)):
+        raise DrawingHandoffError('axis owner must have an explicit shared coordinate frame')
+    if not (x <= min(a,c) <= max(a,c) <= x+w and y <= min(b,d) <= max(b,d) <= y+h):
+        raise DrawingLayoutError('authored axis is outside its declared region')
+    if (vertical and b < d) or (not vertical and a > c):
+        a, b, c, d = c, d, a, b
+    length = abs(c-a) + abs(d-b)
+    if length <= 0:
+        raise DrawingHandoffError('axis owner has zero extent')
+    tolerance = max(1e-4, length*1e-5)
+    nodes = []
+    def collect(node, transformed=False):
+        transformed = transformed or bool(node.get('transform'))
+        if not transformed:
+            nodes.append(node)
+        for child in node:
+            collect(child, transformed)
+    collect(root)
+    def marked(node, px, py):
+        if node is axis:
+            return False
+        try:
+            if node.tag == NS+'circle':
+                return (float(node.get('r')) > 0 and
+                        abs(float(node.get('cx'))-px) <= tolerance and
+                        abs(float(node.get('cy'))-py) <= tolerance)
+            if node.tag == NS+'line':
+                q, r, s, t = (float(node.get(k)) for k in ('x1', 'y1', 'x2', 'y2'))
+                return ((abs(r-py) <= tolerance and abs(t-py) <= tolerance and
+                         min(q,s)-tolerance <= px <= max(q,s)+tolerance and abs(q-s) > tolerance)
+                        if vertical else
+                        (abs(q-px) <= tolerance and abs(s-px) <= tolerance and
+                         min(r,t)-tolerance <= py <= max(r,t)+tolerance and abs(r-t) > tolerance))
+        except (TypeError, ValueError):
+            pass
+        return False
+    wanted = [(value, literal) for value, _, _, literal in items]
+    for value in (start, end):
+        if value not in {v for v, _ in wanted}:
+            wanted.append((value, _number_label(value)))
+    # A guide touching the expected position must not conceal a displaced dot.
+    # Every explicit dot on this baseline must name one of the declared values.
+    positions = [(a+float((v-start)/(end-start))*(c-a),
+                  b+float((v-start)/(end-start))*(d-b)) for v, _ in wanted]
+    for node in nodes:
+        if node.tag != NS+'circle':
+            continue
+        try:
+            cx, cy = float(node.get('cx')), float(node.get('cy'))
+        except (TypeError, ValueError):
+            continue
+        on_axis = (abs(cx-a) <= tolerance and min(b,d) <= cy <= max(b,d)) if vertical else (abs(cy-b) <= tolerance and min(a,c) <= cx <= max(a,c))
+        if on_axis and not any(abs(cx-px) <= tolerance and abs(cy-py) <= tolerance for px,py in positions):
+            raise DrawingHandoffError('authored axis has a dot inconsistent with its declared values')
+    for value, literal in wanted:
+        if not start <= value <= end:
+            raise ValueError('point outside the requested axis')
+        ratio = float((value-start)/(end-start))
+        px, py = a+ratio*(c-a), b+ratio*(d-b)
+        if not any(marked(n, px, py) for n in nodes):
+            raise DrawingHandoffError('authored axis is missing a declared mark at its measured position')
+        labels = [n for n in nodes if n.tag == NS+'text'
+                  and ''.join(''.join(n.itertext()).split()).replace('−','-') == literal]
+        aligned = False
+        for label in labels:
+            try:
+                tx, ty = float(label.get('x')), float(label.get('y'))
+                font = float(label.get('font-size', 16))
+                width = len(''.join(label.itertext()))*font*.62
+                left = tx - (width if label.get('text-anchor') == 'end' else width/2 if label.get('text-anchor') == 'middle' else 0)
+                # Existing labels can sit outside the metadata's construction
+                # box. Their true display boundary is the authored SVG canvas.
+                if (vx <= left <= left+width <= vx+vw and vy <= ty-font <= ty+font*.25 <= vy+vh
+                        and abs((ty-py) if vertical else (tx-px)) <= font):
+                    aligned = True
+            except (TypeError, ValueError):
+                pass
+        if not aligned:
+            raise DrawingHandoffError('authored axis is missing an aligned label for a declared mark')
+
+
+def _same_measurement(first, second):
+    if not first or first[0] != second[0]:
+        return False
+    if first[0] == 'axis_marks':
+        # Input serialization order and explicit endpoint inclusion do not
+        # change a set of positions on the same interval.
+        facts = lambda f: (sorted({Fraction(v) for v in f[1]} | {Fraction(f[2]), Fraction(f[3])}),
+                           Fraction(f[2]), Fraction(f[3]))
+        return facts(first) == facts(second)
+    return first == second
+
+
 def _axis_marks(group,box,items,start,end,vertical,guides,label_positions=None,authored_axis=None):
     x,y,w,h=box
     if (h <= 55 if vertical else w <= 90):
@@ -139,6 +251,13 @@ def _axis_marks(group,box,items,start,end,vertical,guides,label_positions=None,a
             anchor=label_spec['anchor']
             if not all(map(isfinite,(tx,ty))) or anchor not in {'start','middle','end'}:
                 raise DrawingLayoutError('invalid label position')
+            if not label_spec.get('leader'):
+                # An unconnected label must align with its actual tick. Keep
+                # its chosen side, font and colour; do not move the value.
+                if vertical:
+                    ty = yy + 4
+                else:
+                    tx = xx
             width=len(literal)*16*.62
             if width>w or 20>h:
                 raise DrawingLayoutError('label cannot fit the reserved region')
@@ -211,7 +330,7 @@ def complete_measurement(svg,spec,problem,previous=None):
     inputs=spec["inputs"]
     if not isinstance(inputs,list) or not 1<=len(inputs)<=8:
         raise ValueError("unsupported number of quantities")
-    literals=[m.group().replace("−","-").replace(" ","") for m in LITERAL.finditer(problem)]
+    literals=[''.join(m.group().split()).replace("−","-") for m in LITERAL.finditer(problem)]
     known=_values(problem)
     def source(token):
         token="".join(token.split()).replace("−","-")
@@ -244,18 +363,14 @@ def complete_measurement(svg,spec,problem,previous=None):
         start,_=source(spec["minimum"]);end,_=source(spec["maximum"])
         if end<=start:raise ValueError("invalid axis interval")
     fingerprint=[kind,[item[3] for item in items],str(start),str(end)]
-    if previous and previous[0]==kind and previous!=fingerprint:
+    if previous and previous[0]==kind and not _same_measurement(previous, fingerprint):
         raise ValueError("same-problem quantities changed")
     root=ET.fromstring(svg)
     target_id=spec["target_id"]
     matches=[e for e in root.iter() if e.get("id")==target_id]
-    if len(matches)!=1 or matches[0] not in list(root) or matches[0].tag!=NS+"g":
-        raise ValueError("the math group must be a unique direct child of the SVG")
+    if len(matches)!=1 or matches[0] not in list(root):
+        raise DrawingHandoffError("the math owner must be a unique direct child of the SVG")
     group=matches[0]
-    if set(group.attrib)-{"id","data-mathbridge-measure"}:
-        raise ValueError("the math group must be untransformed")
-    if group.get('data-mathbridge-measure',kind)!=kind:
-        raise ValueError('measurement owner kind changed')
     vx,vy,vw,vh=map(float,root.get("viewBox","").replace(","," ").split())
     box=tuple(float(spec["box"][key]) for key in ("x","y","width","height"))
     x,y,w,h=box
@@ -265,6 +380,15 @@ def complete_measurement(svg,spec,problem,previous=None):
         raise DrawingLayoutError("unusable drawing region")
     vertical=spec.get("orientation")=="vertical"
     guides=spec.get("guides") is True
+    if kind == 'axis_marks' and group.tag == NS+'line':
+        _verify_authored_axis(root, group, items, start, end, vertical, box)
+        return svg, fingerprint
+    if group.tag != NS+'g':
+        raise DrawingHandoffError('construction requires a group; an existing axis may identify its line')
+    if set(group.attrib)-{"id","data-mathbridge-measure"}:
+        raise DrawingHandoffError("the math group must be untransformed")
+    if group.get('data-mathbridge-measure',kind)!=kind:
+        raise DrawingHandoffError('measurement owner kind changed')
     authored_axis=None
     extensions=[]
     if kind=='axis_marks':

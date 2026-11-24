@@ -1488,8 +1488,11 @@ specific handoff takes priority over the older optional repair descriptors.
 Use it on the first turn AND on same-family redraws. Apply it only when the
 quantities below are numeric literals given by the active student problem.
 For unrelated pictures or an unknown point, rate or domain, use the usual SVG.
-Place ONE plain direct child <g id="..."></g> inside the SVG. Its id must match
-target_id. Reserve a generous box in the SVG for the complete mathematical
+For construction, place ONE plain direct child <g id="..."></g> inside the SVG.
+Its id must match target_id. For an already complete number line, axis_marks may
+instead identify its existing direct-child <line>: local code checks that line's
+scale, visible marks and aligned labels in place, without adding another axis.
+Reserve a generous box in the SVG for the complete mathematical
 diagram. Local code draws its marks, measurements and labels. Outside the
 group draw only a short heading or nonoverlapping explanatory text. Do not
 redraw any part of the diagram elsewhere. Do not leave the SVG string empty.
@@ -2115,7 +2118,7 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
             free_turn["retry_text"] = sections.strip()
     return {
         "answer": answer,
-        "clarification": normalize_clarification(parsed.get("clarification")),
+        "clarification": normalize_clarification(parsed.get("clarification"), normalize_language_preference(response_language)),
         "clarified_request": parsed.get("clarified_request") if isinstance(parsed.get("clarified_request"), str) else None,
         "formula_reference_id": selected if formula else "",
         "display_formula": formula,
@@ -2436,7 +2439,10 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
     schema = obj({
         # Decide the student's meaning before committing tokens to a solution
         # or SVG. All fields still belong to the same existing Tutor call.
-        "clarification": optional(obj({"question": string, "options": {**array(string), "minItems": 2, "maxItems": 3}})),
+        "clarification": optional(obj({"question": string,
+            "draft_options": {**array(ref('localized')), "minItems": 2, "maxItems": 3}, "options": {
+            **array(obj({"goals": {**array(ref('localized')), "minItems": 1, "maxItems": 3}})),
+            "minItems": 2, "maxItems": 3}})),
         "clarified_request": optional(string),
         "formula_reference_id": string,
         "formula_bindings": obj({key: optional(ref("localized")) for key in symbols}),

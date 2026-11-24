@@ -1613,7 +1613,7 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                 rows=spec['rows']
                 if not isinstance(rows,list) or not 1 <= len(rows) <= 4:
                     continue
-                if '_shared_ratio_unit' in spec:
+                if '_shared_ratio_unit' in spec and len(target):
                     unit = spec['_shared_ratio_unit']
                     cells = list(target)
                     counts = [integer(row,'count',1,100) for row in rows]
@@ -1642,6 +1642,10 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                     record.update(status='applied' if changed else 'unchanged',
                                   reason='shared_ratio_unit_width', unit_width=unit)
                     continue
+                # An empty owned group requests construction, not adjustment
+                # of existing cells. Apply the same declared shared unit in
+                # both paths, preserving the authored layout and row colours.
+                u = spec.get('_shared_ratio_unit', u)
                 for row, data in enumerate(rows):
                     count=integer(data,'count',1,100);fill=color(data);yy=y+row*(h+gap)
                     bounds(x-2,yy-2,count*u+4,h+4)
@@ -2006,6 +2010,7 @@ def validate_visual_candidate(
     from ai.visuals.measured_diagrams import KINDS
     from ai.visuals.measured_diagrams import complete_measurement
     from ai.visuals.measured_diagrams import DrawingLayoutError
+    from ai.visuals.measured_diagrams import DrawingHandoffError
     measured = [item for item in descriptors if isinstance(item, dict) and item.get("kind") in KINDS]
     label_kinds={'label_box_fit','label_circle_clearance','label_object_clearance'}
     layout_specs=[s for s in descriptors if isinstance(s,dict) and s.get('kind') not in KINDS | {'source_transform'}]
@@ -2023,7 +2028,8 @@ def validate_visual_candidate(
         except (TypeError, ValueError, KeyError, ArithmeticError, ElementTree.ParseError) as exc:
             record_svg_stages({"candidate_input": svg}, outcome="measurement_rejected", reason=str(exc))
             return {**_safe_no_visual(str(exc)), "measurement_rejected": True,
-                    'failure_kind':'layout' if isinstance(exc,DrawingLayoutError) else 'mathematics'}
+                    'failure_kind': ('layout' if isinstance(exc,DrawingLayoutError) else
+                                     'handoff' if isinstance(exc,DrawingHandoffError) else 'mathematics')}
     else:
         repaired, actions = arithmetic_svg, []
     repaired, binding_diagnostics = apply_arithmetic(repaired)
@@ -2033,6 +2039,24 @@ def validate_visual_candidate(
     before_positions={n.get('id'):(n.get('x'),n.get('y')) for n in before_layout.iter() if n.get('id') in label_ids}
     repaired,layout_actions=_complete_local_geometry(repaired,layout_specs,diagnostics)
     actions.extend(layout_actions)
+    # A declared geometry owner must not be reported as a successful diagram
+    # when completion left it empty. Preserve populated originals on optional
+    # repair failure; do not confuse those with a never-constructed scene.
+    try:
+        completed_root = ElementTree.fromstring(repaired)
+    except ElementTree.ParseError:
+        return {**_safe_no_visual('Completed SVG could not be normalized for display.'),
+                'geometry_rejected': True, 'failure_kind': 'handoff'}
+    owners = {s.get('target_id') for s in descriptors if isinstance(s, dict)}
+    empty_owners = [n.get('id') for n in completed_root.iter()
+                    if n.get('id') in owners and n.tag.rsplit('}', 1)[-1] == 'g'
+                    and not any(child.tag.rsplit('}', 1)[-1] in
+                                {'rect', 'circle', 'ellipse', 'line', 'path', 'polygon', 'polyline', 'image', 'use'}
+                                for child in n.iter() if child is not n)]
+    if empty_owners:
+        return {**_safe_no_visual('Declared geometry was not completed.'),
+                'geometry_rejected': True, 'failure_kind': 'handoff',
+                'local_repair_diagnostics': diagnostics, 'empty_geometry_owners': empty_owners}
     if before_positions and 'data-math-' in repaired:
         root=ElementTree.fromstring(repaired)
         for node in root.iter():

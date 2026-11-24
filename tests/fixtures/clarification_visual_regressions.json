@@ -1,0 +1,165 @@
+[
+  {
+    "name": "choice_rate-0",
+    "payload": {
+      "show_visual": true,
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\"><text x=\"360\" y=\"34\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"20\" fill=\"#1f2937\">Two book deals: compare price per book</text><g id=\"book_deal_tapes\"></g></svg>",
+      "local_geometry": [
+        {
+          "kind": "ratio_tape",
+          "target_id": "book_deal_tapes",
+          "x": 80,
+          "y": 78,
+          "comparison_id": "book_deals",
+          "unit_width": 42,
+          "height": 48,
+          "gap": 18,
+          "rows": [
+            {
+              "count": 3,
+              "fill": "#60a5fa"
+            },
+            {
+              "count": 5,
+              "fill": "#f59e0b"
+            }
+          ]
+        }
+      ],
+      "representation_type": "ratio_structure"
+    },
+    "kwargs": {
+      "hint_level": 0,
+      "problem_text": "Compare which deal has the lower price per book for 18元3本 and 35元5本, using a picture.",
+      "previous_measurement": null
+    }
+  },
+  {
+    "name": "choice_clear-1",
+    "payload": {
+      "show_visual": true,
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"left=80;right=680;axisY=190\"><text x=\"360\" y=\"55\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"22\" fill=\"#263238\">Fractions on a 0 to 1 number line</text><g id=\"axisMarks\"></g></svg>",
+      "local_geometry": [
+        {
+          "kind": "axis_marks",
+          "target_id": "axisMarks",
+          "box": {
+            "x": 80,
+            "y": 90,
+            "width": 600,
+            "height": 180
+          },
+          "inputs": [
+            {
+              "value": "0",
+              "label": "0",
+              "fill": "#455A64"
+            },
+            {
+              "value": "1",
+              "label": "1",
+              "fill": "#455A64"
+            },
+            {
+              "value": "2/7",
+              "label": "2/7",
+              "fill": "#1976D2"
+            },
+            {
+              "value": "4/5",
+              "label": "4/5",
+              "fill": "#E65100"
+            }
+          ],
+          "guides": true,
+          "orientation": "horizontal",
+          "minimum": "0",
+          "maximum": "1",
+          "label_positions": [
+            {
+              "x": 80,
+              "y": 245,
+              "anchor": "middle",
+              "leader": false
+            },
+            {
+              "x": 680,
+              "y": 245,
+              "anchor": "middle",
+              "leader": false
+            },
+            {
+              "x": 251.4286,
+              "y": 125,
+              "anchor": "middle",
+              "leader": true
+            },
+            {
+              "x": 560,
+              "y": 125,
+              "anchor": "middle",
+              "leader": true
+            }
+          ]
+        }
+      ],
+      "representation_type": "axis_marks"
+    },
+    "kwargs": {
+      "hint_level": 0,
+      "problem_text": "请在同一条从0到1的数轴上标出2/7和4/5。",
+      "previous_measurement": null
+    }
+  },
+  {
+    "name": "choice_clear-2",
+    "payload": {
+      "show_visual": true,
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"x0=90;x1=650;scale=x1-x0;x27=x0+scale*2/7;x45=x0+scale*4/5\" data-math-constraints=\"[]\"><rect x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#ffffff\"/><text x=\"360\" y=\"42\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"22\" fill=\"#263238\">One number line from 0 to 1</text><line id=\"axis\" x1=\"90\" y1=\"180\" x2=\"650\" y2=\"180\" stroke=\"#37474f\" stroke-width=\"3\"/><polygon points=\"650,180 638,174 638,186\" fill=\"#37474f\"/><line x1=\"90\" y1=\"168\" x2=\"90\" y2=\"192\" stroke=\"#37474f\" stroke-width=\"3\"/><line x1=\"650\" y1=\"168\" x2=\"650\" y2=\"192\" stroke=\"#37474f\" stroke-width=\"3\"/><text x=\"90\" y=\"220\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"20\" fill=\"#263238\">0</text><text x=\"650\" y=\"220\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"20\" fill=\"#263238\">1</text><line x1=\"250\" y1=\"180\" x2=\"250\" y2=\"95\" stroke=\"#1976d2\" stroke-width=\"2\" stroke-dasharray=\"6,5\"/><circle id=\"point27\" data-math-cx=\"x27\" cx=\"250\" cy=\"180\" r=\"9\" fill=\"#1976d2\" stroke=\"#0d47a1\" stroke-width=\"2\"/><text x=\"250\" y=\"82\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"20\" fill=\"#0d47a1\">2/7</text><line x1=\"538\" y1=\"180\" x2=\"538\" y2=\"265\" stroke=\"#e65100\" stroke-width=\"2\" stroke-dasharray=\"6,5\"/><circle id=\"point45\" data-math-cx=\"x45\" cx=\"538\" cy=\"180\" r=\"9\" fill=\"#e65100\" stroke=\"#bf360c\" stroke-width=\"2\"/><text x=\"538\" y=\"300\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"20\" fill=\"#bf360c\">4/5</text><text x=\"360\" y=\"340\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"17\" fill=\"#455a64\">Each point marks the location named by its fraction.</text></svg>",
+      "local_geometry": [
+        {
+          "kind": "axis_marks",
+          "target_id": "axis",
+          "box": {
+            "x": 70,
+            "y": 65,
+            "width": 600,
+            "height": 250
+          },
+          "inputs": [
+            {
+              "value": "0",
+              "label": "0",
+              "fill": "#37474f"
+            },
+            {
+              "value": "2/7",
+              "label": "2/7",
+              "fill": "#1976d2"
+            },
+            {
+              "value": "4/5",
+              "label": "4/5",
+              "fill": "#e65100"
+            },
+            {
+              "value": "1",
+              "label": "1",
+              "fill": "#37474f"
+            }
+          ],
+          "guides": true,
+          "orientation": "horizontal",
+          "minimum": "0",
+          "maximum": "1"
+        }
+      ],
+      "representation_type": "axis_marks"
+    },
+    "kwargs": {
+      "hint_level": 0,
+      "problem_text": "请在同一条从0到1的数轴上标出2/7和4/5。",
+      "previous_measurement": null
+    }
+  }
+]
