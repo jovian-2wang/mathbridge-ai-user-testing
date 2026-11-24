@@ -13,6 +13,7 @@ import streamlit.components.v1 as components
 from ai.signals import extract_signals
 from ai.evidence_contract import free_attempt_feedback
 from ai.hints.tutor_chain import get_tutor_response_payload_with_context
+from ai.hints.clarification import pending_clarification, valid_choice
 from ai.prerequisite_routing_runtime_v1_1 import (
     route_after_prerequisite_probe,
     route_after_remediation_independent_check,
@@ -2875,6 +2876,7 @@ def render():
             else:
                 st.warning("This response was interrupted before a reply arrived. Your question has been kept below; you can send it again.")
 
+        pending_choice = _pending_clarification()
         for message_index, message in enumerate(st.session_state.chat_history):
             with st.chat_message(message["role"]):
                 explanation, translated_explanation, learner_question = (
@@ -2941,6 +2943,12 @@ def render():
                     st.markdown(_student_chat_markdown(translated_explanation))
                 if translated_caption:
                     st.caption(translated_caption)
+
+                if (pending_choice and message.get("clarification_id") == pending_choice["message_id"]):
+                    for choice_index, choice in enumerate(pending_choice["options"]):
+                        if st.button(choice, key=f"clarify_{student_id}_{pending_choice['message_id']}_{choice_index}", use_container_width=True):
+                            _reply(choice, student_record=student, clarification_selection={"message_id": pending_choice["message_id"], "text": choice})
+                    st.caption({"Chinese": "也可以直接输入你的意思。", "English/Chinese": "Or type what you mean. / 也可以直接输入你的意思。", "Spanish": "También puedes escribir lo que quieres decir.", "English/Spanish": "Or type what you mean. / También puedes escribir lo que quieres decir."}.get(voice_language, "Or type what you mean."))
 
                 # Voice belongs to MathBridge-generated content, not the
                 # learner's own typed chat messages. Preserve specialized kinds
@@ -5506,7 +5514,14 @@ def _log_reply_interruption(turn: dict, exc: BaseException):
         }), flush=True)
 
 
-def _reply(user_text: str, student_record: dict | None = None, *, submitted=False):
+def _pending_clarification():
+    task = _active_source_task() or {}
+    return pending_clarification(st.session_state.get("chat_history", []),
+                                 st.session_state.get("current_problem_text", ""),
+                                 task.get("source_task_id", ""))
+
+
+def _reply(user_text: str, student_record: dict | None = None, *, submitted=False, clarification_selection=None):
     _recover_pending_reply()
     turn = {
         "id": uuid.uuid4().hex, "student_id": st.session_state.get("active_student_id", "alex"),
@@ -5526,7 +5541,7 @@ def _reply(user_text: str, student_record: dict | None = None, *, submitted=Fals
     try:
         st.session_state.pop("_reply_interruption", None)
         _reply_turn_stage("start")
-        _run_reply_turn(user_text, student_record=student_record)
+        _run_reply_turn(user_text, student_record=student_record, clarification_selection=clarification_selection)
     except Exception as exc:
         _log_reply_interruption(turn, exc)
         # Ordinary failure: request only a UI rerun, not a model retry.
@@ -5539,7 +5554,11 @@ def _reply(user_text: str, student_record: dict | None = None, *, submitted=Fals
     # completion is marked complete and cleared on the next render instead.
 
 
-def _run_reply_turn(user_text: str, student_record: dict | None = None):
+def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clarification_selection=None):
+    clarification_followup = _pending_clarification()
+    chosen_clarification = valid_choice(clarification_followup, clarification_selection)
+    if clarification_selection is not None and not chosen_clarification:
+        return  # A stale button cannot answer a different question.
     # Show a prominent processing state while the Tutor response is being built.
     # Keep the placeholder so an explicit visual follow-up can reveal Tutor text
     # before a slower visual fallback finishes.
@@ -5559,9 +5578,9 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
     )
 
     _reply_turn_stage("preprocess")
-    scaffold_validation = _evaluate_pending_scaffold_answer(user_text)
+    scaffold_validation = {} if clarification_followup else _evaluate_pending_scaffold_answer(user_text)
 
-    remediation_turn = _handle_prerequisite_remediation_turn(user_text)
+    remediation_turn = {} if clarification_followup else _handle_prerequisite_remediation_turn(user_text)
     if remediation_turn.get("handled"):
         st.session_state.session_saved = False
         _append_user_turn_once(user_text)
@@ -5814,7 +5833,9 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
     locally_known_visual_followup = bool(
         previous_problem_text and visual_only_followup
     )
-    if relationship_current_problem and not locally_known_visual_followup:
+    if chosen_clarification:
+        relationship_result = {"relationship_type": "same_problem", "confidence": 1.0, "reason": "Student selected the active clarification choice."}
+    elif relationship_current_problem and not locally_known_visual_followup:
         _reply_turn_stage("problem_relationship")
         relationship_result = classify_problem_relationship(
             current_problem=relationship_current_problem,
@@ -6142,10 +6163,10 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
             "raw_result": {},
         }
         if scaffold_validation.get("handled")
-        else _evaluate_approved_task_response(
+        else ({} if clarification_followup else _evaluate_approved_task_response(
             active_source_task,
             user_text,
-        )
+        ))
     )
 
     if (
@@ -6393,6 +6414,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
                 new_problem_turn=is_new_problem_turn,
             )
             support_request_context.update({
+                "clarification_followup": clarification_followup,
                 # Send every earlier same-problem Tutor reply explicitly,
                 # including the first response and turns without a Hint tag.
                 "same_problem_followup": same_problem_followup,
@@ -6453,6 +6475,32 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None):
                 **kwargs,
             )
         )
+
+    clarification = response_payload.get("clarification")
+    if response_payload.get("answer_status") == "clarification_needed" and clarification:
+        if not current_problem_text:
+            current_problem_text = user_text.strip()
+            st.session_state.current_problem_text = current_problem_text
+        st.session_state.chat_history.append({
+            "role": "assistant", "content": clarification["question"],
+            "clarification": clarification, "clarification_id": uuid.uuid4().hex,
+            "clarification_problem": current_problem_text,
+            "source_task_id": str((active_source_task or {}).get("source_task_id") or ""),
+            "needs_visual": False, "visual_type": "none", "visual_data": {},
+            "answer_status": "clarification_needed", "reason": "Clarification from the existing Tutor call",
+        })
+        if not active_source_task:
+            st.session_state.random_curriculum_bridge = {}
+        st.session_state["_reply_turn"]["committed"] = True
+        st.session_state.session_saved = False
+        _save_student_session_state(student_id)
+        _reply_turn_stage("complete")
+        st.rerun()
+        return
+    clarified_request = response_payload.get("clarified_request")
+    if clarification_followup and isinstance(clarified_request, str) and clarified_request.strip() and not active_source_task:
+        current_problem_text = clarified_request.strip()
+        st.session_state.current_problem_text = current_problem_text
 
     if response_payload.get("free_grade_state"):
         st.session_state["_reply_turn"].update({

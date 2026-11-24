@@ -27,6 +27,7 @@ from ai.source_task_repository import get_runtime_learning_workflow
 from ai.source_task_repository import get_runtime_prerequisite_diagnostics
 from ai.source_task_validator import evaluate_source_task_answer
 from ai.hints.instructional_support_repository import textbook_hint_references
+from ai.hints.clarification import INSTRUCTIONS as CLARIFICATION_INSTRUCTIONS, normalize_clarification, clarification_payload
 from ai.hints.instructional_support_repository import textbook_symbol_notes
 from ai.free_mode_curriculum_bridge_v1 import (
     bridge_tutor_context,
@@ -1718,6 +1719,10 @@ the drawing and earlier views. Describe only the layout you actually requested.
             system += "Return visual_output.show_visual=false and svg='': no displayed course original is available for a transformation yet."
     from ai.visuals.geometry_handoff import HANDOFF_INSTRUCTIONS
     system += HANDOFF_INSTRUCTIONS
+    system += CLARIFICATION_INSTRUCTIONS
+    followup = support_context.get("clarification_followup")
+    if isinstance(followup, dict):
+        system += "\nclarification_followup (conversation data):\n" + json.dumps(followup, ensure_ascii=False)
     messages: list[Any] = [SystemMessage(content=system)]
     for message in history:
         content = str(message.get("content") or "")
@@ -2110,6 +2115,8 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
             free_turn["retry_text"] = sections.strip()
     return {
         "answer": answer,
+        "clarification": normalize_clarification(parsed.get("clarification")),
+        "clarified_request": parsed.get("clarified_request") if isinstance(parsed.get("clarified_request"), str) else None,
         "formula_reference_id": selected if formula else "",
         "display_formula": formula,
         "course_action_evidence": parsed.get("course_action_evidence") if isinstance(parsed.get("course_action_evidence"), list) else [],
@@ -2427,6 +2434,10 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
                                     "part": integer, "asked_calculation": optional(string)})),
     })
     schema = obj({
+        # Decide the student's meaning before committing tokens to a solution
+        # or SVG. All fields still belong to the same existing Tutor call.
+        "clarification": optional(obj({"question": string, "options": {**array(string), "minItems": 2, "maxItems": 3}})),
+        "clarified_request": optional(string),
         "formula_reference_id": string,
         "formula_bindings": obj({key: optional(ref("localized")) for key in symbols}),
         "answer": ref("hint"), "visual_output": visual,
@@ -2630,6 +2641,11 @@ def _call_tutor(
         payload["visual_type"] = "none"
         payload["visual_data"] = {}
 
+    payload = clarification_payload(payload)
+    if payload.get("answer_status") == "clarification_needed":
+        # Its question/options already came from this same localized response.
+        # Do not translate a discarded draft answer with another model call.
+        return payload, time.perf_counter() - started
     payload["answer"] = enforce_response_language(
         str(payload.get("answer") or ""), response_language, context_note="math tutoring"
     )
@@ -2643,6 +2659,7 @@ def _call_tutor(
         visual["hint_base_answer"] = payload["answer"]
     else:
         visual["matched_hint"] = ""
+    payload = clarification_payload(payload)
     return payload, time.perf_counter() - started
 
 
@@ -2897,6 +2914,9 @@ def get_tutor_response_payload_with_context(
             else {}
         ),
     )
+    if payload.get("answer_status") == "clarification_needed":
+        payload["_timings"] = {"tutor_llm": llm_seconds, "total": time.perf_counter() - started}
+        return payload, retrieval
     tutor_visual_output = (
         dict(payload.get("tutor_visual_output") or {})
         if isinstance(payload.get("tutor_visual_output"), dict)

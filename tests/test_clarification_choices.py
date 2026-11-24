@@ -1,0 +1,100 @@
+import json
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from ai.hints.clarification import normalize_clarification, pending_clarification, valid_choice
+from ai.hints import tutor_chain
+
+
+QUESTION = {'question': 'What would you like to find?',
+            'options': ['Compare the two quantities.', 'Find their total.']}
+
+
+def wire(**changes):
+    return {'answer': 'A guessed explanation', 'subject_domain': 'math',
+            'student_intent': 'request_hint', 'clarification': QUESTION,
+            'visual_support_recommended': True,
+            'visual_output': {'show_visual': True, 'svg': '<svg/>'}, **changes}
+
+
+def call_model(response, **kwargs):
+    with patch.object(tutor_chain, 'ChatOpenAI') as model, \
+            patch.object(tutor_chain, 'textbook_hint_references', return_value=[]):
+        model.return_value.invoke.return_value = SimpleNamespace(content=json.dumps(response), response_metadata={})
+        result = tutor_chain.get_tutor_response_payload_with_context(
+            kwargs.pop('user_message', 'Can you help with these quantities?'), [],
+            response_language='English', **kwargs)
+        model.return_value.invoke.assert_called_once()
+        messages = model.return_value.invoke.call_args.args[0]
+    return result[0], messages
+
+
+def test_clarification_does_not_grade_draw_or_advance_a_hint():
+    payload, _ = call_model(wire(student_intent='answer_attempt',
+        free_turn={'action': 'answer', 'parts': ['original'],
+                   'updates': [{'part': 1, 'quote': '2', 'verdict': 'incorrect'}]}),
+        hint_level=2, current_problem_text='original',
+        support_request_context={'free_grading': {'previous': {}}})
+    assert payload['answer'] == QUESTION['question']
+    assert payload['answer_status'] == 'clarification_needed'
+    assert payload['is_answer_attempt'] is False
+    assert payload['tutor_visual_output']['show_visual'] is False
+    assert payload['course_action_evidence'] == []
+    assert 'free_grade_state' not in payload
+    assert 'learning_state' not in payload
+
+
+def test_clarification_never_translates_the_discarded_draft_answer():
+    with patch.object(tutor_chain, 'enforce_response_language', side_effect=AssertionError('Extra language call')):
+        payload, _ = call_model(wire(answer='A draft that will not be shown.'))
+    assert payload['answer'] == QUESTION['question']
+
+
+def test_clear_reply_keeps_its_original_visual_and_makes_one_tutor_call():
+    svg = '<svg viewBox="0 0 200 100"><circle cx="70" cy="50" r="20" fill="#ee9344"/></svg>'
+    response = wire(clarification=None, answer='Consider the equal units.',
+                    visual_output={'show_visual': True, 'svg': svg})
+    payload, _ = call_model(response)
+    assert payload['clarification'] is None
+    assert payload['tutor_visual_output']['show_visual'] is True
+    assert '#ee9344' in payload['tutor_visual_output']['svg']
+
+
+def test_own_words_and_new_intention_reach_the_existing_call_with_original_context():
+    pending = {**QUESTION, 'problem': 'Two quantities: 13 and 29', 'message_id': 'turn-a'}
+    for reply in ['Compare them.', 'Neither; I meant their product.', 'New question: explain perimeter.']:
+        payload, messages = call_model(wire(clarification=None, clarified_request=reply),
+            user_message=reply, support_request_context={'clarification_followup': pending})
+        assert payload['clarified_request'] == reply
+        system = messages[0].content
+        assert '13 and 29' in system and QUESTION['question'] in system
+        assert reply in messages[-1].content
+
+
+def test_duplicate_or_invalid_choices_never_become_a_forced_single_choice():
+    assert normalize_clarification({'question': 'Which meaning?', 'options': [' A ', 'a', None]}) == {
+        'question': 'Which meaning?', 'options': []}
+    assert normalize_clarification(None) is None
+    assert normalize_clarification({'question': '', 'options': ['a', 'b']}) is None
+
+
+def test_choices_expire_after_reply_switch_task_or_switch_problem():
+    message = {'role': 'assistant', 'clarification': QUESTION, 'clarification_id': 'q1',
+               'clarification_problem': 'original', 'source_task_id': 'source-a'}
+    pending = pending_clarification([message], 'original', 'source-a')
+    assert valid_choice(pending, {'message_id': 'q1', 'text': QUESTION['options'][0]})
+    assert not valid_choice(pending, {'message_id': 'old', 'text': QUESTION['options'][0]})
+    assert not valid_choice(pending, {'message_id': 'q1', 'text': 'Not an offered option'})
+    assert pending_clarification([message], 'changed', 'source-a') is None
+    assert pending_clarification([message], 'original', 'source-b') is None
+    assert pending_clarification([message, {'role': 'user', 'content': 'my own words'}], 'original', 'source-a') is None
+
+
+def test_schema_uses_nullable_dynamic_choices_not_a_math_topic_enum():
+    props = tutor_chain._tutor_response_format()['json_schema']['schema']['properties']
+    assert list(props)[:2] == ['clarification', 'clarified_request']
+    choice = props['clarification']['anyOf'][0]
+    options = choice['properties']['options']
+    assert options['items'] == {'type': 'string'}
+    assert options['minItems'] == 2 and options['maxItems'] == 3
+    assert props['clarified_request']['anyOf'][1] == {'type': 'null'}
