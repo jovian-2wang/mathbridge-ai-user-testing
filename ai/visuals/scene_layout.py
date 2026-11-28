@@ -18,6 +18,10 @@ SCENE OWNERSHIP (same response, no additional call):
 Return scene_layout={version:1,objects:[...],labels:[...]}. When no SVG is needed,
 return version 1 with empty arrays. Choose the composition and its initial SVG
 positions freely. The contract declares relationships, NOT duplicate coordinates.
+Plan scene_layout BEFORE writing svg. Assign the object, shape and label IDs
+there first, then write those exact IDs into the SVG elements. A text label
+without its declared id cannot be attached to its owner. Do not invent references
+after drawing the SVG. Include headings and explanatory text in this plan too.
 Each object is an existing SVG <g> with a unique target_id, mobility 'fixed' or
  'translate', and overlap_with (IDs of other object groups intentionally allowed
 to overlap). Include its outlines, fills, labels and guides in that group. Keep

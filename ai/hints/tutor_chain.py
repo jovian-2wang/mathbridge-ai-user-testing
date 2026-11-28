@@ -1805,7 +1805,8 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
         record_svg_stages({
             "tutor_parsed_svg": str(raw_candidate.get("svg") or ""),
             "tutor_normalized_svg": str(raw_candidate.get("svg") or "").strip()[:120_000],
-        }, local_geometry=raw_candidate.get('local_geometry'),
+        }, scene_layout=raw_candidate.get('scene_layout'),
+           local_geometry=raw_candidate.get('local_geometry'),
            reference_transforms=raw_candidate.get('reference_transforms'))
     except Exception:
         pass
@@ -2347,7 +2348,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         source_fields['reference_transforms']={**array(ref('source_transform')),'minItems':1}
         local_kinds.remove('source_transform')
     visual = obj({
-        "show_visual": boolean, "svg": string, "scene_layout": scene_layout_schema(),
+        "show_visual": boolean, "scene_layout": scene_layout_schema(), "svg": string,
         **source_fields,
         "local_geometry": array({"anyOf": [ref(kind) for kind in local_kinds]}),
         "matched_hint": ref("hint"),
