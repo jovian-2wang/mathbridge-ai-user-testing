@@ -1930,7 +1930,9 @@ def validate_visual_candidate(
     descriptors = payload.get("local_geometry") or []
     from ai.visuals.scene_layout import prepare_scene, finish_scene
     try:
-        from ai.visuals.scene_contract import lower_scene
+        from ai.visuals.scene_contract import lower_scene, validate_coordinate_literals
+        if payload.get('scene_layout') == {'version':2}:
+            validate_coordinate_literals(str(payload.get('svg') or ''))
         svg, scene_value, descriptors = lower_scene(svg, payload.get('scene_layout'), descriptors)
         scene = prepare_scene(svg, scene_value, descriptors)
     except (ValueError, TypeError, KeyError, IndexError, ElementTree.ParseError) as exc:

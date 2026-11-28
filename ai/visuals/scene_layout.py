@@ -78,8 +78,9 @@ For a numeric axis, put data-axis-range="minimum maximum" on the axis LINE.
 Its actual two endpoints map to those values. Arrowheads are decorations; do
 not extend the mathematical line past that interval. Put data-axis-source="axis_id"
 and data-axis-value="number" on every tick LINE and plotted point CIRCLE.
-For a displacement LINE, use data-axis-source="axis_id", data-axis-from="point_id"
-and data-axis-delta="signed_change". The starting point already carries its value;
+For a displacement LINE, use data-axis-source="axis_id", data-axis-from="origin_id"
+and data-axis-delta="signed_change". The origin can be a valued point or tick,
+or a prior displacement whose END value is the next start. It already carries its value;
 the runtime derives both jump endpoints from that point and the shared scale.
 It preserves the authored perpendicular offset, colors and marker style.
 Do not independently bind these members' coordinates with data-math-* or repeat

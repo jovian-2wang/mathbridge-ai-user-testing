@@ -25,6 +25,34 @@ def _inverse(m):
     return d/det,-b/det,-c/det,a/det,(c*f-d*e)/det,(b*e-a*f)/det
 
 
+def validate_coordinate_literals(svg):
+    """Reject invalid authored coordinates before an XML cleaner can erase them."""
+    root=ET.fromstring(svg)
+    number=r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?'
+    for node in root.iter():
+        for attr in ('x','y','x1','y1','x2','y2','cx','cy','r','rx','ry','width','height','dx','dy'):
+            if node.get(attr) is None:continue
+            for token in re.split(r'[\s,]+',node.get(attr).strip()):
+                match=re.fullmatch('('+number+r')(?:px|em|ex|pt|pc|cm|mm|in|%)?',token)
+                if not match or not math.isfinite(float(match.group(1))):
+                    raise ValueError('invalid numeric SVG coordinate: '+attr)
+
+
+def point_template_pairs(raw, count, closed):
+    """Read equivalent point-list and absolute straight-path notations."""
+    pattern=r'\{[^{}]+\}|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[A-Za-z]'
+    tokens=re.findall(pattern,raw)
+    if re.sub(pattern,'',raw).strip(' ,\t\r\n'):
+        raise ValueError('invalid point binding notation')
+    commands=[t for t in tokens if re.fullmatch('[A-Za-z]',t)]
+    if commands:
+        if not closed or tokens[0]!='M' or commands[0]!='M' or any(c!='L' for c in commands[1:-1]) or commands[-1]!='Z' or tokens[-1]!='Z':
+            raise ValueError('point binding must describe the same straight closed boundary')
+        tokens=[t for t in tokens if t not in {'M','L','Z'}]
+    if len(tokens)!=count*2:raise ValueError('point binding changed vertex identity')
+    return list(zip(tokens[::2],tokens[1::2]))
+
+
 def lower_scene(svg, value, descriptors):
     """Version 2 carries membership and label relations ON the SVG nodes.
 
@@ -37,7 +65,13 @@ def lower_scene(svg, value, descriptors):
     if not isinstance(descriptors,list) or any(not isinstance(d,dict) for d in descriptors):
         raise ValueError('invalid mathematical owner declarations')
     from ai.visuals.scene_layout import _matrix, _mul
+    validate_coordinate_literals(svg)
     root=ET.fromstring(svg);parents={n:p for p in root.iter() for n in p}
+    from ai.visuals.geometry_handoff import shape_vertices
+    for node in root.iter():
+        if tag(node) in {'polygon','polyline'} and node.get('data-math-points') and not node.get('data-right-angle'):
+            pairs=point_template_pairs(node.get('data-math-points'),len(shape_vertices(node)),tag(node)=='polygon')
+            node.set('data-math-points',' '.join(x+','+y for x,y in pairs))
     relations=[]
     if root.get('data-math-constraints'):
         relations=json.loads(root.get('data-math-constraints'))
@@ -71,6 +105,21 @@ def lower_scene(svg, value, descriptors):
             if tag(n) in HIDDEN:return True
             n=parents.get(n)
         return False
+    # Disconnected, immovable annotations do not occupy the empty rectangle
+    # between them. Preserve their common style/transform container, but expose
+    # each text unit as a fixed object to the unchanged browser layout contract.
+    annotation_containers=set()
+    for group in list(root.iter()):
+        if tag(group)!='g' or group.get('data-scene-object')!='fixed':continue
+        if any(tag(n) not in {'g','text','tspan','title','desc'} for n in group.iter()):continue
+        units=[n for n in group if tag(n) in {'text','g'} and any(tag(e)=='text' for e in n.iter())]
+        if len(units)<2:continue
+        annotation_containers.add(identity(group))
+        group.attrib.pop('data-scene-object')
+        for unit in units:
+            index=list(group).index(unit);scope=ET.Element(NS+'g',{'data-scene-object':'fixed'})
+            group.remove(unit);scope.append(unit);group.insert(index,scope)
+            parents[scope]=group;parents[unit]=scope;identity(scope)
     objects=[];object_nodes=set()
     for n in root.iter():
         motion=n.get('data-scene-object')
@@ -96,7 +145,6 @@ def lower_scene(svg, value, descriptors):
     # The constraint owns a junction, not one line's duplicate x/y variables.
     # This compiles existing connectivity; it never searches nearby positions,
     # parses a question, or joins shapes across objects/coordinate frames.
-    from ai.visuals.geometry_handoff import shape_vertices
     junction_sources=[]
     for relation in relations:
         if relation.get('kind')!='perpendicular':continue
@@ -130,8 +178,8 @@ def lower_scene(svg, value, descriptors):
                         node.set('data-math-x'+str(i),anchor+'.cx');node.set('data-math-y'+str(i),anchor+'.cy')
         else:
             points=shape_vertices(node);raw=node.get('data-math-points')
-            pairs=re.findall(r'(\{[^{}]+\}|[-+\d.eE]+)\s*,\s*(\{[^{}]+\}|[-+\d.eE]+)',raw or '')
-            if raw and len(pairs)!=len(points):raise ValueError('junction-bound points need explicit coordinate pairs')
+            if node.get('data-right-angle') or not any(tuple(p)==j[2] for p in points for j in matches):continue
+            pairs=point_template_pairs(raw,len(points),tag(node)=='polygon') if raw else []
             pairs=pairs or [(f'{x:.12g}',f'{y:.12g}') for x,y in points]
             changed=False
             for i,p in enumerate(points):
@@ -251,7 +299,9 @@ def lower_scene(svg, value, descriptors):
         if (start is None)==(value is None):raise ValueError('numeric member needs one value source')
         reads=[axis_id]
         if start is not None:
-            if start not in ids or tag(ids[start])!='circle' or ids[start].get('data-axis-source')!=axis_id or n.get('data-axis-delta') is None:
+            if (start not in ids or ids[start].get('data-axis-source')!=axis_id
+                    or not any(ids[start].get(k) is not None for k in ('data-axis-value','data-axis-from'))
+                    or n.get('data-axis-delta') is None):
                 raise ValueError('numeric displacement needs its start on the same axis')
             reads.append(start)
         elif not math.isfinite(float(value)):raise ValueError('nonfinite axis value')
@@ -271,6 +321,8 @@ def lower_scene(svg, value, descriptors):
         if any(tag(e) not in {'g','text','tspan','title','desc'} for e in n.iter()):raise ValueError('label group contains geometry')
         kind=n.get('data-label-kind','fixed')
         owner_id=n.get('data-label-owner')
+        if kind=='fixed' and owner_id in annotation_containers:
+            owner_id=identity(object_of(n))
         if kind=='angle' and owner_id in junctions:
             kind='point';owner_id=junctions[owner_id]
             n.set('data-label-kind',kind);n.set('data-label-owner',owner_id)
@@ -410,9 +462,16 @@ def complete_relation(svg,spec):
             offsets=[(p[0]-a[0])*normal[0]+(p[1]-a[1])*normal[1] for p in current]
             if spec['value'] is not None:values=[spec['value']]*len(current)
             else:
-                start=vertices(ids[spec['_read_ids'][1]],parents)
-                projected=sum((p[0]-a[0])*u[0]+(p[1]-a[1])*u[1] for p in start)/len(start)
-                value=lo+projected/length*(hi-lo);values=[value,value+spec['delta']]
+                origin=ids[spec['_read_ids'][1]]
+                if origin.get('data-axis-value') is not None:
+                    value=float(origin.get('data-axis-value'))
+                else:
+                    # A displacement exports its terminal value. Its two
+                    # endpoints never export an invented midpoint value.
+                    p=vertices(origin,parents)[-1]
+                    projected=(p[0]-a[0])*u[0]+(p[1]-a[1])*u[1]
+                    value=lo+projected/length*(hi-lo)
+                values=[value,value+spec['delta']]
                 if abs(offsets[0]-offsets[1])>1e-6:raise ValueError('displacement must be parallel to its axis')
             if spec['value'] is not None and tag(node)=='line' and offsets[0]*offsets[1]>1e-9:
                 raise ValueError('valued tick must cross its axis')

@@ -5,7 +5,7 @@ from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
 from ai.visuals.visual_planner import validate_visual_candidate
-from ai.visuals.scene_contract import lower_scene, validate_tick_frame
+from ai.visuals.scene_contract import lower_scene, validate_tick_frame, point_template_pairs
 from ai.visuals.scene_layout import prepare_scene, vertices
 
 NS='{http://www.w3.org/2000/svg}'
@@ -261,6 +261,46 @@ class SceneContractTests(unittest.TestCase):
                 root,_=self.render(svg,[spec])
                 self.assertEqual(root.find('.//*[@id="measure"]').get('data-label-vertices'),'1 0 2')
                 self.assertEqual(root.find('.//*[@id="measure"]').get('x'),'130')
+
+    def test_disconnected_fixed_annotations_keep_positions_without_owning_the_gap(self):
+        svg=drawing('<g id="titles" data-scene-object="fixed" transform="translate(10 20)" fill="#123456">'
+                    '<text id="leftTitle" x="90" y="30" data-label-owner="titles">Whole</text><text id="rightTitle" x="450" y="160">Detail</text></g>')
+        lowered,scene,specs=lower_scene(svg,{'version':2},[])
+        root=ET.fromstring(lowered);self.assertEqual(len(scene['objects']),2)
+        self.assertTrue(all(o['mobility']=='fixed' for o in scene['objects']))
+        from ai.visuals.scene_layout import _matrix
+        parents={n:p for p in root.iter() for n in p}
+        for key,x,y in [('leftTitle','90','30'),('rightTitle','450','160')]:
+            node=root.find('.//*[@id="'+key+'"]')
+            self.assertEqual((node.get('x'),node.get('y')),(x,y))
+            self.assertEqual(_matrix(node,parents),(1.,0.,0.,1.,10.,20.))
+        self.assertEqual(root.find('.//*[@id="titles"]').get('fill'),'#123456')
+        self.render(svg)
+
+    def test_numeric_origin_is_a_value_not_a_specific_glyph(self):
+        svg=drawing('<g id="object" data-scene-object="fixed">'
+            '<line id="axis" x1="80" y1="240" x2="580" y2="240" data-axis-range="-5 5"/>'
+            '<line id="tick" x1="80" y1="230" x2="80" y2="250" data-axis-source="axis" data-axis-value="-3"/>'
+            '<line id="first" x1="80" y1="180" x2="100" y2="180" data-axis-source="axis" data-axis-from="tick" data-axis-delta="2"/>'
+            '<line id="second" x1="120" y1="150" x2="130" y2="150" data-axis-source="axis" data-axis-from="first" data-axis-delta="3"/></g>')
+        root,_=self.render(svg)
+        self.assertEqual(root.find('.//*[@id="first"]').get('x1'),'180')
+        self.assertEqual(root.find('.//*[@id="first"]').get('x2'),'280')
+        self.assertEqual(root.find('.//*[@id="second"]').get('x1'),'280')
+        self.assertEqual(root.find('.//*[@id="second"]').get('x2'),'430')
+
+    def test_invalid_coordinate_is_rejected_without_guessing_a_number(self):
+        with patch('ai.visuals.visual_planner.record_svg_stages'):
+            result=validate_visual_candidate({'show_visual':True,'svg':drawing('<g id="heading" data-scene-object="fixed"><text x="100" y="forty">Title</text></g>'),'scene_layout':{'version':2}})
+        self.assertFalse(result['needs_visual']);self.assertIn('invalid numeric SVG coordinate',result['scene_layout_failure'])
+
+    def test_equivalent_straight_boundary_formats_preserve_vertex_identity(self):
+        expected=[('{ax}','{ay}'),('{bx}','{by}'),('{cx}','{cy}')]
+        for raw in ['{ax},{ay} {bx},{by} {cx},{cy}',
+                    '{ax} {ay}, {bx} {by}, {cx} {cy}',
+                    'M {ax} {ay} L {bx} {by} L {cx} {cy} Z']:
+            with self.subTest(raw=raw):self.assertEqual(point_template_pairs(raw,3,True),expected)
+        with self.assertRaises(ValueError):point_template_pairs('M 0 0 Q 1 2 3 4 Z',3,True)
 
     def test_numeric_frame_compares_root_coordinates_and_correspondence_lines(self):
         svg=drawing('<g transform="translate(100 50)"><line id="axis" x1="0" y1="50" x2="300" y2="50"/>'
