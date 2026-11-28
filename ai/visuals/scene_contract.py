@@ -38,6 +38,7 @@ def lower_scene(svg, value, descriptors):
         raise ValueError('invalid mathematical owner declarations')
     from ai.visuals.scene_layout import _matrix, _mul
     root=ET.fromstring(svg);parents={n:p for p in root.iter() for n in p}
+    relations=[]
     if root.get('data-math-constraints'):
         relations=json.loads(root.get('data-math-constraints'))
         if not isinstance(relations,list):raise ValueError('invalid segment relations')
@@ -91,6 +92,55 @@ def lower_scene(svg, value, descriptors):
             if n in object_nodes:return n
             n=parents.get(n)
         return None
+    # Preserve exact authored incidences of constrained mathematical points.
+    # The constraint owns a junction, not one line's duplicate x/y variables.
+    # This compiles existing connectivity; it never searches nearby positions,
+    # parses a question, or joins shapes across objects/coordinate frames.
+    from ai.visuals.geometry_handoff import shape_vertices
+    junction_sources=[]
+    for relation in relations:
+        if relation.get('kind')!='perpendicular':continue
+        keys=relation['segment'][0]
+        sources=[(n,i) for n in list(root.iter()) if tag(n)=='line' and not excluded(n)
+                 for i in (1,2) if [n.get('data-math-x'+str(i)),n.get('data-math-y'+str(i))]==keys]
+        if not sources:continue
+        node,index=sources[0];obj=object_of(node)
+        if obj is None:raise ValueError('constrained point needs object membership')
+        point=(float(node.get('x'+str(index))),float(node.get('y'+str(index))))
+        frame=_matrix(node,parents)
+        if any(o is obj and m==frame and p==point and k!=keys for o,m,p,k,a in junction_sources):
+            raise ValueError('coincident constrained points have distinct owners')
+        anchor=ET.Element(NS+'circle',{'r':'0','fill':'none','stroke':'none',
+            'cx':str(point[0]),'cy':str(point[1]),'data-math-cx':keys[0],'data-math-cy':keys[1]})
+        if node.get('transform'):anchor.set('transform',node.get('transform'))
+        parent=parents[node];parent.append(anchor);parents[anchor]=parent
+        old_id=identity(anchor);anchor_id=old_id.replace('-','_')
+        while anchor_id in ids:anchor_id+='_'
+        ids[anchor_id]=ids.pop(old_id);anchor.set('id',anchor_id)
+        junction_sources.append((obj,frame,point,keys,anchor_id))
+    for node in list(root.iter()):
+        if excluded(node) or tag(node) not in {'polygon','polyline','line'}:continue
+        matches=[j for j in junction_sources if object_of(node) is j[0] and _matrix(node,parents)==j[1]]
+        if not matches:continue
+        if tag(node)=='line':
+            for i in (1,2):
+                p=(float(node.get('x'+str(i))),float(node.get('y'+str(i))))
+                for _,_,point,_,anchor in matches:
+                    if p==point:
+                        node.set('data-math-x'+str(i),anchor+'.cx');node.set('data-math-y'+str(i),anchor+'.cy')
+        else:
+            points=shape_vertices(node);raw=node.get('data-math-points')
+            pairs=re.findall(r'(\{[^{}]+\}|[-+\d.eE]+)\s*,\s*(\{[^{}]+\}|[-+\d.eE]+)',raw or '')
+            if raw and len(pairs)!=len(points):raise ValueError('junction-bound points need explicit coordinate pairs')
+            pairs=pairs or [(f'{x:.12g}',f'{y:.12g}') for x,y in points]
+            changed=False
+            for i,p in enumerate(points):
+                for _,_,point,_,anchor in matches:
+                    if tuple(p)==point:
+                        pairs[i]=('{'+anchor+'.cx}','{'+anchor+'.cy}');changed=True
+            if changed:
+                node.set('data-math-points',' '.join(x+','+y for x,y in pairs))
+                node.set('data-scene-junction-boundary','true')
     specs=copy.deepcopy(descriptors)
     authored_constructors={d.get('target_id'):d for d in specs}
     # A constructor target is not the complete scene object. Lower a declared
@@ -117,6 +167,8 @@ def lower_scene(svg, value, descriptors):
         authored_constructors[scope_id]=d
         if d['kind']=='triangle_marks':
             d['_coordinate_role']='decorate' if (d.get('construction') or 'from_vertices')=='from_vertices' else 'construct'
+            if d['_coordinate_role']=='construct' and boundary.get('data-scene-junction-boundary'):
+                raise ValueError('constructor and junction constraint cannot both own the boundary')
             frame=d.get('construction_frame')
             if frame is not None:
                 if d['_coordinate_role']!='construct' or not isinstance(frame,list) or len(frame)!=4:

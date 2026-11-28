@@ -238,6 +238,20 @@ class SceneContractTests(unittest.TestCase):
         self.assertFalse(result['needs_visual'])
         self.assertIn('start on the same axis',result['scene_layout_failure'])
 
+    def test_constrained_junction_is_shared_by_incident_boundary_and_height(self):
+        import json
+        relation=[{'kind':'perpendicular','baseline':[['lx','by'],['rx','by']],
+                   'segment':[['hx','hy'],['fx','fy']],'length_ratio':'5/8'}]
+        attrs='data-math-vars="lx=180;rx=520;by=270;hx=330;hy=90;fx=330;fy=270;ax=330;ay=90" data-math-constraints="'+json.dumps(relation).replace('"','&quot;')+'"'
+        svg=drawing('<g id="object" data-scene-object="fixed">'
+            '<polygon id="triangle" points="180,270 520,270 330,90" data-math-points="{lx},{by} {rx},{by} {ax},{ay}"/>'
+            '<line id="height" x1="330" y1="90" x2="330" y2="270" data-math-x1="hx" data-math-y1="hy" data-math-x2="fx" data-math-y2="fy"/>'
+            '</g><g id="independent" data-scene-object="fixed"><polygon id="other" points="180,270 520,270 330,90"/></g>',attrs)
+        root,_=self.render(svg);p=root.find('.//*[@id="triangle"]');height=root.find('.//*[@id="height"]')
+        self.assertEqual(vertices(p,{})[2],[330.,57.5])
+        self.assertEqual(float(height.get('y1')),57.5)
+        self.assertEqual(root.find('.//*[@id="other"]').get('points'),'180,270 520,270 330,90')
+
     def test_numeric_frame_compares_root_coordinates_and_correspondence_lines(self):
         svg=drawing('<g transform="translate(100 50)"><line id="axis" x1="0" y1="50" x2="300" y2="50"/>'
                     '<line id="t0" x1="20" y1="40" x2="20" y2="60"/><text id="l0">0</text></g>'
