@@ -1930,7 +1930,9 @@ def validate_visual_candidate(
     descriptors = payload.get("local_geometry") or []
     from ai.visuals.scene_layout import prepare_scene, finish_scene
     try:
-        scene = prepare_scene(svg, payload.get('scene_layout'), descriptors)
+        from ai.visuals.scene_contract import lower_scene
+        svg, scene_value, descriptors = lower_scene(svg, payload.get('scene_layout'), descriptors)
+        scene = prepare_scene(svg, scene_value, descriptors)
     except (ValueError, TypeError, KeyError, IndexError, ElementTree.ParseError) as exc:
         return {**_safe_no_visual('Scene ownership: '+str(exc)), 'geometry_rejected': True,
                 'failure_kind': 'handoff', 'scene_layout_failure': str(exc)}

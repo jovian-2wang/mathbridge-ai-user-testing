@@ -1,0 +1,124 @@
+import copy
+import math
+import unittest
+from unittest.mock import patch
+from xml.etree import ElementTree as ET
+
+from ai.visuals.visual_planner import validate_visual_candidate
+from ai.visuals.scene_contract import lower_scene, validate_tick_frame
+from ai.visuals.scene_layout import prepare_scene, vertices
+
+NS='{http://www.w3.org/2000/svg}'
+
+def drawing(body, attrs=''):
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" {attrs}>{body}</svg>'
+
+def triangle(construction='from_vertices'):
+    return {'kind':'triangle_marks','target_id':'object','vertices':[{'x':90,'y':285},{'x':530,'y':285},{'x':320,'y':70}],
+            'construction':construction,'angle_degrees':[50,60,None] if construction=='angles' else None,
+            'angle_marks':[],'side_marks':[],'right_vertices':[],'fill':'#e8f1ff'}
+
+class SceneContractTests(unittest.TestCase):
+    def render(self, svg, specs=None):
+        with patch('ai.visuals.visual_planner.record_svg_stages'),patch('langchain_openai.ChatOpenAI.invoke',side_effect=AssertionError('No added model call')):
+            result=validate_visual_candidate({'show_visual':True,'svg':svg,'scene_layout':{'version':2},'local_geometry':specs or []})
+        self.assertTrue(result['needs_visual'],result)
+        return ET.fromstring(result['visual_data']['svg']),result
+
+    def test_membership_and_annotations_are_compiled_from_svg_once(self):
+        svg=drawing('<g id="object" data-scene-object="fixed"><polygon id="boundary" points="90,285 530,285 320,70"/>'
+                    '<text x="320" y="35">Authored heading</text>'
+                    '<text id="base" x="310" y="315" data-label-kind="edge" data-label-owner="boundary" data-label-vertices="0 1">8 m</text></g>')
+        root,result=self.render(svg,[triangle()])
+        self.assertEqual(len(root.findall('.//'+NS+'text')),2)
+        self.assertEqual(root.find('.//*[@id="base"]').get('y'),'315')
+        self.assertEqual(root.find('.//*[@id="boundary"]').get('points'),'90,285 530,285 320,70')
+        self.assertNotIn('scene_layout_failure',result)
+
+    def test_decoration_consumes_final_arithmetic_boundary(self):
+        svg=drawing('<g id="object" data-scene-object="fixed"><polygon id="boundary" points="90,315 530,315 320,70" data-math-points="90,315 530,315 320,{315-440*5/8}"/>'
+                    '<line id="height" x1="320" y1="70" x2="320" y2="285" data-math-y1="boundary.y2"/>'
+                    '<text id="value" x="337" y="180" data-label-kind="edge" data-label-owner="height" data-label-vertices="0 1">5 m</text></g>')
+        root,result=self.render(svg,[triangle()]);p=root.find('.//*[@id="boundary"]');line=root.find('.//*[@id="height"]')
+        self.assertEqual(float(line.get('y1')),40)
+        self.assertIn('320,40',p.get('points'))
+        self.assertEqual(root.find('.//*[@id="value"]').get('x'),'337')
+
+    def test_constructor_owns_boundary_and_exports_stable_vertex_identity(self):
+        svg=drawing('<g id="object" data-scene-object="fixed"><polygon id="boundary" points="90,285 530,285 320,70" data-math-points="90,285 530,285 320,70" stroke="#134577"/>'
+                    '<text id="a" x="130" y="260" data-label-kind="angle" data-label-owner="boundary" data-label-vertices="1 0 2">50°</text></g>'
+                    '<text id="b" x="480" y="260" data-label-kind="angle" data-label-owner="boundary" data-label-vertices="0 1 2">60°</text>')
+        root,_=self.render(svg,[triangle('angles')]);p=root.find('.//*[@id="boundary"]')
+        pts=vertices(p,{n:g for g in root.iter() for n in g})
+        for i,expected in [(0,50),(1,60)]:
+            v=pts[i];a=pts[(i+1)%3];b=pts[(i+2)%3]
+            angle=math.degrees(math.acos(sum((a[k]-v[k])*(b[k]-v[k]) for k in (0,1))/(math.dist(a,v)*math.dist(b,v))))
+            self.assertAlmostEqual(angle,expected,places=3)
+        self.assertEqual(p.get('stroke'),'#134577')
+        self.assertIsNone(p.get('data-math-points'))
+        self.assertIsNotNone(root.find('.//*[@id="object"]/'+NS+'text[@id="b"]'))
+        self.assertEqual(root.find('.//*[@id="b"]').get('x'),'480')
+
+    def test_prism_scope_preserves_every_nonconstruction_member(self):
+        svg=drawing('<g id="object" data-scene-object="fixed"><polygon id="top" points="110,85 222,85 258,109 146,109" fill="#75c9f4"/>'
+                    '<line id="guide" x1="90" y1="85" x2="90" y2="193"/>'
+                    '<text id="caption" x="105" y="230">whole stack</text>'
+                    '<text id="dimension" x="275" y="160">3 layers</text></g>')
+        root,_=self.render(svg,[{'kind':'prism_layers','target_id':'object','count':3,'height':84,'top_grid':{'along_first_edge':4,'along_second_edge':2}}])
+        self.assertEqual(len(root.findall('.//'+NS+'text')),2)
+        self.assertEqual(root.find('.//*[@id="guide"]').attrib,{'id':'guide','x1':'90','y1':'85','x2':'90','y2':'193'})
+        sides=root.find('.//*[@data-layer-sides="true"]')
+        self.assertEqual(len(sides.findall(NS+'line')),4)
+        self.assertIsNotNone(root.find('.//*[@id="top"]'))
+
+    def test_number_line_domain_excludes_arrow_overhang_and_preserves_labels(self):
+        body='<g id="object" data-scene-object="fixed"><line id="axis" x1="80" y1="190" x2="630" y2="190"/>'
+        ticks=[]
+        for i,v in enumerate([-5,-3,0,3,5]):
+            x=330+50*v;body+=f'<line id="t{i}" x1="{x}" y1="178" x2="{x}" y2="202"/><text id="l{i}" x="{x}" y="228" data-label-kind="point" data-label-owner="t{i}" data-label-vertices="1">{v}</text>'
+            ticks.append({'value':v,'tick_id':f't{i}','label_id':f'l{i}','connector_ids':[]})
+        root,result=self.render(drawing(body+'</g>'),[{'kind':'number_line_ticks','target_id':'axis','minimum':-5,'maximum':5,'ticks':ticks}])
+        self.assertEqual(root.find('.//*[@id="t4"]').get('x1'),'580')
+        self.assertEqual(root.find('.//*[@id="l4"]').get('x'),'580')
+        self.assertEqual(next(d['scale'] for d in result['local_repair_diagnostics'] if d['kind']=='number_line_ticks'),50)
+
+    def test_nonuniform_scale_is_rejected_instead_of_moving_unowned_points(self):
+        svg=drawing('<g id="g" data-scene-object="fixed"><line id="axis" x1="80" y1="100" x2="600" y2="100"/>'+''.join(f'<line id="t{i}" x1="{x}" y1="90" x2="{x}" y2="110"/><text id="l{i}" x="{x}" y="140">{i}</text>' for i,x in enumerate([100,200,350]))+'</g>')
+        spec={'kind':'number_line_ticks','target_id':'axis','minimum':0,'maximum':2,'ticks':[{'value':i,'tick_id':f't{i}','label_id':f'l{i}','connector_ids':[]} for i in range(3)]}
+        with patch('ai.visuals.visual_planner.record_svg_stages'):
+            result=validate_visual_candidate({'show_visual':True,'svg':svg,'scene_layout':{'version':2},'local_geometry':[spec]})
+        self.assertFalse(result['needs_visual']);self.assertIn('nonuniform',result['scene_layout_failure'])
+
+    def test_numeric_frame_compares_root_coordinates_and_correspondence_lines(self):
+        svg=drawing('<g transform="translate(100 50)"><line id="axis" x1="0" y1="50" x2="300" y2="50"/>'
+                    '<line id="t0" x1="20" y1="40" x2="20" y2="60"/><text id="l0">0</text></g>'
+                    '<line id="t1" x1="220" y1="90" x2="220" y2="110"/><text id="l1">2</text>'
+                    '<line id="guide" x1="220" y1="100" x2="220" y2="200"/>')
+        spec={'target_id':'axis','minimum':0,'maximum':2,'ticks':[
+            {'value':0,'tick_id':'t0','label_id':'l0'},
+            {'value':2,'tick_id':'t1','label_id':'l1','connector_ids':['guide']}]}
+        self.assertEqual(validate_tick_frame(svg,spec)['scale'],50)
+        with self.assertRaisesRegex(ValueError,'correspondence'):
+            validate_tick_frame(svg.replace('x2="220" y2="200"','x2="230" y2="200"'),spec)
+
+    def test_invalid_wire_contract_is_rejected_without_a_model_call(self):
+        with patch('ai.visuals.visual_planner.record_svg_stages'):
+            result=validate_visual_candidate({'show_visual':True,'svg':drawing('<text x="50" y="50">Test</text>'),'scene_layout':[]})
+        self.assertFalse(result['needs_visual'])
+
+    def test_external_label_keeps_root_coordinate_frame(self):
+        svg=drawing('<g id="object" data-scene-object="translate" transform="translate(30 20)"><line id="edge" x1="50" y1="200" x2="300" y2="200"/></g>'
+                    '<text id="label" x="180" y="245" data-label-kind="edge" data-label-owner="edge" data-label-vertices="0 1">length</text>')
+        lowered,scene,specs=lower_scene(svg,{'version':2},[])
+        from ai.visuals.scene_layout import _matrix
+        root=ET.fromstring(lowered);p={n:g for g in root.iter() for n in g};label=root.find('.//*[@id="label"]')
+        self.assertEqual(_matrix(label,p),(1.,0.,0.,1.,0.,0.))
+        self.assertEqual(prepare_scene(lowered,scene,specs)['labels'][0]['original_anchor'],[[80.,220.],[330.,220.]])
+
+    def test_ambiguous_group_anchor_is_not_silently_attached_to_nearest_shape(self):
+        svg=drawing('<g id="g" data-scene-object="fixed"><line id="a" x1="20" y1="20" x2="200" y2="20"/><line id="b" x1="20" y1="60" x2="200" y2="60"/><text x="50" y="35" data-label-kind="point" data-label-owner="g" data-label-vertices="0">P</text></g>')
+        with patch('ai.visuals.visual_planner.record_svg_stages'):
+            result=validate_visual_candidate({'show_visual':True,'svg':svg,'scene_layout':{'version':2}})
+        self.assertFalse(result['needs_visual'])
+
+if __name__=='__main__':unittest.main()
