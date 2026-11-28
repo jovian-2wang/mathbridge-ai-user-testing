@@ -85,6 +85,9 @@ the runtime derives both jump endpoints from that point and the shared scale.
 It preserves the authored perpendicular offset, colors and marker style.
 Every displacement arrow in that axis object must carry its numeric relation;
 untyped arrows are rejected, since their length cannot be checked as a value.
+Withholding a result label must never shorten, detach or rescale a quantified
+operation. Preserve the given operation's geometry and leave its result text
+for the learner; an arrow icon detached from the scale is not a unit step.
 Do not independently bind these members' coordinates with data-math-* or repeat
 number_line_ticks descriptors. Use local_geometry=[] if no other constructor
 is needed. A tick label uses kind=point, owner=its tick ID, vertices="1".
