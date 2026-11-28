@@ -199,7 +199,7 @@ def lower_scene(svg, value, descriptors):
         if (start is None)==(value is None):raise ValueError('numeric member needs one value source')
         reads=[axis_id]
         if start is not None:
-            if start not in ids or ids[start].get('data-axis-source')!=axis_id or n.get('data-axis-delta') is None:
+            if start not in ids or tag(ids[start])!='circle' or ids[start].get('data-axis-source')!=axis_id or n.get('data-axis-delta') is None:
                 raise ValueError('numeric displacement needs its start on the same axis')
             reads.append(start)
         elif not math.isfinite(float(value)):raise ValueError('nonfinite axis value')
