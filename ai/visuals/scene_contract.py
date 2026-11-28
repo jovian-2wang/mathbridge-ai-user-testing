@@ -98,7 +98,8 @@ def lower_scene(svg, value, descriptors):
         else:d['_coordinate_role']='augment'
     # Derived geometry refers to an existing source, never repeats its facts
     # or asks the model to expand a shared relation into independent coordinates.
-    for n in root.iter():
+    junctions={}
+    for n in list(root.iter()):
         source=n.get('data-grid-source')
         if source:
             provider=authored_constructors.get(source)
@@ -119,7 +120,17 @@ def lower_scene(svg, value, descriptors):
             if any(r not in ids or tag(ids[r])!='line' or object_of(ids[r]) is not object_of(n) for r in references):
                 raise ValueError('right angle rays must share its scene object')
             n.attrib.pop('data-math-points',None)
+            # The angle owner is the intersection of its rays. The little
+            # square is only its glyph: its corners are not semantic vertices.
+            anchor=ET.Element(NS+'circle',{'r':'0','fill':'none','stroke':'none',
+                                         'data-scene-junction':identity(n)})
+            if n.get('transform'):anchor.set('transform',n.get('transform'))
+            parents[n].append(anchor);parents[anchor]=parents[n]
+            anchor_id=identity(anchor);junctions[identity(n)]=anchor_id
+            rays,j=_angle_frame(n,references,ids,parents,require_perpendicular=False)
+            anchor.set('cx',f'{j[0]:.12g}');anchor.set('cy',f'{j[1]:.12g}')
             specs.append({'kind':'scene_right_angle','target_id':identity(n),'_read_ids':references,
+                          '_write_ids':[anchor_id],
                           'ray_ends':list(map(int,ends)),'size':float(n.get('data-marker-size','nan'))})
     labels=[];covered=set()
     for n in list(root.iter()):
@@ -130,6 +141,10 @@ def lower_scene(svg, value, descriptors):
         if any(tag(e) not in {'g','text','tspan','title','desc'} for e in n.iter()):raise ValueError('label group contains geometry')
         kind=n.get('data-label-kind','fixed')
         owner_id=n.get('data-label-owner')
+        if kind=='angle' and owner_id in junctions:
+            kind='point';owner_id=junctions[owner_id]
+            n.set('data-label-kind',kind);n.set('data-label-owner',owner_id)
+            n.set('data-label-vertices','0')
         if not owner_id:
             if kind!='fixed':raise ValueError('constrained label needs an explicit shape owner')
             owner=object_of(n)
@@ -198,6 +213,22 @@ def validate_tick_frame(svg, spec):
     return {'kind':'number_line_ticks','status':'verified','reason':'single_affine_frame','scale':scale,'ticks':len(ticks)}
 
 
+def _angle_frame(node,references,ids,parents,require_perpendicular=True):
+    from ai.visuals.scene_layout import vertices, _matrix
+    inverse=_inverse(_matrix(node,parents))
+    def local(p):
+        x,y=p;a,b,c,d,e,f=inverse
+        return a*x+c*y+e,b*x+d*y+f
+    rays=[[local(p) for p in vertices(ids[key],parents)] for key in references]
+    (a,b),(c,d)=rays
+    u=(b[0]-a[0],b[1]-a[1]);v=(d[0]-c[0],d[1]-c[1]);cross=u[0]*v[1]-u[1]*v[0]
+    lengths=math.hypot(*u)*math.hypot(*v)
+    if lengths<=0 or abs(cross)<1e-12 or (require_perpendicular and abs(u[0]*v[0]+u[1]*v[1])/lengths>1e-5):
+        raise ValueError('right angle references nonperpendicular rays')
+    t=((c[0]-a[0])*v[1]-(c[1]-a[1])*v[0])/cross
+    return rays,(a[0]+t*u[0],a[1]+t*u[1])
+
+
 def complete_relation(svg,spec):
     """Realize explicitly declared relations in the owners' coordinate frames."""
     from ai.visuals.scene_layout import vertices, _matrix
@@ -220,26 +251,21 @@ def complete_relation(svg,spec):
                     'x2':f'{d[0]+t*(c[0]-d[0]):.12g}','y2':f'{d[1]+t*(c[1]-d[1]):.12g}'})
         node[:]=[boundary,mesh]
     elif spec['kind']=='scene_right_angle':
-        inverse=_inverse(_matrix(node,parents))
-        def local(p):
-            x,y=p;a,b,c,d,e,f=inverse
-            return (a*x+c*y+e,b*x+d*y+f)
-        rays=[[local(p) for p in vertices(ids[key],parents)] for key in spec['_read_ids']]
-        (a,b),(c,d)=rays
-        u=(b[0]-a[0],b[1]-a[1]);v=(d[0]-c[0],d[1]-c[1]);cross=u[0]*v[1]-u[1]*v[0]
-        lengths=math.hypot(*u)*math.hypot(*v)
-        if lengths<=0 or abs(cross)<1e-12 or abs(u[0]*v[0]+u[1]*v[1])/lengths>1e-5:
-            raise ValueError('right angle references nonperpendicular rays')
-        t=((c[0]-a[0])*v[1]-(c[1]-a[1])*v[0])/cross;j=(a[0]+t*u[0],a[1]+t*u[1])
+        rays,j=_angle_frame(node,spec['_read_ids'],ids,parents)
         directions=[]
         for points,end in zip(rays,spec['ray_ends']):
             x,y=points[end][0]-j[0],points[end][1]-j[1];length=math.hypot(x,y)
-            if length<=1e-9:raise ValueError('angle ray endpoint is its junction')
+            if length<=1e-9:
+                # An endpoint junction has exactly one nonzero direction on
+                # this segment; normalize endpoint identity to that ray.
+                x,y=points[1-end][0]-j[0],points[1-end][1]-j[1];length=math.hypot(x,y)
             directions.append((x/length,y/length))
         size=spec['size']
         if not math.isfinite(size) or size<=0:raise ValueError('right angle needs a positive marker size')
         u,v=directions
         node.set('points',' '.join(f'{j[0]+size*x:.12g},{j[1]+size*y:.12g}' for x,y in [u,(u[0]+v[0],u[1]+v[1]),v]))
+        for key in spec.get('_write_ids',[]):
+            ids[key].set('cx',f'{j[0]:.12g}');ids[key].set('cy',f'{j[1]:.12g}')
     return ET.tostring(root,encoding='unicode')
 
 

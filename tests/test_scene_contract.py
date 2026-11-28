@@ -141,6 +141,26 @@ class SceneContractTests(unittest.TestCase):
         self.assertEqual(root.find('.//*[@id="l4"]').get('x'),'580')
         self.assertEqual(next(d['scale'] for d in result['local_repair_diagnostics'] if d['kind']=='number_line_ticks'),50)
 
+    def test_right_angle_label_owns_ray_junction_in_shared_frame(self):
+        svg=drawing('<g id="object" data-scene-object="fixed">'
+                    '<line id="base" x1="100" y1="280" x2="500" y2="280"/>'
+                    '<line id="height" x1="260" y1="80" x2="260" y2="200" data-math-y2="base.y1"/>'
+                    '<polyline id="marker" transform="translate(10 5)" points="1,1 2,1 2,2" '
+                    'data-right-angle="height base" data-ray-ends="1 1" data-marker-size="18"/>'
+                    '<text id="label" x="290" y="250" data-label-kind="angle" data-label-owner="marker" data-label-vertices="0 1">right angle</text></g>')
+        root,result=self.render(svg);label=root.find('.//*[@id="label"]')
+        anchor=root.find('.//*[@id="'+label.get('data-label-owner')+'"]')
+        self.assertEqual(label.get('data-label-kind'),'point')
+        self.assertEqual(label.get('data-label-vertices'),'0')
+        self.assertEqual(vertices(anchor,{n:p for p in root.iter() for n in p}),[[260.,280.]])
+        self.assertEqual(root.find('.//*[@id="marker"]').get('points'),'250,257 268,257 268,275')
+        self.assertEqual((label.get('x'),label.get('y')),('290','250'))
+        with patch('ai.visuals.visual_planner.record_svg_stages'):
+            bad=validate_visual_candidate({'show_visual':True,'svg':svg.replace('x2="260"','x2="300"'),
+                'scene_layout':{'version':2}})
+        self.assertFalse(bad['needs_visual'])
+        self.assertIn('nonperpendicular',bad['scene_layout_failure'])
+
     def test_nonuniform_scale_is_rejected_instead_of_moving_unowned_points(self):
         svg=drawing('<g id="g" data-scene-object="fixed"><line id="axis" x1="80" y1="100" x2="600" y2="100"/>'+''.join(f'<line id="t{i}" x1="{x}" y1="90" x2="{x}" y2="110"/><text id="l{i}" x="{x}" y="140">{i}</text>' for i,x in enumerate([100,200,350]))+'</g>')
         spec={'kind':'number_line_ticks','target_id':'axis','minimum':0,'maximum':2,'ticks':[{'value':i,'tick_id':f't{i}','label_id':f'l{i}','connector_ids':[]} for i in range(3)]}

@@ -61,8 +61,9 @@ data-right-angle="first_line_id second_line_id", data-ray-ends="0 1" (the chosen
 endpoint index of each line pointing away from their intersection), and
 data-marker-size="size_in_svg_units". The runtime constructs the glyph from
 those final lines. Do not independently bind this glyph's points or assert the
-junction in right_vertices. Explanatory words about a glyph belong in the caption;
-angle label relations represent the actual angle's corner, not a glyph's corner.
+junction in right_vertices. An angle label owned by this glyph refers to the
+intersection of its two rays; the runtime supplies that semantic point anchor.
+Explanatory sentences belong in the caption.
 Use no triangle_marks descriptor for a
 plain authored triangle that needs no boundary marks or boundary construction.
 Use side_lengths only for construction=sides; otherwise leave it null.
@@ -272,7 +273,7 @@ def complete_scene_geometry(svg, descriptors, complete_local, diagnostics):
     for d in specs:
         key=d.get('target_id');node=ids.get(key)
         if node is None:raise ValueError('mathematical owner is missing')
-        members=set(node.iter());role=d.get('_coordinate_role')
+        members=set(node.iter())|{ids[k] for k in d.get('_write_ids',[])};role=d.get('_coordinate_role')
         boundary=ids.get(d.get('_boundary_id'))
         read_ids=set(d.get('_read_ids',[]))
         if d.get('kind')=='number_line_ticks':
