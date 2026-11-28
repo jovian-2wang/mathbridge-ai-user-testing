@@ -130,11 +130,19 @@ def lower_scene(svg, value, descriptors):
             provider=authored_constructors.get(source)
             if provider is None or provider.get('kind')!='prism_layers' or not provider.get('top_grid'):
                 raise ValueError('layer grid needs a declared source grid')
-            boundaries=[e for e in n if tag(e) in {'polygon','rect'}]
-            if tag(n)!='g' or len(boundaries)!=1 or any(tag(e) not in {'polygon','rect','line'} for e in n):
-                raise ValueError('derived grid needs a dedicated boundary and mesh group')
-            boundary_alias[identity(n)]=identity(boundaries[0])
-            specs.append({'kind':'scene_grid','target_id':identity(n),'_boundary_id':identity(boundaries[0]),
+            boundaries=[n] if tag(n) in {'polygon','rect'} else [e for e in n if tag(e) in {'polygon','rect'}]
+            if len(boundaries)!=1:raise ValueError('derived grid needs one explicit boundary')
+            boundary=boundaries[0];boundary_alias[identity(n)]=identity(boundary)
+            # Match the constructor boundary rule: annotations may be members
+            # of the object, but are never children of its mesh writer.
+            parent=parents[boundary];index=list(parent).index(boundary)
+            scope=ET.Element(NS+'g');scope_id=identity(scope)
+            mesh=[e for e in n if tag(e)=='line'] if tag(n)=='g' else []
+            for e in [boundary,*mesh]:
+                parents[e].remove(e);scope.append(e);parents[e]=scope
+            parent.insert(index,scope);parents[scope]=parent
+            n.attrib.pop('data-grid-source',None)
+            specs.append({'kind':'scene_grid','target_id':scope_id,'_boundary_id':identity(boundary),
                           '_coordinate_role':'augment','_read_ids':[provider['target_id']],
                           'grid':copy.deepcopy(provider['top_grid'])})
         if n.get('data-right-angle'):

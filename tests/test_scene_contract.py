@@ -123,7 +123,7 @@ class SceneContractTests(unittest.TestCase):
         for columns,rows in [(4,2),(3,5),(7,1)]:
             with self.subTest(columns=columns,rows=rows):
                 svg=drawing('<g id="object" data-scene-object="fixed"><polygon id="top" points="110,85 222,85 258,109 146,109"/></g>'
-                    '<g id="detail" data-scene-object="fixed"><g id="layer" data-grid-source="object"><polygon id="layerBoundary" points="410,200 550,200 620,140 480,140"/><line x1="1" y1="1" x2="2" y2="2"/></g>'
+                    '<g id="detail" data-scene-object="fixed"><g id="layer" data-grid-source="object"><polygon id="layerBoundary" points="410,200 550,200 620,140 480,140"/><line x1="1" y1="1" x2="2" y2="2"/><text id="insideCaption" x="450" y="120">detail</text></g>'
                     '<text id="caption" x="450" y="260" data-label-kind="outside" data-label-owner="layer">one layer</text></g>')
                 root,_=self.render(svg,[{'kind':'prism_layers','target_id':'object','count':3,'height':84,
                     'top_grid':{'along_first_edge':columns,'along_second_edge':rows}}])
@@ -131,6 +131,7 @@ class SceneContractTests(unittest.TestCase):
                 self.assertEqual([len(g.findall(NS+'line')) for g in grids],[columns+rows-2]*2)
                 self.assertEqual(root.find('.//*[@id="layerBoundary"]').get('points'),'410,200 550,200 620,140 480,140')
                 self.assertIsNotNone(root.find('.//*[@id="caption"]'))
+                self.assertEqual(root.find('.//*[@id="insideCaption"]').text,'detail')
 
     def test_right_angle_uses_final_lines_not_a_second_point_expression(self):
         svg=drawing('<g id="object" data-scene-object="fixed"><line id="base" x1="100" y1="280" x2="500" y2="280"/>'
