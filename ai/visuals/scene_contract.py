@@ -241,7 +241,9 @@ def lower_scene(svg, value, descriptors):
             n.set('transform','matrix('+ ' '.join(f'{x:.12g}' for x in transform)+')')
         try:indexes=[int(x) for x in re.split(r'[\s,]+',n.get('data-label-vertices','').strip()) if x]
         except ValueError:raise ValueError('invalid label vertex references')
-        if kind=='edge' and tag(owner)=='line' and set(indexes)=={0,1} and len(indexes)==2:
+        if kind=='segment':
+            if tag(owner)!='line' or indexes:
+                raise ValueError('segment callout needs one line owner and no vertex indices')
             # A line annotation identifies the segment through its midpoint.
             # The browser's existing point-leader behavior makes that ownership
             # visible even when clearance requires the text to move far away.

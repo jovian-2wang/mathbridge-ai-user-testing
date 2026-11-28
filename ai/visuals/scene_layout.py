@@ -26,7 +26,7 @@ must not nest. Layout may translate a whole object but never individual points.
 Only a whole-canvas background and defs may sit outside scene objects.
 If distinct objects deliberately overlap, declare data-overlap-with="other_id".
 Declare EVERY text's role DIRECTLY on its <text>:
-data-label-kind="fixed|point|edge|angle|inside|outside", data-label-owner="shape_id",
+data-label-kind="fixed|point|edge|angle|inside|outside|segment", data-label-owner="shape_id",
 and data-label-vertices="indices" when required. The owner is the ACTUAL shape:
 line, polygon, polyline, straight path, rectangle or circle, never a container
 with several unrelated shapes. Inside/outside may instead name a dedicated
@@ -93,9 +93,11 @@ Draw that boundary once; do not separately draw its cells, mesh lines or a secon
 grid descriptor. The runtime inherits the source top_grid counts into the
 layer's authored boundary. Keep its labels in the same scene object, outside
 any geometry-only group. Whole and detail then have ONE source of cell counts.
-A line's edge annotation is compiled into its semantic midpoint anchor, allowing
-the existing browser to draw a leader when clearance separates text from owner.
-This changes no authored text coordinates and never labels a nearby sloping edge.
+For a segment callout that needs an explicit leader, declare kind=segment with
+its LINE owner and no vertex indices. It compiles to the semantic midpoint.
+Use this for a measured line inside a filled figure, where clearance can move
+text far from that line. Ordinary edge labels retain their original edge
+relationship and do not acquire a leader. No authored text positions change.
 Triangle side/angle facts belong to the existing local_geometry descriptor.
 These handoff rules supersede earlier instructions to put labels outside their
 owning scene object or to give label coordinates to geometry repair functions.

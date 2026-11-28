@@ -212,7 +212,7 @@ class SceneContractTests(unittest.TestCase):
                     '<line id="tick" x1="81" y1="230" x2="81" y2="250" data-axis-source="axis" data-axis-value="2"/>'
                     f'<circle id="start" cx="30" cy="240" r="7" data-axis-source="axis" data-axis-value="{start}"/>'
                     f'<line id="jump" x1="100" y1="140" x2="355" y2="140" data-math-x2="355" data-axis-source="axis" data-axis-from="start" data-axis-delta="{delta}"/>'
-                    '<text id="label" x="340" y="110" data-label-kind="edge" data-label-owner="jump" data-label-vertices="0 1">change</text></g>')
+                    '<text id="label" x="340" y="110" data-label-kind="segment" data-label-owner="jump">change</text></g>')
                 root,result=self.render(svg);jump=root.find('.//*[@id="jump"]')
                 self.assertEqual(float(jump.get('x1')),330+50*start)
                 self.assertEqual(float(jump.get('x2')),330+50*(start+delta))
@@ -262,7 +262,7 @@ class SceneContractTests(unittest.TestCase):
         from ai.visuals.scene_layout import _matrix
         root=ET.fromstring(lowered);p={n:g for g in root.iter() for n in g};label=root.find('.//*[@id="label"]')
         self.assertEqual(_matrix(label,p),(1.,0.,0.,1.,0.,0.))
-        self.assertEqual(prepare_scene(lowered,scene,specs)['labels'][0]['original_anchor'],[[205.,220.]])
+        self.assertEqual(prepare_scene(lowered,scene,specs)['labels'][0]['original_anchor'],[[80.,220.],[330.,220.]])
 
     def test_ambiguous_group_anchor_is_not_silently_attached_to_nearest_shape(self):
         svg=drawing('<g id="g" data-scene-object="fixed"><line id="a" x1="20" y1="20" x2="200" y2="20"/><line id="b" x1="20" y1="60" x2="200" y2="60"/><text x="50" y="35" data-label-kind="point" data-label-owner="g" data-label-vertices="0">P</text></g>')
