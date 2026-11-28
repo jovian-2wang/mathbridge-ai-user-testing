@@ -56,19 +56,34 @@ Do not add a competing data-math-points writer to a constructed boundary.
 Every triangle_marks fact belongs ONLY to the three boundary vertices/edges.
 right_vertices means a triangle INTERIOR corner formed by two boundary edges.
 A perpendicular guide meeting an edge has a different angle owner; its junction
-is not a triangle vertex. Draw its marker from that guide's shared coordinates,
-never also assert it in right_vertices. Use no triangle_marks descriptor for a
+is not a triangle vertex. Declare a right-angle glyph on its <polyline> using
+data-right-angle="first_line_id second_line_id", data-ray-ends="0 1" (the chosen
+endpoint index of each line pointing away from their intersection), and
+data-marker-size="size_in_svg_units". The runtime constructs the glyph from
+those final lines. Do not independently bind this glyph's points or assert the
+junction in right_vertices. Explanatory words about a glyph belong in the caption;
+angle label relations represent the actual angle's corner, not a glyph's corner.
+Use no triangle_marks descriptor for a
 plain authored triangle that needs no boundary marks or boundary construction.
 Use side_lengths only for construction=sides; otherwise leave it null.
 Dependent guides must reference the final shape's x0/y0, x1/y1, ... attributes,
 not duplicate pre-construction coordinates. Known unequal angle values do not
-assert equality: omit equal-angle marks when equality is not given.
+assert equality: use meaning=indicator for arcs identifying their corners,
+meaning=equality only for a given equal-angle fact.
 For numeric axes use ONE shared origin and scale in data-math-vars and bind all
 ticks, plotted points, jump endpoints and guides to it. Numeric tick labels own
 their corresponding tick shape. The numeric domain is determined by valued
 ticks, not by a decorative extension of the axis. number_line_ticks is a numeric
 frame check; it does not move labels or independently reposition ticks.
 Only the documented perpendicular constraint belongs in data-math-constraints.
+For a separate planar layer of an existing prism, put its single authored
+rectangle/polygon boundary in a dedicated geometry group with
+data-grid-source="prism_construction_target_id". The runtime inherits the source
+top_grid counts and projects that same grid into this layer's authored boundary.
+Do not draw independent mesh lines or repeat the counts in another descriptor.
+Keep the layer's captions/labels outside this geometry group, inside its scene
+object. This preserves your authored placement and styling while giving the
+whole and detail ONE source for the number of cells.
 Triangle side/angle facts belong to the existing local_geometry descriptor.
 These handoff rules supersede earlier instructions to put labels outside their
 owning scene object or to give label coordinates to geometry repair functions.
@@ -239,7 +254,7 @@ def complete_scene_geometry(svg, descriptors, complete_local, diagnostics):
     """
     from ai.visuals.svg_arithmetic import apply_arithmetic
     from ai.visuals.measured_diagrams import KINDS
-    from ai.visuals.scene_contract import validate_tick_frame, retain_boundary_identity
+    from ai.visuals.scene_contract import validate_tick_frame, retain_boundary_identity, complete_relation
     root=ET.fromstring(svg)
     ids={n.get('id'):n for n in root.iter() if n.get('id')};tasks={};owners={}
     def bindings(n):
@@ -259,12 +274,12 @@ def complete_scene_geometry(svg, descriptors, complete_local, diagnostics):
         if node is None:raise ValueError('mathematical owner is missing')
         members=set(node.iter());role=d.get('_coordinate_role')
         boundary=ids.get(d.get('_boundary_id'))
-        read_ids=set()
+        read_ids=set(d.get('_read_ids',[]))
         if d.get('kind')=='number_line_ticks':
             members=set();read_ids={key}|{t['tick_id'] for t in d.get('ticks',[])}
             kind='validate_ticks';task_key='frame:'+key
         else:
-            kind='local'
+            kind='relation' if d.get('kind') in {'scene_grid','scene_right_angle'} else 'local'
             if role in {'decorate','augment'}:
                 members.discard(boundary);read_ids.add(d['_boundary_id'])
             elif role=='construct' and boundary is not None:
@@ -312,7 +327,7 @@ def complete_scene_geometry(svg, descriptors, complete_local, diagnostics):
             if other not in ids:raise ValueError('unknown mathematical dependency')
             producer=owners.get(ids[other])
             if producer and producer!=key:task['reads'].add(producer)
-            elif producer==key and task['kind']=='local':raise ValueError('cyclic mathematical ownership')
+            elif producer==key and task['kind']!='arithmetic':raise ValueError('cyclic mathematical ownership')
     order=[];pending=set(tasks)
     while pending:
         ready=sorted(k for k in pending if not tasks[k]['reads'] & pending)
@@ -326,6 +341,10 @@ def complete_scene_geometry(svg, descriptors, complete_local, diagnostics):
             if any(d.get('status')=='skipped' for d in ds):raise ValueError('coordinate binding could not be evaluated')
         elif task['kind']=='validate_ticks':
             for d in task['descriptors']:diagnostics.append(validate_tick_frame(result,d))
+        elif task['kind']=='relation':
+            for d in task['descriptors']:
+                result=complete_relation(result,d);actions.append(d['kind'])
+                diagnostics.append({'kind':d['kind'],'target_id':d['target_id'],'status':'applied'})
         else:
             before=result;offset=len(diagnostics)
             result,done=complete_local(result,task['descriptors'],diagnostics,infer_owners=False);actions.extend(done)

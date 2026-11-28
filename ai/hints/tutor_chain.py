@@ -1499,8 +1499,8 @@ partition. Do not introduce a second axis to explain points on one requested axi
             "vertex 0 is the upper apex and vertices 1/2 are the lower left/right. For right, right_vertices selects the right corner. "
             "Use construction='from_vertices' for supplied measured figures or arbitrary triangles; those vertices must already be correct "
             "and are never adjusted to force a given measurement. Do not use schematic construction to replace a supplied measured figure. "
-            "Matching mark counts assert equal angles or equal side lengths; choose vertices that actually satisfy those equalities. "
-            "Different mark counts must correspond to genuinely different measures: do not put different angle-arc counts "
+            "Each angle mark declares meaning='indicator' for a corner marker, or meaning='equality' for an assertion that equally marked angles are equal. Numeric angle labels may each have one indicator arc without asserting equality. Matching equality-mark counts and matching side-mark counts assert equal measures; choose vertices that satisfy those equalities. "
+            "Different equality-mark counts must correspond to different measures: do not put different equality-arc counts "
             "on the equal base angles of an isosceles triangle. For a three-distinct-angle example choose visibly scalene vertices, "
             "using construction='angles' and angle_degrees with three distinct illustrative angles summing to 180; "
             "local code uses those angles to construct the exact triangle within the vertices' bounding rectangle. "
@@ -2301,7 +2301,8 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
             "angle_degrees": optional(array(optional(number))),
             "side_lengths": optional(array(optional(number))),
             "fill": string,
-            "angle_marks": array(obj({"vertex": integer, "count": integer, "radius": number})),
+            "angle_marks": array(obj({"vertex": integer, "count": integer, "radius": number,
+                "meaning": {"type":"string","enum":["indicator","equality"]}})),
             "side_marks": array(obj({"side": integer, "count": integer})),
             "right_vertices": array(integer),
         },

@@ -74,6 +74,16 @@ class SceneContractTests(unittest.TestCase):
         self.assertAlmostEqual(float(guide.get('y2')),points[1][1],places=3)
         self.assertIsNotNone(root.find('.//'+NS+'g[@transform]/'+NS+'path'))
 
+    def test_corner_indicators_do_not_assert_congruence(self):
+        svg=drawing('<g id="object" data-scene-object="fixed"><polygon id="boundary" points="90,285 530,285 320,70"/></g>')
+        spec=triangle('angles');spec['angle_marks']=[{'vertex':v,'count':1,'radius':20,'meaning':'indicator'} for v in (0,1)]
+        root,_=self.render(svg,[spec]);self.assertEqual(len(root.findall('.//'+NS+'path')),2)
+        for mark in spec['angle_marks']:mark['meaning']='equality'
+        with patch('ai.visuals.visual_planner.record_svg_stages'):
+            result=validate_visual_candidate({'show_visual':True,'svg':svg,'scene_layout':{'version':2},'local_geometry':[spec]})
+        self.assertFalse(result['needs_visual'])
+        self.assertEqual(result['local_repair_diagnostics'][-1]['reason'],'equal marks contradict triangle geometry')
+
     def test_perpendicular_guide_does_not_make_a_triangle_corner_right(self):
         svg=drawing('<g id="object" data-scene-object="fixed"><polygon id="boundary" points="90,285 530,285 320,70"/>'
                     '<line id="altitude" x1="320" y1="70" x2="320" y2="285"/>'
@@ -96,6 +106,29 @@ class SceneContractTests(unittest.TestCase):
         sides=root.find('.//*[@data-layer-sides="true"]')
         self.assertEqual(len(sides.findall(NS+'line')),4)
         self.assertIsNotNone(root.find('.//*[@id="top"]'))
+
+    def test_separate_layer_inherits_source_grid_for_varied_counts(self):
+        for columns,rows in [(4,2),(3,5),(7,1)]:
+            with self.subTest(columns=columns,rows=rows):
+                svg=drawing('<g id="object" data-scene-object="fixed"><polygon id="top" points="110,85 222,85 258,109 146,109"/></g>'
+                    '<g id="detail" data-scene-object="fixed"><g id="layer" data-grid-source="object"><polygon id="layerBoundary" points="410,200 550,200 620,140 480,140"/><line x1="1" y1="1" x2="2" y2="2"/></g>'
+                    '<text id="caption" x="450" y="260" data-label-kind="outside" data-label-owner="layer">one layer</text></g>')
+                root,_=self.render(svg,[{'kind':'prism_layers','target_id':'object','count':3,'height':84,
+                    'top_grid':{'along_first_edge':columns,'along_second_edge':rows}}])
+                grids=root.findall('.//*[@data-layer-grid="true"]')
+                self.assertEqual([len(g.findall(NS+'line')) for g in grids],[columns+rows-2]*2)
+                self.assertEqual(root.find('.//*[@id="layerBoundary"]').get('points'),'410,200 550,200 620,140 480,140')
+                self.assertIsNotNone(root.find('.//*[@id="caption"]'))
+
+    def test_right_angle_uses_final_lines_not_a_second_point_expression(self):
+        svg=drawing('<g id="object" data-scene-object="fixed"><line id="base" x1="100" y1="280" x2="500" y2="280"/>'
+                    '<line id="height" x1="260" y1="80" x2="260" y2="200" data-math-y2="base.y1"/>'
+                    '<polyline id="marker" points="1,1 2,1 2,2" data-math-points="malformed duplicate" '
+                    'data-right-angle="height base" data-ray-ends="0 1" data-marker-size="18"/></g>')
+        root,result=self.render(svg)
+        self.assertEqual(root.find('.//*[@id="marker"]').get('points'),'260,262 278,262 278,280')
+        order=result['local_repair_diagnostics'][-1]['order']
+        self.assertLess(order.index('height'),order.index('marker'))
 
     def test_number_line_domain_excludes_arrow_overhang_and_preserves_labels(self):
         body='<g id="object" data-scene-object="fixed"><line id="axis" x1="80" y1="190" x2="630" y2="190"/>'

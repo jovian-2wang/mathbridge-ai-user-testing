@@ -67,6 +67,7 @@ def lower_scene(svg, value, descriptors):
             n=parents.get(n)
         return None
     specs=copy.deepcopy(descriptors)
+    authored_constructors={d.get('target_id'):d for d in specs}
     # A constructor target is not the complete scene object. Lower a declared
     # boundary into a private construction group, leaving all other members in
     # place. This does not move them or ask the constructor to recreate them.
@@ -89,7 +90,37 @@ def lower_scene(svg, value, descriptors):
         d['target_id']=scope_id;d['_boundary_id']=boundary_id
         if d['kind']=='triangle_marks':
             d['_coordinate_role']='decorate' if (d.get('construction') or 'from_vertices')=='from_vertices' else 'construct'
+            marks=d.get('angle_marks') or []
+            if any(m.get('meaning','equality') not in {'indicator','equality'} for m in marks):
+                raise ValueError('unknown angle-mark meaning')
+            d['_angle_indicators']=[m for m in marks if m.get('meaning')=='indicator']
+            d['angle_marks']=[m for m in marks if m.get('meaning')!='indicator']
         else:d['_coordinate_role']='augment'
+    # Derived geometry refers to an existing source, never repeats its facts
+    # or asks the model to expand a shared relation into independent coordinates.
+    for n in root.iter():
+        source=n.get('data-grid-source')
+        if source:
+            provider=authored_constructors.get(source)
+            if provider is None or provider.get('kind')!='prism_layers' or not provider.get('top_grid'):
+                raise ValueError('layer grid needs a declared source grid')
+            boundaries=[e for e in n if tag(e) in {'polygon','rect'}]
+            if tag(n)!='g' or len(boundaries)!=1 or any(tag(e) not in {'polygon','rect','line'} for e in n):
+                raise ValueError('derived grid needs a dedicated boundary and mesh group')
+            boundary_alias[identity(n)]=identity(boundaries[0])
+            specs.append({'kind':'scene_grid','target_id':identity(n),'_boundary_id':identity(boundaries[0]),
+                          '_coordinate_role':'augment','_read_ids':[provider['target_id']],
+                          'grid':copy.deepcopy(provider['top_grid'])})
+        if n.get('data-right-angle'):
+            references=n.get('data-right-angle').split()
+            ends=n.get('data-ray-ends','').split()
+            if tag(n)!='polyline' or len(references)!=2 or len(ends)!=2 or any(e not in {'0','1'} for e in ends):
+                raise ValueError('right angle needs two lines and their ray endpoints')
+            if any(r not in ids or tag(ids[r])!='line' or object_of(ids[r]) is not object_of(n) for r in references):
+                raise ValueError('right angle rays must share its scene object')
+            n.attrib.pop('data-math-points',None)
+            specs.append({'kind':'scene_right_angle','target_id':identity(n),'_read_ids':references,
+                          'ray_ends':list(map(int,ends)),'size':float(n.get('data-marker-size','nan'))})
     labels=[];covered=set()
     for n in list(root.iter()):
         if excluded(n) or n in covered:continue
@@ -121,6 +152,10 @@ def lower_scene(svg, value, descriptors):
         covered.update(texts)
     # Constructors and the browser receive this same normalized graph. There is
     # no separately generated label inventory to disagree with the actual SVG.
+    visible={'text','path','line','polyline','polygon','rect','circle','ellipse','image','use'}
+    objects=[o for o in objects if any(tag(n) in visible for n in ids[o['target_id']].iter())]
+    live_ids={o['target_id'] for o in objects}
+    for o in objects:o['overlap_with']=[other for other in o['overlap_with'] if other in live_ids]
     scene={'version':1,'objects':objects,'labels':labels}
     return ET.tostring(root,encoding='unicode'),scene,specs
 
@@ -163,21 +198,79 @@ def validate_tick_frame(svg, spec):
     return {'kind':'number_line_ticks','status':'verified','reason':'single_affine_frame','scale':scale,'ticks':len(ticks)}
 
 
+def complete_relation(svg,spec):
+    """Realize explicitly declared relations in the owners' coordinate frames."""
+    from ai.visuals.scene_layout import vertices, _matrix
+    root=ET.fromstring(svg);parents={n:p for p in root.iter() for n in p}
+    ids={n.get('id'):n for n in root.iter() if n.get('id')};node=ids[spec['target_id']]
+    if spec['kind']=='scene_grid':
+        boundary=ids[spec['_boundary_id']]
+        # Read the authored envelope in its own group frame, retaining its paint.
+        corners=vertices(boundary,{boundary:None})
+        if len(corners)!=4:raise ValueError('a planar grid needs four boundary corners')
+        mesh=ET.Element(NS+'g',{'data-layer-grid':'true','stroke':boundary.get('stroke','#27364A'),
+                               'stroke-width':boundary.get('stroke-width','1.5'),'fill':'none'})
+        for key,offset in [('along_first_edge',0),('along_second_edge',1)]:
+            count=spec['grid'].get(key)
+            if type(count) is not int or not 1<=count<=200:raise ValueError('invalid shared grid count')
+            a,b,c,d=corners[offset:]+corners[:offset]
+            for k in range(1,count):
+                t=k/count
+                ET.SubElement(mesh,NS+'line',{'x1':f'{a[0]+t*(b[0]-a[0]):.12g}','y1':f'{a[1]+t*(b[1]-a[1]):.12g}',
+                    'x2':f'{d[0]+t*(c[0]-d[0]):.12g}','y2':f'{d[1]+t*(c[1]-d[1]):.12g}'})
+        node[:]=[boundary,mesh]
+    elif spec['kind']=='scene_right_angle':
+        inverse=_inverse(_matrix(node,parents))
+        def local(p):
+            x,y=p;a,b,c,d,e,f=inverse
+            return (a*x+c*y+e,b*x+d*y+f)
+        rays=[[local(p) for p in vertices(ids[key],parents)] for key in spec['_read_ids']]
+        (a,b),(c,d)=rays
+        u=(b[0]-a[0],b[1]-a[1]);v=(d[0]-c[0],d[1]-c[1]);cross=u[0]*v[1]-u[1]*v[0]
+        lengths=math.hypot(*u)*math.hypot(*v)
+        if lengths<=0 or abs(cross)<1e-12 or abs(u[0]*v[0]+u[1]*v[1])/lengths>1e-5:
+            raise ValueError('right angle references nonperpendicular rays')
+        t=((c[0]-a[0])*v[1]-(c[1]-a[1])*v[0])/cross;j=(a[0]+t*u[0],a[1]+t*u[1])
+        directions=[]
+        for points,end in zip(rays,spec['ray_ends']):
+            x,y=points[end][0]-j[0],points[end][1]-j[1];length=math.hypot(x,y)
+            if length<=1e-9:raise ValueError('angle ray endpoint is its junction')
+            directions.append((x/length,y/length))
+        size=spec['size']
+        if not math.isfinite(size) or size<=0:raise ValueError('right angle needs a positive marker size')
+        u,v=directions
+        node.set('points',' '.join(f'{j[0]+size*x:.12g},{j[1]+size*y:.12g}' for x,y in [u,(u[0]+v[0],u[1]+v[1]),v]))
+    return ET.tostring(root,encoding='unicode')
+
+
 def retain_boundary_identity(before, after, descriptors):
     """Merge constructor output by identity, never replace an object container."""
     old=ET.fromstring(before);root=ET.fromstring(after)
     old_ids={n.get('id'):n for n in old.iter() if n.get('id')};ids={n.get('id'):n for n in root.iter() if n.get('id')}
     for d in descriptors:
         boundary_id=d.get('_boundary_id')
-        if not boundary_id or boundary_id in ids:continue
+        if not boundary_id:continue
         scope=ids.get(d['target_id']);original=old_ids.get(boundary_id)
         shapes=[] if scope is None else [n for n in scope if tag(n)=='polygon']
         if len(shapes)!=1 or original is None:raise ValueError('constructor lost boundary identity')
-        shape=shapes[0];shape.set('id',boundary_id)
-        for k,v in original.attrib.items():
-            if k not in {'id','points','d'} and not k.startswith('data-math-'):shape.set(k,v)
-        if d.get('_coordinate_role')=='construct':
-            _restore_authored_frame(original,shape,scope)
+        shape=shapes[0]
+        if boundary_id not in ids:
+            shape.set('id',boundary_id)
+            for k,v in original.attrib.items():
+                if k not in {'id','points','d'} and not k.startswith('data-math-'):shape.set(k,v)
+            if d.get('_coordinate_role')=='construct':
+                _restore_authored_frame(original,shape,scope)
+        if d.get('_angle_indicators'):
+            from ai.visuals.triangle_marks import complete_triangle
+            from ai.visuals.geometry_handoff import shape_vertices
+            points=shape_vertices(shape);view=list(map(float,root.get('viewBox').split()))
+            for mark in d['_angle_indicators']:
+                temporary=ET.Element(NS+'g',{'id':'indicator'});temporary.append(copy.deepcopy(shape))
+                complete_triangle(temporary,{'vertices':[{'x':x,'y':y} for x,y in points],
+                    'construction':'from_vertices','angle_marks':[mark]},view)
+                # Each indicator identifies its own corner; only equality marks
+                # are compared with one another by the unchanged constructor.
+                for child in list(temporary)[1:]:scope.append(child)
     return ET.tostring(root,encoding='unicode')
 
 
