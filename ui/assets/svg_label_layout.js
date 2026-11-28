@@ -63,11 +63,19 @@
           if(!b.w||!b.h)continue;
           const anchors=(l.anchor||[]).map(([x,y])=>({x,y})),original=(l.original_anchor||[]).map(([x,y])=>({x,y}));
           const ownerShapes=obs.filter(o=>o.e===l.owner||l.owner.contains(o.e));
+          // An object's membership includes its labels; its mathematical
+          // boundary does not. Measuring the owning group here would include
+          // this very label and turn "outside" into a self-referential move.
+          const ownerBounds=()=>{
+            if(!ownerShapes.length)throw Error('owner_has_no_geometry');
+            const x=Math.min(...ownerShapes.map(o=>o.b.x)),y=Math.min(...ownerShapes.map(o=>o.b.y));
+            return {x,y,w:Math.max(...ownerShapes.map(o=>o.b.x+o.b.w))-x,h:Math.max(...ownerShapes.map(o=>o.b.y+o.b.h))-y};
+          };
           const inOwner=c=>corners(c).every(p=>ownerShapes.some(o=>o.domain(p)));
           let preferred=origin,valid=()=>true,options=[],rank=null;
-          if(l.kind==='inside'){valid=inOwner;preferred=inOwner(b)?origin:center(bounds(l.owner));}
+          if(l.kind==='inside'){valid=inOwner;}
           if(l.kind==='outside') {
-            const ob=bounds(l.owner),pad=Math.max(3,unit*.35);
+            const ob=ownerBounds(),pad=Math.max(3,unit*.35);
             valid=c=>!overlap(c,ob,pad-1e-4);
             const xs=[origin.x,ob.x+ob.w/2],ys=[origin.y,ob.y+ob.h/2];
             for(const x of xs)for(const y of [ob.y-b.h/2-pad,ob.y+ob.h+b.h/2+pad])options.push({x,y});
