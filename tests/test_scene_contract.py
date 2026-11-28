@@ -19,6 +19,21 @@ def triangle(construction='from_vertices'):
             'angle_marks':[],'side_marks':[],'right_vertices':[],'fill':'#e8f1ff'}
 
 class SceneContractTests(unittest.TestCase):
+    def test_scene_membership_does_not_mean_inside_an_incidental_shape(self):
+        svg=drawing('<g id="object" data-scene-object="translate" transform="translate(12 8)">'
+                    '<line id="guide" x1="50" y1="180" x2="550" y2="180"/>'
+                    '<circle id="point" cx="150" cy="180" r="6"/>'
+                    '<text id="caption" x="250" y="100" data-label-kind="inside" data-label-owner="object">shared caption</text>'
+                    '<rect id="region" x="300" y="220" width="150" height="80"/>'
+                    '<text id="interior" x="320" y="260" data-label-kind="inside" data-label-owner="region">region</text></g>')
+        lowered,scene,_=lower_scene(svg,{'version':2},[])
+        labels={l['target_id']:l for l in scene['labels']}
+        self.assertEqual(labels['caption']['kind'],'fixed')
+        self.assertEqual(labels['interior']['kind'],'inside')
+        root=ET.fromstring(lowered);caption=root.find('.//*[@id="caption"]')
+        self.assertEqual((caption.get('x'),caption.get('y')),('250','100'))
+        self.assertEqual(root.find('.//*[@id="object"]').get('transform'),'translate(12 8)')
+
     def render(self, svg, specs=None):
         with patch('ai.visuals.visual_planner.record_svg_stages'),patch('langchain_openai.ChatOpenAI.invoke',side_effect=AssertionError('No added model call')):
             result=validate_visual_candidate({'show_visual':True,'svg':svg,'scene_layout':{'version':2},'local_geometry':specs or []})

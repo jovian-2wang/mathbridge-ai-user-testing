@@ -355,6 +355,13 @@ def lower_scene(svg, value, descriptors):
         if kind in {'point','edge','angle'}:owner_id=boundary_alias.get(owner_id,owner_id)
         owner=ids.get(owner_id)
         if owner is None:raise ValueError('label references a missing shape')
+        if kind=='inside' and owner in object_nodes and owner_id not in authored_constructors:
+            # Scene groups express membership, not a closed mathematical
+            # domain. A caption inside that container retains its authored
+            # placement; an interior constraint must name a shape/construction.
+            # Do not ask the browser to fit it inside an incidental point or
+            # marker belonging to the same composite object.
+            kind='fixed';n.set('data-label-kind',kind)
         owner_object=object_of(owner)
         if owner_object is None:raise ValueError('label owner has no scene object')
         if object_of(n) is not owner_object:

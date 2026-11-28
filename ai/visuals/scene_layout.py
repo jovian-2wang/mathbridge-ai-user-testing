@@ -30,8 +30,12 @@ data-label-kind="fixed|point|edge|angle|inside|outside|segment", data-label-owne
 and data-label-vertices="indices" when required. The owner is the ACTUAL shape:
 line, polygon, polyline, straight path, rectangle or circle, never a container
 with several unrelated shapes. Inside/outside may instead name a dedicated
-construction group to refer to its final complete outline. Use that same ID
-on the shape or construction group in this SVG. Only headings and nonmathematical
+construction group to refer to its final complete outline.
+For inside, name a closed domain: scene-object membership is not geometric interior.
+An inside relation naming an entire scene object is a container caption and
+retains its authored position; it does not mean inside any incidental shape.
+Use fixed for such group captions and reserve inside for a closed domain.
+The owner's ID must exist in this SVG. Only headings and nonmathematical
 captions use fixed, with no owner/vertices needed. A dimension, number of layers,
 angle value or tick value MUST declare its actual mathematical owner, not fixed.
 For an extruded solid, base dimensions can own edges of the top boundary and a
