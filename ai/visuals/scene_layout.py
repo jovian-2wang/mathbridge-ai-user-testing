@@ -51,7 +51,10 @@ accepts a containing scene object with one declared polygon boundary and isolate
 that geometry; other members retain their IDs and original positions.
 triangle_marks construction=from_vertices DECORATES the final authored boundary;
 its arithmetic bindings run first. Other triangle constructions OWN the boundary
-coordinates and use the original vertices only as the authored frame/orientation.
+coordinates. Their construction_frame=[x,y,width,height] explicitly reserves
+space for the result, independently of the seed polygon's vertex positions.
+The seed vertices supply only edge orientation, vertex order and handedness;
+they are NOT the construction frame. Use null for construction=from_vertices.
 Do not add a competing data-math-points writer to a constructed boundary.
 Every triangle_marks fact belongs ONLY to the three boundary vertices/edges.
 right_vertices means a triangle INTERIOR corner formed by two boundary edges.
@@ -71,20 +74,28 @@ Dependent guides must reference the final shape's x0/y0, x1/y1, ... attributes,
 not duplicate pre-construction coordinates. Known unequal angle values do not
 assert equality: use meaning=indicator for arcs identifying their corners,
 meaning=equality only for a given equal-angle fact.
-For numeric axes use ONE shared origin and scale in data-math-vars and bind all
-ticks, plotted points, jump endpoints and guides to it. Numeric tick labels own
-their corresponding tick shape. The numeric domain is determined by valued
-ticks, not by a decorative extension of the axis. number_line_ticks is a numeric
-frame check; it does not move labels or independently reposition ticks.
+For a numeric axis, put data-axis-range="minimum maximum" on the axis LINE.
+Its actual two endpoints map to those values. Arrowheads are decorations; do
+not extend the mathematical line past that interval. Put data-axis-source="axis_id"
+and data-axis-value="number" on every tick LINE and plotted point CIRCLE.
+For a displacement LINE, use data-axis-source="axis_id", data-axis-from="point_id"
+and data-axis-delta="signed_change". The starting point already carries its value;
+the runtime derives both jump endpoints from that point and the shared scale.
+It preserves the authored perpendicular offset, colors and marker style.
+Do not independently bind these members' coordinates with data-math-* or repeat
+number_line_ticks descriptors. Use local_geometry=[] if no other constructor
+is needed. A tick label uses kind=point, owner=its tick ID, vertices="1".
+Use actual ID attributes on every referenced shape. Do not print a hidden answer.
 Only the documented perpendicular constraint belongs in data-math-constraints.
-For a separate planar layer of an existing prism, put its single authored
-rectangle/polygon boundary in a dedicated geometry group with
-data-grid-source="prism_construction_target_id". The runtime inherits the source
-top_grid counts and projects that same grid into this layer's authored boundary.
-Do not draw independent mesh lines or repeat the counts in another descriptor.
-Keep the layer's captions/labels outside this geometry group, inside its scene
-object. This preserves your authored placement and styling while giving the
-whole and detail ONE source for the number of cells.
+For a separate planar layer of a prism, put data-grid-source="prism_target_id"
+on the separate layer's RECT or POLYGON boundary, never on the source prism.
+Draw that boundary once; do not separately draw its cells, mesh lines or a second
+grid descriptor. The runtime inherits the source top_grid counts into the
+layer's authored boundary. Keep its labels in the same scene object, outside
+any geometry-only group. Whole and detail then have ONE source of cell counts.
+A line's edge annotation is compiled into its semantic midpoint anchor, allowing
+the existing browser to draw a leader when clearance separates text from owner.
+This changes no authored text coordinates and never labels a nearby sloping edge.
 Triangle side/angle facts belong to the existing local_geometry descriptor.
 These handoff rules supersede earlier instructions to put labels outside their
 owning scene object or to give label coordinates to geometry repair functions.
@@ -280,7 +291,7 @@ def complete_scene_geometry(svg, descriptors, complete_local, diagnostics):
             members=set();read_ids={key}|{t['tick_id'] for t in d.get('ticks',[])}
             kind='validate_ticks';task_key='frame:'+key
         else:
-            kind='relation' if d.get('kind') in {'scene_grid','scene_right_angle'} else 'local'
+            kind='relation' if d.get('kind') in {'scene_grid','scene_right_angle','scene_axis_member','scene_midpoint'} else 'local'
             if role in {'decorate','augment'}:
                 members.discard(boundary);read_ids.add(d['_boundary_id'])
             elif role=='construct' and boundary is not None:

@@ -117,6 +117,16 @@ def lower_scene(svg, value, descriptors):
         authored_constructors[scope_id]=d
         if d['kind']=='triangle_marks':
             d['_coordinate_role']='decorate' if (d.get('construction') or 'from_vertices')=='from_vertices' else 'construct'
+            frame=d.get('construction_frame')
+            if frame is not None:
+                if d['_coordinate_role']!='construct' or not isinstance(frame,list) or len(frame)!=4:
+                    raise ValueError('construction frame belongs to a constructed boundary')
+                x,y,w,h=map(float,frame)
+                if not all(math.isfinite(v) for v in (x,y,w,h)) or min(w,h)<=0:
+                    raise ValueError('invalid construction frame')
+                # The frame allocates space; seed vertices supply orientation.
+                # They are different roles, not competing shape coordinates.
+                d['vertices']=[{'x':x,'y':y},{'x':x+w,'y':y},{'x':x,'y':y+h}]
             marks=d.get('angle_marks') or []
             if any(m.get('meaning','equality') not in {'indicator','equality'} for m in marks):
                 raise ValueError('unknown angle-mark meaning')
@@ -132,6 +142,11 @@ def lower_scene(svg, value, descriptors):
             provider=authored_constructors.get(source)
             if provider is None or provider.get('kind')!='prism_layers' or not provider.get('top_grid'):
                 raise ValueError('layer grid needs a declared source grid')
+            if identity(n) in {source,provider['target_id'],provider['_boundary_id']}:
+                # A source referring to itself is the already-owned top mesh,
+                # not a second writer or a newly invented separate layer.
+                n.attrib.pop('data-grid-source',None)
+                continue
             boundaries=[n] if tag(n) in {'polygon','rect'} else [e for e in n if tag(e) in {'polygon','rect'}]
             if len(boundaries)!=1:raise ValueError('derived grid needs one explicit boundary')
             boundary=boundaries[0];boundary_alias[identity(n)]=identity(boundary)
@@ -167,6 +182,34 @@ def lower_scene(svg, value, descriptors):
             specs.append({'kind':'scene_right_angle','target_id':identity(n),'_read_ids':references,
                           '_write_ids':[anchor_id],
                           'ray_ends':list(map(int,ends)),'size':float(n.get('data-marker-size','nan'))})
+    # An affine axis owns the numerical projection of its members. Initial SVG
+    # positions keep their perpendicular offsets, never their guessed values.
+    numeric_axes={identity(n):n for n in root.iter() if n.get('data-axis-range') is not None}
+    for axis_id,axis in numeric_axes.items():
+        limits=list(map(float,axis.get('data-axis-range').split()))
+        if tag(axis)!='line' or len(limits)!=2 or not all(math.isfinite(v) for v in limits) or limits[1]<=limits[0]:
+            raise ValueError('axis needs two increasing endpoint values')
+    specs=[d for d in specs if not (d.get('kind')=='number_line_ticks' and d.get('target_id') in numeric_axes)]
+    for n in list(root.iter()):
+        axis_id=n.get('data-axis-source')
+        if not axis_id:continue
+        if axis_id not in numeric_axes or object_of(n) is not object_of(ids[axis_id]):
+            raise ValueError('numeric member needs its owned affine axis')
+        start=n.get('data-axis-from');value=n.get('data-axis-value')
+        if (start is None)==(value is None):raise ValueError('numeric member needs one value source')
+        reads=[axis_id]
+        if start is not None:
+            if start not in ids or ids[start].get('data-axis-source')!=axis_id or n.get('data-axis-delta') is None:
+                raise ValueError('numeric displacement needs its start on the same axis')
+            reads.append(start)
+        elif not math.isfinite(float(value)):raise ValueError('nonfinite axis value')
+        if tag(n) not in {'line','circle'} or (start and tag(n)!='line'):
+            raise ValueError('numeric relation needs a point, tick or displacement line')
+        for attr in ('x1','y1','x2','y2','cx','cy'):
+            n.attrib.pop('data-math-'+attr,None)
+        specs.append({'kind':'scene_axis_member','target_id':identity(n),'_read_ids':reads,
+                      'value':None if value is None else float(value),
+                      'delta':None if start is None else float(n.get('data-axis-delta'))})
     labels=[];covered=set()
     for n in list(root.iter()):
         if excluded(n) or n in covered:continue
@@ -198,6 +241,18 @@ def lower_scene(svg, value, descriptors):
             n.set('transform','matrix('+ ' '.join(f'{x:.12g}' for x in transform)+')')
         try:indexes=[int(x) for x in re.split(r'[\s,]+',n.get('data-label-vertices','').strip()) if x]
         except ValueError:raise ValueError('invalid label vertex references')
+        if kind=='edge' and tag(owner)=='line' and set(indexes)=={0,1} and len(indexes)==2:
+            # A line annotation identifies the segment through its midpoint.
+            # The browser's existing point-leader behavior makes that ownership
+            # visible even when clearance requires the text to move far away.
+            anchor=ET.Element(NS+'circle',{'r':'0','fill':'none','stroke':'none'})
+            if owner.get('transform'):anchor.set('transform',owner.get('transform'))
+            for out,a,b in [('cx','x1','x2'),('cy','y1','y2')]:
+                anchor.set(out,str((float(owner.get(a,0))+float(owner.get(b,0)))/2))
+            parent=parents[owner];parent.append(anchor);parents[anchor]=parent
+            specs.append({'kind':'scene_midpoint','target_id':identity(anchor),'_read_ids':[owner_id]})
+            kind='point';owner_id=identity(anchor);indexes=[0]
+            n.set('data-label-kind',kind);n.set('data-label-owner',owner_id);n.set('data-label-vertices','0')
         labels.append({'target_id':identity(n),'owner_id':owner_id,'kind':kind,'vertices':indexes})
         covered.update(texts)
     # Constructors and the browser receive this same normalized graph. There is
@@ -269,7 +324,40 @@ def complete_relation(svg,spec):
     from ai.visuals.scene_layout import vertices, _matrix
     root=ET.fromstring(svg);parents={n:p for p in root.iter() for n in p}
     ids={n.get('id'):n for n in root.iter() if n.get('id')};node=ids[spec['target_id']]
-    if spec['kind']=='scene_grid':
+    if spec['kind'] in {'scene_axis_member','scene_midpoint'}:
+        inverse=_inverse(_matrix(node,parents))
+        def local(p):
+            x,y=p;a,b,c,d,e,f=inverse
+            return a*x+c*y+e,b*x+d*y+f
+        source=ids[spec['_read_ids'][0]]
+        points=vertices(source,parents)
+        if spec['kind']=='scene_midpoint':
+            x,y=local(tuple(sum(p[k] for p in points)/len(points) for k in (0,1)))
+            node.set('cx',f'{x:.12g}');node.set('cy',f'{y:.12g}')
+        else:
+            a,b=points;dx,dy=b[0]-a[0],b[1]-a[1];length=math.hypot(dx,dy)
+            if length<=1e-9:raise ValueError('zero length affine axis')
+            lo,hi=map(float,source.get('data-axis-range').split())
+            u=(dx/length,dy/length);normal=(-u[1],u[0]);current=vertices(node,parents)
+            offsets=[(p[0]-a[0])*normal[0]+(p[1]-a[1])*normal[1] for p in current]
+            if spec['value'] is not None:values=[spec['value']]*len(current)
+            else:
+                start=vertices(ids[spec['_read_ids'][1]],parents)
+                projected=sum((p[0]-a[0])*u[0]+(p[1]-a[1])*u[1] for p in start)/len(start)
+                value=lo+projected/length*(hi-lo);values=[value,value+spec['delta']]
+                if abs(offsets[0]-offsets[1])>1e-6:raise ValueError('displacement must be parallel to its axis')
+            if spec['value'] is not None and tag(node)=='line' and offsets[0]*offsets[1]>1e-9:
+                raise ValueError('valued tick must cross its axis')
+            if not all(math.isfinite(v) and lo-1e-9<=v<=hi+1e-9 for v in values):
+                raise ValueError('numeric member lies outside its declared axis')
+            result=[]
+            for offset,v in zip(offsets,values):
+                if tag(node)=='circle':offset=0
+                distance=(v-lo)/(hi-lo)*length
+                result.append(local((a[0]+u[0]*distance+normal[0]*offset,a[1]+u[1]*distance+normal[1]*offset)))
+            attrs=[('cx','cy')] if tag(node)=='circle' else [('x1','y1'),('x2','y2')]
+            for (xname,yname),(x,y) in zip(attrs,result):node.set(xname,f'{x:.12g}');node.set(yname,f'{y:.12g}')
+    elif spec['kind']=='scene_grid':
         boundary=ids[spec['_boundary_id']]
         # Read the authored envelope in its own group frame, retaining its paint.
         corners=vertices(boundary,{boundary:None})
@@ -320,7 +408,7 @@ def retain_boundary_identity(before, after, descriptors):
             for k,v in original.attrib.items():
                 if k not in {'id','points','d'} and not k.startswith('data-math-'):shape.set(k,v)
             if d.get('_coordinate_role')=='construct':
-                _restore_authored_frame(original,shape,scope)
+                _restore_authored_frame(original,shape,scope,d.get('construction_frame'))
         if d.get('_angle_indicators'):
             from ai.visuals.triangle_marks import complete_triangle
             from ai.visuals.geometry_handoff import shape_vertices
@@ -335,7 +423,7 @@ def retain_boundary_identity(before, after, descriptors):
     return ET.tostring(root,encoding='unicode')
 
 
-def _restore_authored_frame(original, boundary, scope):
+def _restore_authored_frame(original, boundary, scope, frame=None):
     """Map a constructor's canonical frame into its declared authored frame.
 
     Vertex identities and the direction of edge 0->1 determine orientation.
@@ -357,6 +445,8 @@ def _restore_authored_frame(original, boundary, scope):
     miny,maxy=min(y for x,y in rotated),max(y for x,y in rotated)
     x0,x1=min(x for x,y in target),max(x for x,y in target)
     y0,y1=min(y for x,y in target),max(y for x,y in target)
+    if frame is not None:
+        x0,y0,w,h=map(float,frame);x1=x0+w;y1=y0+h
     if min(maxx-minx,maxy-miny,x1-x0,y1-y0)<=0:raise ValueError('empty authored construction frame')
     scale=min((x1-x0)/(maxx-minx),(y1-y0)/(maxy-miny))
     ox=(x0+x1-scale*(minx+maxx))/2;oy=(y0+y1-scale*(miny+maxy))/2

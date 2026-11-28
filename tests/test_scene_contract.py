@@ -192,6 +192,52 @@ class SceneContractTests(unittest.TestCase):
             result=validate_visual_candidate({'show_visual':True,'svg':svg,'scene_layout':{'version':2},'local_geometry':[spec]})
         self.assertFalse(result['needs_visual']);self.assertIn('nonuniform',result['scene_layout_failure'])
 
+    def test_explicit_frame_is_independent_of_flat_seed_polygon(self):
+        svg=drawing('<g id="object" data-scene-object="fixed"><polygon id="boundary" points="160,270 560,270 366,245"/></g>')
+        spec=triangle('angles');spec['construction_frame']=[130,65,420,230]
+        root,_=self.render(svg,[spec]);pts=vertices(root.find('.//*[@id="boundary"]'),{})
+        self.assertGreater(max(p[1] for p in pts)-min(p[1] for p in pts),200)
+        self.assertAlmostEqual(pts[0][1],pts[1][1],places=6)
+        self.assertTrue(all(130<=x<=550 and 65<=y<=295 for x,y in pts))
+        for i,expected in [(0,50),(1,60)]:
+            a,b,c=pts[i],pts[(i+1)%3],pts[(i+2)%3]
+            angle=math.degrees(math.acos(sum((b[k]-a[k])*(c[k]-a[k]) for k in (0,1))/(math.dist(a,b)*math.dist(a,c))))
+            self.assertAlmostEqual(angle,expected,places=3)
+
+    def test_axis_values_and_displacements_have_one_coordinate_provider(self):
+        for start,delta in [(-3,5),(4,-6),(-1,0),(0,3)]:
+            with self.subTest(start=start,delta=delta):
+                svg=drawing('<g id="object" data-scene-object="fixed">'
+                    '<line id="axis" x1="80" y1="240" x2="580" y2="240" data-axis-range="-5 5"/>'
+                    '<line id="tick" x1="81" y1="230" x2="81" y2="250" data-axis-source="axis" data-axis-value="2"/>'
+                    f'<circle id="start" cx="30" cy="240" r="7" data-axis-source="axis" data-axis-value="{start}"/>'
+                    f'<line id="jump" x1="100" y1="140" x2="355" y2="140" data-math-x2="355" data-axis-source="axis" data-axis-from="start" data-axis-delta="{delta}"/>'
+                    '<text id="label" x="340" y="110" data-label-kind="edge" data-label-owner="jump" data-label-vertices="0 1">change</text></g>')
+                root,result=self.render(svg);jump=root.find('.//*[@id="jump"]')
+                self.assertEqual(float(jump.get('x1')),330+50*start)
+                self.assertEqual(float(jump.get('x2')),330+50*(start+delta))
+                self.assertEqual((jump.get('y1'),jump.get('y2')),('140','140'))
+                self.assertEqual(root.find('.//*[@id="tick"]').get('x1'),'430')
+                label=root.find('.//*[@id="label"]');anchor=root.find('.//*[@id="'+label.get('data-label-owner')+'"]')
+                self.assertEqual(float(anchor.get('cx')),330+50*(start+delta/2))
+                self.assertEqual((label.get('x'),label.get('y')),('340','110'))
+
+    def test_axis_relation_resolves_transformed_frames(self):
+        svg=drawing('<g id="object" data-scene-object="fixed">'
+            '<g transform="translate(100 20) rotate(90)"><line id="axis" x1="0" y1="0" x2="200" y2="0" data-axis-range="0 10"/></g>'
+            '<circle id="p" cx="100" cy="30" r="4" data-axis-source="axis" data-axis-value="3"/>'
+            '<line id="jump" x1="160" y1="40" x2="160" y2="60" data-axis-source="axis" data-axis-from="p" data-axis-delta="4"/></g>')
+        root,_=self.render(svg);jump=root.find('.//*[@id="jump"]')
+        self.assertEqual(tuple(float(jump.get(k)) for k in ('x1','y1','x2','y2')),(160,80,160,160))
+
+    def test_axis_unknown_relation_is_not_guessed_from_caption(self):
+        svg=drawing('<g id="object" data-scene-object="fixed"><line id="axis" x1="80" y1="240" x2="580" y2="240" data-axis-range="-5 5"/>'
+                    '<line id="jump" x1="100" y1="140" x2="355" y2="140" data-axis-source="axis" data-axis-from="missing" data-axis-delta="5"/></g>')
+        with patch('ai.visuals.visual_planner.record_svg_stages'):
+            result=validate_visual_candidate({'show_visual':True,'svg':svg,'scene_layout':{'version':2}})
+        self.assertFalse(result['needs_visual'])
+        self.assertIn('start on the same axis',result['scene_layout_failure'])
+
     def test_numeric_frame_compares_root_coordinates_and_correspondence_lines(self):
         svg=drawing('<g transform="translate(100 50)"><line id="axis" x1="0" y1="50" x2="300" y2="50"/>'
                     '<line id="t0" x1="20" y1="40" x2="20" y2="60"/><text id="l0">0</text></g>'
@@ -216,7 +262,7 @@ class SceneContractTests(unittest.TestCase):
         from ai.visuals.scene_layout import _matrix
         root=ET.fromstring(lowered);p={n:g for g in root.iter() for n in g};label=root.find('.//*[@id="label"]')
         self.assertEqual(_matrix(label,p),(1.,0.,0.,1.,0.,0.))
-        self.assertEqual(prepare_scene(lowered,scene,specs)['labels'][0]['original_anchor'],[[80.,220.],[330.,220.]])
+        self.assertEqual(prepare_scene(lowered,scene,specs)['labels'][0]['original_anchor'],[[205.,220.]])
 
     def test_ambiguous_group_anchor_is_not_silently_attached_to_nearest_shape(self):
         svg=drawing('<g id="g" data-scene-object="fixed"><line id="a" x1="20" y1="20" x2="200" y2="20"/><line id="b" x1="20" y1="60" x2="200" y2="60"/><text x="50" y="35" data-label-kind="point" data-label-owner="g" data-label-vertices="0">P</text></g>')

@@ -1487,7 +1487,7 @@ partition. Do not introduce a second axis to explain points on one requested axi
             "Every descriptor MUST contain kind with exactly the schema name below and target_id. For geometry groups, target_id identifies one SVG group with only an id attribute and no ancestor transform; the label and number-line schemas below explicitly identify text or line elements instead. "
             "All values must describe this actual SVG and the current problem; field names below are a schema, not fixed values. "
             "Draw a complete SVG, including each triangle boundary. For optional triangle_marks repair, "
-            "target_id identifies that existing polygon or its dedicated group; vertices match its actual coordinates. "
+            "target_id identifies that existing polygon or its dedicated group; vertices match its initial coordinates, while construction_frame reserves the result area independently. "
             "Do not leave an empty owner in place of the drawing. Keep source-derived shapes on source_transform. "
             "fill as a hex color, angle_marks as {vertex:0/1/2,count:1/2/3,radius:number}, "
             "side_marks as {side:0/1/2,count:1/2/3} where side i joins vertex i to (i+1)%3, and right_vertices as indices. "
@@ -1495,7 +1495,7 @@ partition. Do not introduce a second axis to explain points on one requested axi
             "actual boundary side lengths in perimeter order; a perpendicular height is not a sloping side. "
             "Keep unknown sides null. The SVG arithmetic bindings own measured heights and their incident edges. "
             "Set construction='equilateral', 'isosceles', or 'right' for an ILLUSTRATIVE example of that class; "
-            "the local renderer fits the exact class inside the rectangle bounded by vertices. For equilateral/isosceles, "
+            "the local renderer fits the exact class inside construction_frame=[x,y,width,height]; use null for from_vertices. For equilateral/isosceles, "
             "vertex 0 is the upper apex and vertices 1/2 are the lower left/right. For right, right_vertices selects the right corner. "
             "Use construction='from_vertices' for supplied measured figures or arbitrary triangles; those vertices must already be correct "
             "and are never adjusted to force a given measurement. Do not use schematic construction to replace a supplied measured figure. "
@@ -1503,7 +1503,7 @@ partition. Do not introduce a second axis to explain points on one requested axi
             "Different equality-mark counts must correspond to different measures: do not put different equality-arc counts "
             "on the equal base angles of an isosceles triangle. For a three-distinct-angle example choose visibly scalene vertices, "
             "using construction='angles' and angle_degrees with three distinct illustrative angles summing to 180; "
-            "local code uses those angles to construct the exact triangle within the vertices' bounding rectangle. "
+            "local code uses those angles to construct the exact triangle within construction_frame; seed vertices specify orientation, not available space. "
             "The angle order is vertex 0, 1, 2. These construction angles need not be printed or disclose an exercise's unknown answer. "
             "For a triangle with given angles use construction=angles and angle_degrees in vertex order, with one unknown angle kept null; the local renderer completes the geometry without printing that unknown value. Use triangle_marks for these measured angles even when no arcs are needed. Use angle_degrees=null for other constructions. Do not approximate a scalene example with nearly isosceles vertices. "
             "A right-angle marker requires perpendicular sides. Do not draw loose arches across a triangle or duplicate the owned geometry. The triangle_marks owner draws the entire polygon, not just marks: do not add another polygon or independent circles at approximate vertices outside its group. "
@@ -2297,6 +2297,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         },
         "triangle_marks": {
             "vertices": array(obj({"x": number, "y": number})),
+            "construction_frame": optional(array(number)),
             "construction": {"type": "string", "enum": ["from_vertices", "equilateral", "isosceles", "right", "angles", "sides"]},
             "angle_degrees": optional(array(optional(number))),
             "side_lengths": optional(array(optional(number))),
