@@ -120,6 +120,19 @@ def lower_scene(svg, value, descriptors):
             index=list(group).index(unit);scope=ET.Element(NS+'g',{'data-scene-object':'fixed'})
             group.remove(unit);scope.append(unit);group.insert(index,scope)
             parents[scope]=group;parents[unit]=scope;identity(scope)
+    # A root-frame fixed annotation owns itself. A missing grouping wrapper
+    # does not change its placement or make it belong to a nearby construction.
+    for node in list(root.iter()):
+        if excluded(node) or tag(node) not in {'text','g'} or node.get('data-label-kind','fixed')!='fixed':continue
+        if tag(node)=='g' and node.get('data-label-kind') is None:continue
+        ancestor=node
+        while ancestor is not None and ancestor.get('data-scene-object') is None:ancestor=parents.get(ancestor)
+        if ancestor is not None:continue
+        parent=parents.get(node)
+        if parent is None:continue
+        index=list(parent).index(node);scope=ET.Element(NS+'g',{'data-scene-object':'fixed'})
+        parent.remove(node);scope.append(node);parent.insert(index,scope)
+        parents[scope]=parent;parents[node]=scope;identity(scope)
     objects=[];object_nodes=set()
     for n in root.iter():
         motion=n.get('data-scene-object')
@@ -289,6 +302,13 @@ def lower_scene(svg, value, descriptors):
         limits=list(map(float,axis.get('data-axis-range').split()))
         if tag(axis)!='line' or len(limits)!=2 or not all(math.isfinite(v) for v in limits) or limits[1]<=limits[0]:
             raise ValueError('axis needs two increasing endpoint values')
+    axis_objects={object_of(axis) for axis in numeric_axes.values()}
+    for node in root.iter():
+        if (not excluded(node) and object_of(node) in axis_objects
+                and tag(node) in {'line','path','polyline'} and node.get('id') not in numeric_axes
+                and any(node.get(k) for k in ('marker-start','marker-end'))
+                and not node.get('data-axis-source')):
+            raise ValueError('axis displacement arrow has no numeric relationship')
     specs=[d for d in specs if not (d.get('kind')=='number_line_ticks' and d.get('target_id') in numeric_axes)]
     for n in list(root.iter()):
         axis_id=n.get('data-axis-source')

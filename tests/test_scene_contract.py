@@ -302,6 +302,23 @@ class SceneContractTests(unittest.TestCase):
             with self.subTest(raw=raw):self.assertEqual(point_template_pairs(raw,3,True),expected)
         with self.assertRaises(ValueError):point_template_pairs('M 0 0 Q 1 2 3 4 Z',3,True)
 
+    def test_untyped_axis_arrow_cannot_bypass_numeric_construction(self):
+        svg=drawing('<defs><marker id="arrow"><path d="M0 0 L6 3 L0 6 Z"/></marker></defs>'
+                    '<g id="object" data-scene-object="fixed"><line id="axis" x1="80" y1="240" x2="580" y2="240" data-axis-range="-5 5"/>'
+                    '<line id="floating" x1="100" y1="140" x2="130" y2="140" marker-end="url(#arrow)"/></g>')
+        with patch('ai.visuals.visual_planner.record_svg_stages'):
+            result=validate_visual_candidate({'show_visual':True,'svg':svg,'scene_layout':{'version':2}})
+        self.assertFalse(result['needs_visual']);self.assertIn('no numeric relationship',result['scene_layout_failure'])
+
+    def test_fixed_root_annotations_keep_their_own_frame_and_membership(self):
+        svg=drawing('<g id="solid" data-scene-object="fixed"><rect id="box" x="100" y="80" width="100" height="150"/></g>'
+                    '<text id="legend" x="55" y="330" data-label-kind="fixed">Whole stack</text>')
+        root,_=self.render(svg);node=root.find('.//*[@id="legend"]')
+        self.assertEqual((node.get('x'),node.get('y')),('55','330'))
+        parents={n:p for p in root.iter() for n in p}
+        self.assertEqual(parents[node].get('data-scene-object'),'fixed')
+        self.assertIsNot(parents[node],root.find('.//*[@id="solid"]'))
+
     def test_numeric_frame_compares_root_coordinates_and_correspondence_lines(self):
         svg=drawing('<g transform="translate(100 50)"><line id="axis" x1="0" y1="50" x2="300" y2="50"/>'
                     '<line id="t0" x1="20" y1="40" x2="20" y2="60"/><text id="l0">0</text></g>'

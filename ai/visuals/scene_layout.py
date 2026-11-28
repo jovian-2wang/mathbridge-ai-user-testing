@@ -74,7 +74,7 @@ Dependent guides must reference the final shape's x0/y0, x1/y1, ... attributes,
 not duplicate pre-construction coordinates. Known unequal angle values do not
 assert equality: use meaning=indicator for arcs identifying their corners,
 meaning=equality only for a given equal-angle fact.
-For a numeric axis, put data-axis-range="minimum maximum" on the axis LINE.
+For a one-dimensional number line, put data-axis-range="minimum maximum" on the axis LINE.
 Its actual two endpoints map to those values. Arrowheads are decorations; do
 not extend the mathematical line past that interval. Put data-axis-source="axis_id"
 and data-axis-value="number" on every tick LINE and plotted point CIRCLE.
@@ -83,6 +83,8 @@ and data-axis-delta="signed_change". The origin can be a valued point or tick,
 or a prior displacement whose END value is the next start. It already carries its value;
 the runtime derives both jump endpoints from that point and the shared scale.
 It preserves the authored perpendicular offset, colors and marker style.
+Every displacement arrow in that axis object must carry its numeric relation;
+untyped arrows are rejected, since their length cannot be checked as a value.
 Do not independently bind these members' coordinates with data-math-* or repeat
 number_line_ticks descriptors. Use local_geometry=[] if no other constructor
 is needed. A tick label uses kind=point, owner=its tick ID, vertices="1".
