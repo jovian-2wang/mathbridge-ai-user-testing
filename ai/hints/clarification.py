@@ -55,7 +55,12 @@ the complete clarified request, preserving the original givens and any request
 for a diagram unless the learner changed them; answer it in this same normal
 Tutor call. Do not ask the same question again. If a substantive ambiguity
 remains, ask only about that remaining ambiguity. Never invent missing facts.
-Without clarification_followup, clarified_request=null.
+On an ordinary follow-up that adds or corrects the goal, representation, scene,
+units or givens, use the same clarified_request field for the complete updated
+request. Keep the learner's explicit scene and drawing requirements; replace
+conditions they corrected. Tutor examples are not problem givens. Use null
+when the active request has not changed. This is part of this response, not
+another classification or generation call.
 """
 
 

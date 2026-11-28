@@ -63,31 +63,20 @@ class GeometryHandoffTests(unittest.TestCase):
             inputs=[dict(value='2/7',label='2/7',fill='blue'),dict(value='4/5',label='4/5',fill='orange')],
             minimum='0',maximum='1',orientation='horizontal',guides=True,label_positions=labels)
 
-    def test_compact_axis_uses_actual_content_bounds_and_explicit_label_positions(self):
-        svg='<svg viewBox="0 0 720 420"><g id="axis"/></svg>'
-        for labels in [None,[dict(x=220,y=180,anchor='middle',leader=True),dict(x=535,y=100,anchor='middle',leader=True)]]:
-            spec=self.axis(180 if labels else 90,labels)
-            plan=self.render(dict(show_visual=True,svg=svg,local_geometry=[spec]),problem_text='Place 2/7 and 4/5 from 0 to 1.')
-            self.assertTrue(plan['needs_visual'],plan)
-            root=ET.fromstring(plan['visual_data']['svg']);group=root.find(NS+'g')
-            axis=group.find(NS+'line');a,b=float(axis.get('x1')),float(axis.get('x2'))
-            dots=group.findall(NS+'circle')
-            for dot,q in zip(dots,[2/7,4/5]):self.assertAlmostEqual((float(dot.get('cx'))-a)/(b-a),q,places=7)
-            if labels:
-                leaders=group.findall(".//*[@data-axis-role='label-leader']");self.assertEqual(len(leaders),2)
-                for leader,dot in zip(leaders,dots):self.assertEqual(leader.get('x1'),dot.get('cx'))
-        invalid=self.render(dict(show_visual=True,svg=svg,local_geometry=[self.axis(15)]),problem_text='Place 2/7 and 4/5 from 0 to 1.')
-        self.assertEqual(invalid['failure_kind'],'layout')
+    def test_empty_axis_metadata_no_longer_selects_a_fixed_template(self):
+        plan=self.render(dict(show_visual=True,svg='<svg viewBox="0 0 720 420"><g id="axis"/></svg>',local_geometry=[self.axis()]),problem_text='Place 2/7 and 4/5 from 0 to 1.')
+        self.assertFalse(plan['needs_visual'])
+        self.assertTrue(plan['measurement_rejected'])
 
-    def test_measurement_does_not_drop_other_layout_descriptors_or_bindings(self):
-        svg='<svg viewBox="0 0 720 420"><g id="axis"/><text id="note" x="710" y="310">Note</text><line x1="0" y1="0" x2="0" y2="0" data-math-x1="axis_point_0.cx" data-math-y1="axis_point_0.cy" data-math-x2="note.x" data-math-y2="note.y"/></svg>'
+    def test_label_repair_preserves_authored_axis_and_external_bindings(self):
+        svg='<svg viewBox="0 0 720 420"><line id="axis" x1="70" y1="170" x2="650" y2="170" stroke="purple"/><text id="note" x="710" y="310">Note</text><line id="leader" x1="70" y1="170" x2="710" y2="310" data-math-x2="note.x" data-math-y2="note.y"/></svg>'
         layout=dict(kind='label_box_fit',target_id='note',label_box=dict(x=710,y=294,width=40,height=20),move_region=dict(x=500,y=275,width=170,height=60))
-        plan=self.render(dict(show_visual=True,svg=svg,local_geometry=[self.axis(),layout]),problem_text='Place 2/7 and 4/5 from 0 to 1.')
+        plan=self.render(dict(show_visual=True,svg=svg,local_geometry=[layout]))
         self.assertTrue(plan['needs_visual'],plan)
-        root=ET.fromstring(plan['visual_data']['svg']);label=root.find(NS+'text');line=root.find(NS+'line')
+        root=ET.fromstring(plan['visual_data']['svg']);label=root.find(NS+'text');line=root.find(".//*[@id='leader']")
         self.assertLess(float(label.get('x')),710)
         self.assertEqual(float(line.get('x2')),float(label.get('x')))
-        self.assertIn('label_box_fit:note',plan['local_repair_actions'])
+        self.assertEqual(root.find(".//*[@id='axis']").get('stroke'),'purple')
 
     def test_source_facts_reach_existing_repair_validation(self):
         from ai.visuals.tutor_visual_review import review_tutor_visual_candidate
@@ -101,15 +90,15 @@ class GeometryHandoffTests(unittest.TestCase):
         self.assertEqual(validate.call_count,2)
         for call in validate.call_args_list:self.assertEqual(call.kwargs['reference_context'],context)
 
-    def test_existing_repair_receives_the_completed_geometry_it_is_asked_to_fix(self):
+    def test_completed_geometry_reaches_measured_label_layout_without_model_repair(self):
         from ai.visuals.tutor_visual_review import review_tutor_visual_candidate
         raw=dict(show_visual=True,svg='<svg/>')
         completed=dict(needs_visual=True,visual_data={'svg':'<svg viewBox="0 0 200 100"><text x="199" y="30">Long label</text></svg>'},local_repair_diagnostics=[{'kind':'source_transform','status':'applied'}])
         with patch('ai.visuals.tutor_visual_review.validate_visual_candidate',return_value=completed),patch('ai.visuals.tutor_visual_review.presentation_issues',return_value=['text_out_of_bounds:label']),patch('ai.visuals.tutor_visual_review._repair',return_value=raw) as repair,patch.dict('os.environ',{'OPENAI_API_KEY':'test'}):
-            review_tutor_visual_candidate(raw)
-        self.assertEqual(repair.call_count,1)
-        self.assertEqual(repair.call_args.args[0]['completed_svg'],completed['visual_data']['svg'])
-        self.assertEqual(repair.call_args.args[0]['svg'],raw['svg'])
+            result=review_tutor_visual_candidate(raw)
+        repair.assert_not_called()
+        self.assertEqual(result['visual_data'],completed['visual_data'])
+        self.assertEqual(result['visual_review']['browser_layout_checks'],['text_out_of_bounds:label'])
 
     def test_reviewed_source_copy_is_required_and_survives_wire_normalization(self):
         from ai.hints.tutor_chain import _tutor_response_format
@@ -125,18 +114,11 @@ class GeometryHandoffTests(unittest.TestCase):
             normalized=_normalize_tutor_visual_candidate({'show_visual':True,'svg':'<svg/>','reference_transforms':[spec],'local_geometry':[]})
         self.assertEqual(normalized['local_geometry'],[spec])
 
-    def test_endpoint_annotations_are_not_duplicated_and_fit_without_moving_values(self):
+    def test_endpoint_metadata_cannot_fabricate_missing_axis_or_labels(self):
         spec=self.axis(170)
         spec['inputs'] += [dict(value='0',label='0',fill='gray'),dict(value='1',label='1',fill='gray')]
-        spec['label_positions']=[dict(x=220,y=60,anchor='middle',leader=True),dict(x=530,y=160,anchor='middle',leader=True),
-                                 dict(x=20,y=90,anchor='middle',leader=False),dict(x=700,y=220,anchor='middle',leader=False)]
-        plan=self.render(dict(show_visual=True,svg='<svg viewBox="0 0 720 420"><g id="axis"/></svg>',local_geometry=[spec]),
-                         problem_text='Place 2/7 and 4/5 from 0 to 1.')
-        self.assertTrue(plan['needs_visual'],plan)
-        root=ET.fromstring(plan['visual_data']['svg']);texts=root.findall('.//'+NS+'text')
-        self.assertEqual([n.text for n in texts].count('0'),1)
-        self.assertEqual([n.text for n in texts].count('1'),1)
-        for n in texts:self.assertGreaterEqual(float(n.get('y'))-16,70)
+        plan=self.render(dict(show_visual=True,svg='<svg viewBox="0 0 720 420"><g id="axis"/></svg>',local_geometry=[spec]),problem_text='Place 2/7 and 4/5 from 0 to 1.')
+        self.assertFalse(plan['needs_visual'])
 
     def test_authored_path_layout_is_preserved_while_source_angles_are_exact(self):
         from ai.visuals.geometry_handoff import shape_vertices
@@ -186,15 +168,12 @@ class GeometryHandoffTests(unittest.TestCase):
         self.assertIsNotNone(_interior_weights(center,points[0]))
         self.assertAlmostEqual(float(root[-2].get('cx')),points[0][0][0],places=7)
 
-    def test_populated_measurement_owner_preserves_axis_layout_and_external_connectors(self):
-        spec=self.axis(170);spec['box']=dict(x=40,y=70,width=620,height=170)
-        svg='<svg viewBox="0 0 720 420"><g id="axis" data-mathbridge-measure="axis_marks"><line x1="90" y1="150" x2="610" y2="150"/><line x1="238.571428571" y1="150" x2="238.571428571" y2="310" stroke="purple" id="connector"/></g><rect x="90" y="310" width="520" height="25" fill="orange"/></svg>'
+    def test_incomplete_axis_does_not_silently_gain_missing_points(self):
+        svg='<svg viewBox="0 0 720 420"><line id="axis" x1="90" y1="150" x2="610" y2="150"/><line x1="238.571428571" y1="150" x2="238.571428571" y2="310" stroke="purple" id="connector"/></svg>'
+        spec=self.axis(170)
         plan=self.render(dict(show_visual=True,svg=svg,local_geometry=[spec]),problem_text='Place 2/7 and 4/5 from 0 to 1.')
-        self.assertTrue(plan['needs_visual'],plan)
-        root=ET.fromstring(plan['visual_data']['svg']);axis=root.find(NS+'g');line=axis[0]
-        self.assertEqual(float(line.get('x1')),90);self.assertEqual(float(line.get('x2')),610)
-        self.assertEqual(len(root.findall(".//*[@id='connector']")),1)
-        self.assertEqual(root.find(".//*[@id='connector']").get('stroke'),'purple')
+        self.assertFalse(plan['needs_visual'])
+
 
 
 if __name__=='__main__':unittest.main()

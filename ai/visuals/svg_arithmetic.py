@@ -124,7 +124,7 @@ def _constrain_variables(raw, definitions, initial, reference):
     return names, len(constraints)
 
 
-def apply_arithmetic(svg):
+def apply_arithmetic(svg, *, target_ids=None):
     """Resolve one atomic set of coordinate bindings; retain all other attributes."""
     if 'data-math-' not in svg:
         return svg, []
@@ -218,9 +218,16 @@ def apply_arithmetic(svg):
             cache.clear()
         changes = []
         for el in root.iter():
+            if target_ids is not None and el.get("id") not in target_ids:
+                continue
             for key, expression in el.attrib.items():
                 if not key.startswith('data-math-') or key in {'data-math-vars', 'data-math-constraints'}: continue
                 attribute = key[len('data-math-'):]
+                # Non-coordinate annotations are metadata, not failed geometry.
+                # Attribute ownership is defined by this vocabulary, never by
+                # an unrestricted shared prefix such as data-math-title.
+                if attribute not in numeric | {'d', 'points', 'transform'}:
+                    continue
                 if attribute in numeric:
                     value = coordinate(el, attribute)
                     if attribute in {'r','rx','ry','width','height'} and value < 0:
@@ -245,6 +252,17 @@ def apply_arithmetic(svg):
                         raise ValueError('invalid bound path')
                 else:
                     raise ValueError('non-geometric binding')
+                if el.tag.rsplit('}',1)[-1] == 'line' and attribute in {'x','y'}:
+                    # A line has endpoint coordinates, not a rendered x/y.
+                    # Accept an unambiguous shared-coordinate binding only;
+                    # never flatten a sloping segment or override explicit ends.
+                    ends=[attribute+'1',attribute+'2']
+                    if (any(el.get('data-math-'+end) is not None for end in ends)
+                            or abs(float(el.get(ends[0]))-float(el.get(ends[1])))>1e-9):
+                        raise ValueError('ambiguous line coordinate binding')
+                    for end in ends:
+                        if el.get(end)!=replacement:changes.append((el,end,replacement))
+                    continue
                 if el.get(attribute) != replacement:
                     changes.append((el, attribute, replacement))
         if len(changes) > 2000: raise ValueError('too many bindings')

@@ -55,15 +55,18 @@ def test_numeric_tokens_work_in_chinese_without_extracting_identifier_digits(tex
     assert [m.group() for m in LITERAL.finditer(text)]==expected
 
 
-def test_saved_chinese_axis_places_points_using_the_actual_shared_scale():
-    result=render(CASES[1]);assert result['needs_visual'],result
-    group=ET.fromstring(result['visual_data']['svg']).find(NS+'g')
-    axis=group.find(NS+'line');left=float(axis.get('x1'));length=float(axis.get('x2'))-left
-    values=[0,2/7,4/5,1]
-    assert [(float(n.get('cx'))-left)/length for n in group.findall(NS+'circle')]==pytest.approx(values)
-    labels={n.text:n for n in group.findall(NS+'text')}
-    assert float(labels['0'].get('x'))==pytest.approx(left)
-    assert float(labels['1'].get('x'))==pytest.approx(left+length)
+def test_saved_empty_axis_owner_is_retired_in_favour_of_authored_svg():
+    result=render(CASES[1])
+    assert not result['needs_visual']
+    assert result['measurement_rejected']
+
+
+def test_authored_axis_numeric_labels_accept_units_without_moving_values():
+    case=copy.deepcopy(CASES[2])
+    for value in ('2/7','4/5','0','1'):
+        case['payload']['svg']=case['payload']['svg'].replace('>'+value+'</text>', '>'+value+' laps</text>')
+    result=render(case)
+    assert result['needs_visual'],result
 
 
 def test_saved_line_owner_preserves_existing_axis_style_and_all_elements():

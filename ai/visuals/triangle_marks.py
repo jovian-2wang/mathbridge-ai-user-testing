@@ -1,6 +1,7 @@
 """Complete one explicitly owned triangle; marks follow its actual vertices."""
 import math
 import re
+from copy import deepcopy
 from xml.etree import ElementTree as ET
 
 NS = '{http://www.w3.org/2000/svg}'
@@ -14,11 +15,11 @@ def complete_triangle(group, spec, viewbox):
         # while supplying its local owner again. Replace only that pure shape
         # and its marks, never labels, dimensions, or measured source figures.
         allowed = {NS + tag for tag in ('polygon', 'path', 'line', 'polyline')}
-        if (spec.get('construction') not in ('equilateral', 'isosceles', 'right', 'angles')
+        if ((spec.get('construction') or 'from_vertices') not in ('from_vertices', 'equilateral', 'isosceles', 'right', 'angles')
                 or sum(child.tag == NS+'polygon' for child in group) != 1
                 or any(child.tag not in allowed or len(child)
                        or (child.text or '').strip() or (child.tail or '').strip()
-                       or any(key in child.attrib for key in ('id', 'transform', 'data-measurement'))
+                       or any(key in child.attrib for key in ('transform', 'data-measurement'))
                        for child in group)):
             raise ValueError('triangle owner contains unsupported or measured content')
 
@@ -39,6 +40,15 @@ def complete_triangle(group, spec, viewbox):
     if len(pts) != 3:
         raise ValueError('three vertices required')
     construction = spec.get('construction') or 'from_vertices'
+    authored = next((e for e in group if e.tag == NS+'polygon'), None)
+    if construction == 'from_vertices' and authored is not None:
+        # Arithmetic has already resolved the authored boundary. A duplicate
+        # descriptor may still carry its pre-repair coordinates; marks must
+        # follow the actual owner, not restore those stale coordinates.
+        values = [number(v) for v in re.split(r'[\s,]+', authored.get('points','').strip())]
+        if len(values) != 6:
+            raise ValueError('three authored vertices required')
+        pts = list(zip(values[::2], values[1::2]))
     if construction != 'from_vertices':
         # Explicit schematic construction only; never guess a shape from text
         # or silently adjust vertices of a supplied measured figure.
@@ -181,6 +191,8 @@ def complete_triangle(group, spec, viewbox):
         return node
     el('polygon', points=' '.join(f'{x:g},{y:g}' for x,y in pts), fill=fill,
        stroke='#263E4B', stroke_width=2.5)
+    if authored is not None and construction == 'from_vertices':
+        children[0] = deepcopy(authored)
     for mark in angle_marks:
         i=index(mark['vertex']); v=pts[i]; u,w=legs[i]
         radius=min(number(mark['radius']),min(lengths[i],lengths[(i-1)%3])*.18)
@@ -206,4 +218,20 @@ def complete_triangle(group, spec, viewbox):
             mid=((a[0]+b[0])/2+shift*u[0],(a[1]+b[1])/2+shift*u[1])
             el('line',x1=mid[0]-5*n[0],y1=mid[1]-5*n[1],
                x2=mid[0]+5*n[0],y2=mid[1]+5*n[1],stroke='#15803D',stroke_width=2.5)
+    if authored is not None and construction == 'from_vertices':
+        # Repair only coordinates of owned marks. Preserve their authored
+        # paint and IDs; newly required marks inherit the boundary's stroke.
+        old_marks = [e for e in group if e is not authored]
+        for mark in children[1:]:
+            donor = next((e for e in old_marks if e.tag == mark.tag), authored)
+            if donor is not authored:
+                old_marks.remove(donor)
+            for key in list(mark.attrib):
+                if key.startswith('stroke'):
+                    del mark.attrib[key]
+            for key, value in donor.attrib.items():
+                if key.startswith('stroke') or key in ('opacity', 'style', 'class'):
+                    mark.set(key, value)
+            if donor is not authored and donor.get('id'):
+                mark.set('id', donor.get('id'))
     group[:] = children

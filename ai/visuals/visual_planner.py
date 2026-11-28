@@ -852,7 +852,7 @@ def _draw_prism_layers(group, viewbox, count, height, grid=None):
     group[:] = layers
 
 
-def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[str, list[str]]:
+def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_owners=True) -> tuple[str, list[str]]:
     """Complete explicitly identified geometry only; never infer meaning from paths.
 
     Invalid/missing metadata leaves the original image intact. Bounds here apply
@@ -911,7 +911,7 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
     # (e.g. a blank hundredths grid). Never infer units from chart backgrounds.
     claimed = {s.get('target_id') for s in specs if isinstance(s,dict) and isinstance(s.get('target_id'),str)}
     for ident,nodes in by_id.items():
-        if ident not in claimed and len(nodes) == 1 and nodes[0].get('data-countable-grid') == 'true':
+        if infer_owners and ident not in claimed and len(nodes) == 1 and nodes[0].get('data-countable-grid') == 'true':
             specs.append({'kind':'countable_grid', 'target_id':ident})
     comparisons = {}
     for item in specs[:12]:
@@ -955,7 +955,7 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
     object_boxes = {}
     actions = []
     for group in root.iter(ns+'g'):
-        if group.get('data-layer-count') is None or group.get('id') in claimed:
+        if not infer_owners or group.get('data-layer-count') is None or group.get('id') in claimed:
             continue
         try:
             _draw_prism_layers(group, (vx, vy, vw, vh), int(group.get('data-layer-count')),
@@ -981,19 +981,17 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
                 from ai.visuals.triangle_marks import complete_triangle
                 node = nodes[0]
                 if node.tag == ns+'polygon' and (spec.get('construction') or 'from_vertices') == 'from_vertices':
-                    # Accept the same explicit owner when the model names the
-                    # polygon instead of an empty group. Require identical
-                    # measured vertices before adapting; never infer geometry.
-                    values = [float(v) for v in node.get('points','').replace(',',' ').split()]
-                    expected = [float(p[k]) for p in spec['vertices'] for k in ('x','y')]
-                    if len(values)!=6 or len(expected)!=6 or not all(map(math.isfinite,values+expected)) or any(abs(a-b)>1e-6 for a,b in zip(values,expected)):
-                        raise ValueError('polygon owner does not match supplied vertices')
-                    group=ElementTree.Element(ns+'g',{'id':ident})
+                    # Keep the polygon ID and arithmetic bindings on the
+                    # polygon. Wrapping must not transfer them to a group.
+                    import copy
+                    group=ElementTree.Element(ns+'g',{'id':ident+'-marks'})
+                    group.append(copy.deepcopy(node))
                     complete_triangle(group, spec, (vx,vy,vw,vh))
+                    group.attrib.pop('id')
                     parent=next((p for p in root.iter() if node in list(p)),None)
                     if parent is None:raise ValueError('triangle owner has no parent')
                     at=list(parent).index(node);parent.remove(node);parent.insert(at,group)
-                    by_id[ident]=[group]
+                    by_id[ident]=[group.find(ns+'polygon')]
                 elif node.tag == ns+'g':
                     complete_triangle(node, spec, (vx,vy,vw,vh))
                 else:
@@ -1533,79 +1531,13 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
         try:
             kind = spec.get('kind')
             if kind == 'fraction_circle':
-                if any(el.tag.rsplit('}',1)[-1] not in {'g','path','line','circle'}
-                       or any(k in el.attrib for k in ('transform','style','class','clip-path','mask','filter'))
-                       for el in target.iter()):
-                    raise ValueError('fraction_group_contains_unowned_content')
-                n = integer(spec, 'numerator'); d = integer(spec, 'denominator', 1, 24)
-                if n > d:
-                    continue
-                cx, cy, radius = (number(spec,k) for k in ('cx','cy','r'))
-                fill = color(spec)
-                stroke = target.get('stroke', '#2D3748')
-                stroke_width = number({'v': target.get('stroke-width', '2')}, 'v')
-                if radius <= 0 or stroke_width < 0:
-                    raise ValueError('invalid_fraction_radius_or_stroke')
-                pad = max(2, stroke_width/2)
-                bounds(cx-radius-pad, cy-radius-pad, 2*(radius+pad), 2*(radius+pad))
-                # Counts do not encode which slices the Tutor chose. A full
-                # sector drawing owns its angular positions, fills and labels.
-                wedges = [el for el in target.iter() if el.tag.rsplit('}',1)[-1] == 'path']
-                if len(wedges) == d:
-                    record.update(status='unchanged', reason='existing_sector_positions_preserved')
-                    continue
-                start_angle = -math.pi/2
-                selected = None
-                if wedges:
-                    # A partial overlay can be completed only if its painted
-                    # wedges identify distinct slots of one equal-angle grid.
-                    # Do not infer positions from document order, IDs or prose.
-                    if len(wedges) != n or any(el.get('fill','').lower() != fill.lower() for el in wedges):
-                        raise ValueError('unmapped_sector_paint_preserved')
-                    num = r'([-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?)'
-                    sep = r'[\s,]*'
-                    pattern = sep.join(['M',num,num,'L',num,num,'A',num,num,num,'([01])','([01])',num,num,'[zZ]'])
-                    step = math.tau/d
-                    selected = set()
-                    # An outline at the declared centre independently anchors
-                    # a wedge whose move-to accidentally names a rim point.
-                    outlines = [el for el in target.iter() if el.tag.rsplit('}',1)[-1] == 'circle']
-                    anchored = len(outlines) == 1 and all(
-                        math.isclose(number(outlines[0].attrib,k),v,abs_tol=.01)
-                        for k,v in (('cx',cx),('cy',cy),('r',radius)))
-                    for el in wedges:
-                        match = re.fullmatch(pattern, el.get('d','').strip())
-                        if not match:
-                            raise ValueError('unmapped_sector_path_preserved')
-                        ox,oy,sx,sy,rx,ry,_,large,sweep,ex,ey = map(float,match.groups())
-                        tol = max(.02, radius*.003)
-                        snap = min(step/4, .2)
-                        if ((max(abs(ox-cx),abs(oy-cy)) > tol
-                                 and not (anchored and abs(math.hypot(ox-cx,oy-cy)-radius) <= tol))
-                                or max(abs(rx-radius),abs(ry-radius)) > tol
-                                or max(abs(math.hypot(sx-cx,sy-cy)-radius),abs(math.hypot(ex-cx,ey-cy)-radius)) > max(tol,radius*snap)
-                                or (large and d != 2)):
-                            raise ValueError('unmapped_sector_geometry_preserved')
-                        a,b = math.atan2(sy-cy,sx-cx),math.atan2(ey-cy,ex-cx)
-                        if not sweep: a,b = b,a
-                        if abs((b-a) % math.tau-step) > 2*snap:
-                            raise ValueError('unmapped_sector_span_preserved')
-                        if not selected: start_angle = a
-                        slot = round((a-start_angle)/step)
-                        end_error = math.remainder(b-start_angle-(slot+1)*step, math.tau)
-                        if max(abs(a-start_angle-slot*step),abs(end_error)) > snap or slot % d in selected:
-                            raise ValueError('unmapped_sector_grid_preserved')
-                        selected.add(slot % d)
-                if d == 1:
-                    add('circle', cx=cx, cy=cy, r=radius, fill=fill if n else '#FFFFFF', stroke=stroke, stroke_width=stroke_width)
-                else:
-                    for i in range(d):
-                        a = start_angle + i*2*math.pi/d; b = a+2*math.pi/d
-                        x1,y1 = cx+radius*math.cos(a),cy+radius*math.sin(a)
-                        x2,y2 = cx+radius*math.cos(b),cy+radius*math.sin(b)
-                        path=f'M {cx:g} {cy:g} L {x1:g} {y1:g} A {radius:g} {radius:g} 0 0 1 {x2:g} {y2:g} Z'
-                        shaded = i in selected if selected is not None else i<n
-                        add('path', d=path, fill=fill if shaded else '#FFFFFF', stroke=stroke, stroke_width=stroke_width)
+                from ai.visuals.fraction_geometry import repair_fraction_circle
+                changed = repair_fraction_circle(target, spec)
+                if changed:
+                    actions.append(f'{kind}:{ident}')
+                    used.add(ident)
+                record.update(status='applied' if changed else 'unchanged', reason='circular_fraction_geometry')
+                continue
             elif kind == 'ratio_tape':
                 x,y,u,h,gap=(number(spec,k) for k in ('x','y','unit_width','height','gap'))
                 if min(u,h) <= 0 or gap < 0:
@@ -1996,19 +1928,36 @@ def validate_visual_candidate(
     normalized_svg = svg
     diagnostics = []
     descriptors = payload.get("local_geometry") or []
+    from ai.visuals.scene_layout import prepare_scene, finish_scene
+    try:
+        scene = prepare_scene(svg, payload.get('scene_layout'), descriptors)
+    except (ValueError, TypeError, KeyError, IndexError, ElementTree.ParseError) as exc:
+        return {**_safe_no_visual('Scene ownership: '+str(exc)), 'geometry_rejected': True,
+                'failure_kind': 'handoff', 'scene_layout_failure': str(exc)}
     from ai.visuals.geometry_handoff import apply_source_transforms
     try:
         svg, source_diagnostics = apply_source_transforms(
-            svg, descriptors, ((reference_context or {}).get('base') or {}).get('reference_points') or {})
+            svg, descriptors, ((reference_context or {}).get('base') or {}).get('reference_points') or {},
+            follow_unbound_dependents=scene is None)
         diagnostics.extend(source_diagnostics)
     except (ValueError,TypeError,KeyError,IndexError,ElementTree.ParseError) as exc:
         return {**_safe_no_visual('Source geometry handoff: '+str(exc)),
                 'local_repair_diagnostics':[{'kind':'source_transform','status':'invalid','reason':str(exc)}]}
     from ai.visuals.svg_arithmetic import apply_arithmetic
-    arithmetic_svg, arithmetic_diagnostics = apply_arithmetic(svg)
-    diagnostics.extend(arithmetic_diagnostics)
+    scene_actions = []
+    if scene is not None:
+        from ai.visuals.scene_layout import complete_scene_geometry
+        try:
+            arithmetic_svg, scene_actions = complete_scene_geometry(svg, descriptors, _complete_local_geometry, diagnostics)
+        except (ValueError, TypeError, KeyError, IndexError, ElementTree.ParseError) as exc:
+            return {**_safe_no_visual('Scene geometry: '+str(exc)), 'geometry_rejected': True,
+                    'failure_kind': 'handoff', 'scene_layout_failure': str(exc),
+                    'local_repair_diagnostics': diagnostics}
+    else:
+        arithmetic_svg, arithmetic_diagnostics = apply_arithmetic(svg)
+        diagnostics.extend(arithmetic_diagnostics)
     from ai.visuals.measured_diagrams import KINDS
-    from ai.visuals.measured_diagrams import complete_measurement
+    from ai.visuals.measured_diagrams import verify_measurement
     from ai.visuals.measured_diagrams import DrawingLayoutError
     from ai.visuals.measured_diagrams import DrawingHandoffError
     measured = [item for item in descriptors if isinstance(item, dict) and item.get("kind") in KINDS]
@@ -2018,7 +1967,7 @@ def validate_visual_candidate(
         try:
             if len(measured) != 1:
                 raise ValueError("one scoped measurement descriptor is required")
-            repaired, fingerprint = complete_measurement(arithmetic_svg, measured[0], problem_text, previous_measurement)
+            repaired, fingerprint = verify_measurement(arithmetic_svg, measured[0], problem_text, previous_measurement)
             normalized["measurement"] = fingerprint
             actions = [measured[0]["kind"]]
             diagnostics.append({"kind": actions[0], "status": "applied"})
@@ -2026,19 +1975,21 @@ def validate_visual_candidate(
             # descriptors from the same response. Resolve generated anchors first.
 
         except (TypeError, ValueError, KeyError, ArithmeticError, ElementTree.ParseError) as exc:
-            record_svg_stages({"candidate_input": svg}, outcome="measurement_rejected", reason=str(exc))
+            record_svg_stages({"candidate_input": svg, "after_shared_arithmetic": arithmetic_svg}, outcome="measurement_rejected", reason=str(exc), local_geometry=descriptors, problem_text=problem_text, local_repair_diagnostics=diagnostics)
             return {**_safe_no_visual(str(exc)), "measurement_rejected": True,
                     'failure_kind': ('layout' if isinstance(exc,DrawingLayoutError) else
                                      'handoff' if isinstance(exc,DrawingHandoffError) else 'mathematics')}
     else:
-        repaired, actions = arithmetic_svg, []
-    repaired, binding_diagnostics = apply_arithmetic(repaired)
-    diagnostics.extend(binding_diagnostics)
+        repaired, actions = arithmetic_svg, list(scene_actions)
+    if scene is None:
+        repaired, binding_diagnostics = apply_arithmetic(repaired)
+        diagnostics.extend(binding_diagnostics)
     before_layout=ElementTree.fromstring(repaired)
     label_ids={s.get('target_id') for s in layout_specs if s.get('kind') in label_kinds}
     before_positions={n.get('id'):(n.get('x'),n.get('y')) for n in before_layout.iter() if n.get('id') in label_ids}
-    repaired,layout_actions=_complete_local_geometry(repaired,layout_specs,diagnostics)
-    actions.extend(layout_actions)
+    if scene is None:
+        repaired,layout_actions=_complete_local_geometry(repaired,layout_specs,diagnostics)
+        actions.extend(layout_actions)
     # A declared geometry owner must not be reported as a successful diagram
     # when completion left it empty. Preserve populated originals on optional
     # repair failure; do not confuse those with a never-constructed scene.
@@ -2054,6 +2005,7 @@ def validate_visual_candidate(
                                 {'rect', 'circle', 'ellipse', 'line', 'path', 'polygon', 'polyline', 'image', 'use'}
                                 for child in n.iter() if child is not n)]
     if empty_owners:
+        record_svg_stages({'candidate_input': str(payload.get('svg') or ''), 'after_local_repair': repaired}, outcome='geometry_rejected', local_geometry=descriptors, local_repair_diagnostics=diagnostics, empty_geometry_owners=empty_owners)
         return {**_safe_no_visual('Declared geometry was not completed.'),
                 'geometry_rejected': True, 'failure_kind': 'handoff',
                 'local_repair_diagnostics': diagnostics, 'empty_geometry_owners': empty_owners}
@@ -2077,6 +2029,22 @@ def validate_visual_candidate(
         print('[TUTOR_TRIANGLE_REJECTED]', json.dumps(diagnostics), flush=True)
         return {**_safe_no_visual("Triangle markings did not match the supplied geometry."),
                 'local_repair_diagnostics': diagnostics}
+    if scene is not None:
+        # A declared relation cannot silently degrade into an unverified literal
+        # diagram. This path makes no model retry and no guessed ownership repair.
+        failed = [d for d in diagnostics if d.get('status') in {'invalid', 'skipped'}]
+        if failed:
+            return {**_safe_no_visual('Scene geometry could not be completed.'),
+                    'geometry_rejected': True, 'failure_kind': 'handoff',
+                    'local_repair_diagnostics': diagnostics}
+        try:
+            repaired = finish_scene(repaired, scene)
+        except (ValueError, TypeError, KeyError, IndexError, ElementTree.ParseError) as exc:
+            return {**_safe_no_visual('Scene anchors: '+str(exc)), 'geometry_rejected': True,
+                    'failure_kind': 'handoff', 'scene_layout_failure': str(exc)}
+        normalized['scene_layout_status'] = 'pending_browser_measurement'
+    else:
+        normalized['scene_layout_status'] = 'unverified_legacy'
     normalized["visual_data"]["svg"] = _clean_svg(repaired)
     if not normalized["visual_data"]["svg"]:
         return _safe_no_visual("Completed SVG could not be normalized for display.")

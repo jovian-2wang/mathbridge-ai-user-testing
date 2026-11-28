@@ -472,7 +472,7 @@ def _is_explicit_visual_request(text: str) -> bool:
         r"\bplot\b",
         r"\bgraph\b",
         r"\bdiagram\b",
-        r"\bdraw\b",
+        r"\b(?:draw|redraw)\b",
         r"\bvisual(?:ize|ization)?\b",
         r"\bpicture\b",
         r"\bnumber line\b",
@@ -4719,143 +4719,9 @@ def _fast_signals_from_turn(
 
 
 def _svg_label_layout_script() -> str:
-    """Measured, bounded label-only repair inside the existing SVG iframe.
-
-    SVG text metrics are known here, after fonts load. Do not estimate them in
-    Python, move mathematical geometry, hide a figure, or request a new SVG.
-    """
-    return r'''<script>
-(() => {
-  function placeLabels() {
-    const svg = document.querySelector('svg[data-mathbridge-diagram], body > svg');
-    if (!svg || !svg.viewBox.baseVal.width) return;
-    const view = svg.viewBox.baseVal, inverse = svg.getCTM().inverse();
-    const matrix = el => inverse.multiply(el.getCTM());
-    const point = (m,x,y) => ({x:m.a*x+m.c*y+m.e,y:m.b*x+m.d*y+m.f});
-    const box = el => {
-      const b=el.getBBox(),m=matrix(el);
-      const p=[point(m,b.x,b.y),point(m,b.x+b.width,b.y),point(m,b.x,b.y+b.height),point(m,b.x+b.width,b.y+b.height)];
-      const x=Math.min(...p.map(v=>v.x)),y=Math.min(...p.map(v=>v.y));
-      return {x,y,w:Math.max(...p.map(v=>v.x))-x,h:Math.max(...p.map(v=>v.y))-y};
-    };
-    const overlaps=(a,b,g=2)=>a.x<b.x+b.w+g&&b.x<a.x+a.w+g&&a.y<b.y+b.h+g&&b.y<a.y+a.h+g;
-    const inside=b=>b.x>=view.x+2&&b.y>=view.y+2&&b.x+b.w<=view.x+view.width-2&&b.y+b.h<=view.y+view.height-2;
-    // Exact line/box clipping, not overlap with a filled shape's bounding box.
-    const crosses=(b,p,q)=>{
-      let lo=0,hi=1,dx=q.x-p.x,dy=q.y-p.y;
-      const a=[-dx,dx,-dy,dy],z=[p.x-b.x,b.x+b.w-p.x,p.y-b.y,b.y+b.h-p.y];
-      for(let i=0;i<4;i++) {
-        if(Math.abs(a[i])<1e-9){if(z[i]<0)return false;continue;}
-        const t=z[i]/a[i];if(a[i]<0)lo=Math.max(lo,t);else hi=Math.min(hi,t);
-        if(lo>hi)return false;
-      }return true;
-    };
-    const texts=[...svg.querySelectorAll('text')];
-    if(texts.length>80)return;
-    const labels=texts.map(el=>({el,b:box(el)}));
-    // Find aligned strips made of adjacent equal cells. Exclude captions,
-    // colour keys and labels inside cells from row-label placement.
-    const strips = [];
-    if (svg.hasAttribute('data-mathbridge-fraction-comparison')) {
-      const rows = [];
-      for (const el of svg.querySelectorAll('rect')) {
-        const m=matrix(el), style=getComputedStyle(el);
-        if (Math.abs(m.b)+Math.abs(m.c)>1e-6 || style.display==='none' || style.visibility==='hidden') continue;
-        const b=box(el);
-        if (!(b.w>0 && b.h>0) || b.w>=view.width) continue;
-        let row=rows.find(r=>Math.abs(r.y-b.y)<.5 && Math.abs(r.h-b.h)<.5 && Math.abs(r.w-b.w)<.5);
-        if (!row) { row={...b,cells:[]}; rows.push(row); }
-        row.cells.push(b);
-      }
-      const runs=[];
-      for (const row of rows) {
-        let run;
-        for (const cell of row.cells.sort((a,b)=>a.x-b.x)) {
-          if (!run || Math.abs(run.x+run.w-cell.x)>1) {
-            run={...cell,count:1}; runs.push(run);
-          } else { run.w=cell.x+cell.w-run.x; run.count++; }
-        }
-      }
-      for (const r of runs) if (r.count>1 && runs.some(o=>o!==r && o.count===r.count
-          && Math.abs(o.x-r.x)<1 && Math.abs(o.w-r.w)<1 && Math.abs(o.y-r.y)>=r.h-1)) strips.push(r);
-    }
-    // Only explicitly owned counting circles are obstacles for this repair.
-    // Coordinate points, fraction sectors and decorative circles are excluded.
-    const circles=[];
-    for(const el of svg.querySelectorAll('g[data-mathbridge-counted-circles="true"] > circle')) {
-      const m=matrix(el),b=box(el),style=getComputedStyle(el);
-      if(Math.abs(m.b)>1e-6||Math.abs(m.c)>1e-6||style.display==='none'||style.visibility==='hidden')continue;
-      const stroke=style.stroke==='none'?0:parseFloat(style.strokeWidth)||0;
-      const rx=b.w/2+stroke*Math.abs(m.a)/2+2,ry=b.h/2+stroke*Math.abs(m.d)/2+2;
-      if(rx>0&&ry>0)circles.push({x:b.x+b.w/2,y:b.y+b.h/2,rx,ry});
-    }
-    const hitsCircle=(b,c)=>((c.x-Math.max(b.x,Math.min(c.x,b.x+b.w)))/c.rx)**2+
-      ((c.y-Math.max(b.y,Math.min(c.y,b.y+b.h)))/c.ry)**2<1;
-    const edges=[];
-    for(const el of svg.querySelectorAll('polygon,polyline,line')) {
-      if(getComputedStyle(el).stroke==='none')continue;
-      const m=matrix(el);
-      if(el.tagName==='line') {
-        const p=point(m,el.x1.baseVal.value,el.y1.baseVal.value),q=point(m,el.x2.baseVal.value,el.y2.baseVal.value);
-        // Axes/grid lines pass under labels intentionally. Never shift their
-        // tick values to escape a coordinate grid.
-        if(Math.abs(p.x-q.x)>1e-6&&Math.abs(p.y-q.y)>1e-6)edges.push([p,q]);
-      }else{
-        const pts=Array.from({length:el.points.numberOfItems},(_,i)=>{const p=el.points.getItem(i);return point(m,p.x,p.y);});
-        for(let i=1;i<pts.length;i++)edges.push([pts[i-1],pts[i]]);
-        if(el.tagName==='polygon'&&pts.length)edges.push([pts[pts.length-1],pts[0]]);
-      }
-    }
-    if(edges.length>240)return;
-    for(const label of labels) {
-      const {el,b}=label,text=(el.textContent||'').trim();
-      if(text.length<2||/^[\s\d.+\-−/:%(),]+$/.test(text)||el.dataset.layout==='fixed'||el.dataset.localLabelShift)continue;
-      const midY=b.y+b.h/2, midX=b.x+b.w/2;
-      const row=strips.find(r=>midY>=r.y && midY<=r.y+r.h && (midX<r.x || midX>r.x+r.w));
-      const gap=Math.max(3,b.h*.24);
-      const fitsRow=c=>!row || (c.x>=view.x+gap && c.x+c.w<=view.x+view.width-gap
-        && !strips.some(r=>overlaps(c,r,gap)));
-      const clear=c=>inside(c)&&fitsRow(c)&&!labels.some(other=>other!==label&&overlaps(c,other.b))&&!edges.some(([p,q])=>crosses(c,p,q))&&!circles.some(ball=>hitsCircle(c,ball));
-      if(clear(b))continue;
-      const font=parseFloat(getComputedStyle(el).fontSize),m=matrix(el);
-      const step=font*Math.max(Math.hypot(m.a,m.b),Math.hypot(m.c,m.d));
-      if(!Number.isFinite(step)||step<=0)continue;
-      const limit=2*step,offsets=[0,-step/2,step/2,-step,step,-limit,limit];
-      const candidates=[];
-      for(const dx of offsets)for(const dy of offsets)candidates.push({x:b.x+dx,y:b.y+dy,w:b.w,h:b.h});
-      for(const c of circles)if(hitsCircle(b,c)) {
-        candidates.push({x:c.x-c.rx-b.w,y:b.y,w:b.w,h:b.h},{x:c.x+c.rx,y:b.y,w:b.w,h:b.h},
-          {x:b.x,y:c.y-c.ry-b.h,w:b.w,h:b.h},{x:b.x,y:c.y+c.ry,w:b.w,h:b.h});
-      }
-      for(const other of labels)if(other!==label&&overlaps(b,other.b)) {
-        const o=other.b;
-        candidates.push({x:b.x,y:o.y-b.h-3,w:b.w,h:b.h},{x:b.x,y:o.y+o.h+3,w:b.w,h:b.h},
-          {x:o.x-b.w-3,y:b.y,w:b.w,h:b.h},{x:o.x+o.w+3,y:b.y,w:b.w,h:b.h});
-      }
-      if(row) {
-        const clipX=x=>Math.max(view.x+gap,Math.min(x,view.x+view.width-gap-b.w));
-        const sides=[row.x-gap-b.w,row.x+row.w+gap];
-        // Keep a label on its own row if either margin has space. When
-        // both are narrow, align it immediately above/below the same strip.
-        const aligned=sides.map(x=>({...b,x})).sort((a,c)=>Math.abs(a.x-b.x)-Math.abs(c.x-b.x));
-        const nearX=clipX(b.x);
-        const adjacent=[row.y-gap-b.h,row.y+row.h+gap]
-          .flatMap(y=>[nearX,clipX(row.x),clipX(row.x+row.w-b.w)].map(x=>({...b,x,y})));
-        candidates.push(...aligned,...adjacent);
-      }
-      candidates.sort((a,c)=>Math.hypot(a.x-b.x,a.y-b.y)-Math.hypot(c.x-b.x,c.y-b.y));
-      const dest=candidates.find(c=>(row || Math.hypot(c.x-b.x,c.y-b.y)<=limit)&&clear(c));
-      if(!dest)continue; // No safe nearby position: preserve the original label.
-      const pm=matrix(el.parentNode).inverse(),dx=dest.x-b.x,dy=dest.y-b.y;
-      const tx=pm.a*dx+pm.c*dy,ty=pm.b*dx+pm.d*dy;
-      el.setAttribute('transform',`translate(${tx} ${ty}) ${(el.getAttribute('transform')||'')}`.trim());
-      el.dataset.localLabelShift=JSON.stringify({dx,dy});label.b=dest;
-    }
-  }
-  const ready=document.fonts ? document.fonts.ready : Promise.resolve();
-  ready.then(()=>{try{placeLabels();}catch(e){/* Preserve the original on unsupported SVG. */}});
-})();
-</script>'''
+    """Place labels with browser font metrics after local geometry completes."""
+    from pathlib import Path
+    return '<script>' + (Path(__file__).parent / 'assets/svg_label_layout.js').read_text() + '</script>'
 
 
 def _render_svg(svg: str, height: int = 360, representation_type: str = "", representation_hint: str = "", raster_reading: bool = False) -> None:
@@ -4962,126 +4828,8 @@ def _render_svg(svg: str, height: int = 360, representation_type: str = "", repr
     svg.before(controls, overview);
     overview.append(svg);
     overview.after(help, viewport);
-    let reading = false, unitFont = Infinity, scheduled = false;
-    let fractionState = null;
+    let reading = false, unitFont = Infinity, scheduled = false, layoutFailed = false;
     const readablePixels = 16;
-
-    // Keep both wholes on one canvas at one scale. Only prose is flowed into
-    // HTML; mathematical marks stay attached to their original geometry.
-    function fractionBox(el) {
-        const b=el.getBBox(), m=svg.getCTM().inverse().multiply(el.getCTM());
-        const p=[[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]]
-            .map(([x,y])=>({x:m.a*x+m.c*y+m.e,y:m.b*x+m.d*y+m.f}));
-        const x=Math.min(...p.map(p=>p.x)), y=Math.min(...p.map(p=>p.y));
-        return {x,y,w:Math.max(...p.map(p=>p.x))-x,h:Math.max(...p.map(p=>p.y))-y};
-    }
-    function fractionUnion(boxes) {
-        const x=Math.min(...boxes.map(b=>b.x)), y=Math.min(...boxes.map(b=>b.y));
-        return {x,y,w:Math.max(...boxes.map(b=>b.x+b.w))-x,h:Math.max(...boxes.map(b=>b.y+b.h))-y};
-    }
-    function initFraction() {
-        const texts=[...svg.querySelectorAll('text')];
-        // Leave unsupported artwork on the existing complete-diagram reader.
-        if (texts.length>80 || texts.filter(t=>/^\s*\d+\s*\/\s*\d+\s*$/.test(t.textContent)).length<2) return;
-        if(svg.dataset.mathbridgeFractionComparison !== 'true'){
-            // Some existing payloads call a fraction number line a coordinate
-            // plane. Recognize only a one-dimensional line with fraction labels;
-            // keep Cartesian axes on their existing reader.
-            const lines=[...svg.querySelectorAll('line')].filter(e=>!e.closest('defs,marker,clipPath,mask'));
-            const boxes=lines.map(fractionBox);
-            const horizontal=Math.max(0,...boxes.filter(b=>b.h<1e-6).map(b=>b.w));
-            const vertical=Math.max(0,...boxes.map(b=>b.h));
-            if(!horizontal || vertical>=horizontal/4 || texts.some(t=>/^[xy]$/i.test(t.textContent.trim())))return;
-        }
-        const shapes=[...svg.querySelectorAll('rect,circle,ellipse,path,line,polygon,polyline,use')]
-            .filter(el=>!el.closest('defs,clipPath,mask,marker,symbol') && getComputedStyle(el).display!=='none')
-            .filter(el=>{
-                if(el.tagName!=='rect')return true;
-                const b=fractionBox(el);
-                return !(b.x<=view.x && b.y<=view.y && b.x+b.w>=view.x+view.width && b.y+b.h>=view.y+view.height);
-            });
-        if(!shapes.length || shapes.length>1200)return;
-        const ink=fractionUnion(shapes.map(fractionBox));
-        const entries=texts.map(el=>({el,style:el.getAttribute('style'),transform:el.getAttribute('transform'),font:parseFloat(getComputedStyle(el).fontSize),box:fractionBox(el)}));
-        const flowed=entries.filter(({el,box:b})=>{
-            const t=(el.textContent||'').trim();
-            if(!/\p{L}/u.test(t))return false;
-            // Titles, outside notes and sentence-length prose can wrap without
-            // relocating a point, fraction, tick, cell or coloured region.
-            return b.y+b.h<=ink.y || b.y>=ink.y+ink.h || t.split(/\s+/).length>=2;
-        });
-        const before=document.createElement('div'), after=document.createElement('div');
-        for(const box of [before,after]){
-            box.style.cssText='font:16px/1.45 system-ui,sans-serif;overflow-wrap:anywhere;color:#243746';
-            box.hidden=true;
-        }
-        before.dataset.mathbridgeFractionNotes='title'; after.dataset.mathbridgeFractionNotes='notes';
-        for(const entry of flowed){
-            const p=document.createElement('p'); p.textContent=entry.el.textContent;
-            p.style.margin='6px 0';
-            (entry.box.y+entry.box.h<=ink.y?before:after).append(p);
-        }
-        overview.before(before);overview.after(after);
-        fractionState={entries,flowed,shapes,before,after,originalView:svg.getAttribute('viewBox')};
-    }
-    function restoreFraction() {
-        const s=fractionState;
-        for(const {el,style,transform} of s.entries){
-            if(style===null)el.removeAttribute('style');else el.setAttribute('style',style);
-            if(transform===null)el.removeAttribute('transform');else el.setAttribute('transform',transform);
-        }
-        svg.setAttribute('viewBox',s.originalView);
-        delete svg.dataset.mathbridgeFractionFit;
-        s.before.hidden=s.after.hidden=true;
-    }
-    function fitFraction(available) {
-        const s=fractionState, live=s.entries.filter(e=>!s.flowed.includes(e));
-        try {
-            for(const {el} of s.flowed)el.style.display='none';
-            const ink=s.shapes.map(fractionBox);
-            let b=fractionUnion([...ink,...live.map(e=>fractionBox(e.el))]);
-            // Fixed-point fit: fonts affect the envelope; the envelope affects
-            // the shared scale. Geometry coordinates are never rewritten.
-            for(let i=0;i<12;i++){
-                const scale=(available-16)/b.w;
-                for(const {el,font} of live){
-                    const m=svg.getCTM().inverse().multiply(el.getCTM());
-                    const localScale=Math.min(Math.hypot(m.a,m.b),Math.hypot(m.c,m.d));
-                    if(!(localScale>0))throw Error('unsupported text transform');
-                    el.style.fontSize=Math.max(font,readablePixels/(scale*localScale))+'px';
-                }
-                const next=fractionUnion([...ink,...live.map(e=>fractionBox(e.el))]);
-                if(Math.abs(next.w-b.w)<0.01){b=next;break;}b=next;
-            }
-            // Move only mathematical labels straddling an ink boundary.
-            // Labels deliberately inside a region stay there; shapes never move.
-            const gap=4*b.w/(available-16);
-            for(const {el} of live){
-                const t=fractionBox(el), cx=t.x+t.w/2, cy=t.y+t.h/2;
-                const hits=ink.filter(k=>Math.min(t.x+t.w,k.x+k.w)>=Math.max(t.x,k.x) &&
-                    Math.min(t.y+t.h,k.y+k.h)>=Math.max(t.y,k.y));
-                if(!hits.length)continue;
-                const k=fractionUnion(hits), moves=[];
-                if(cx<=k.x)moves.push([k.x-gap-t.x-t.w,0]);
-                if(cx>=k.x+k.w)moves.push([k.x+k.w+gap-t.x,0]);
-                if(cy<=k.y)moves.push([0,k.y-gap-t.y-t.h]);
-                if(cy>=k.y+k.h)moves.push([0,k.y+k.h+gap-t.y]);
-                if(!moves.length)continue;
-                const [dx,dy]=moves.sort((a,b)=>Math.hypot(...a)-Math.hypot(...b))[0];
-                const m=svg.getCTM().inverse().multiply(el.parentElement.getCTM()).inverse();
-                const tx=m.a*dx+m.c*dy, ty=m.b*dx+m.d*dy;
-                el.setAttribute('transform',`translate(${tx} ${ty}) ${el.getAttribute('transform')||''}`);
-            }
-            b=fractionUnion([...ink,...live.map(e=>fractionBox(e.el))]);
-            const pad=8*b.w/(available-16);
-            svg.setAttribute('viewBox',`${b.x-pad} ${b.y-pad} ${b.w+pad*2} ${b.h+pad*2}`);
-            svg.style.setProperty('width',available+'px','important');
-            svg.style.setProperty('height',available*(b.h+pad*2)/(b.w+pad*2)+'px','important');
-            svg.dataset.mathbridgeFractionFit='true';
-            s.before.hidden=s.after.hidden=false;
-            return true;
-        }catch(_){restoreFraction();return false;}
-    }
 
     function setSize(width) {
         svg.style.setProperty('width', `${width}px`, 'important');
@@ -5105,19 +4853,11 @@ def _render_svg(svg: str, height: int = 360, representation_type: str = "", repr
         }
     }
     function layout(reset = false, focus = null) {
+        if (layoutFailed) { controls.hidden = viewport.hidden = help.hidden = true; syncFrame(); return; }
         const boxStyle = getComputedStyle(overview);
         const available = overview.clientWidth - parseFloat(boxStyle.paddingLeft) - parseFloat(boxStyle.paddingRight);
         if (available <= 0) return;
         const fitWidth = Math.min(available, view.width);
-        if (fractionState) {
-            restoreFraction();
-            if (available < view.width && unitFont * fitWidth / view.width < readablePixels && fitFraction(fitWidth)) {
-                controls.hidden = help.hidden = viewport.hidden = true;
-                svg.style.cursor = '';
-                syncFrame();
-                return;
-            }
-        }
         const rasterFactor = hasRaster && svg.dataset.mathbridgeRasterReading === 'true'
             ? Math.max(1, view.width / fitWidth) : 1;
         const factor = Number.isFinite(unitFont) && unitFont > 0
@@ -5212,7 +4952,22 @@ def _render_svg(svg: str, height: int = 360, representation_type: str = "", repr
     window.addEventListener('resize', schedule);
     layout(true);
     const ready = document.fonts ? document.fonts.ready : Promise.resolve();
-    ready.then(() => requestAnimationFrame(() => { measureText(); prepareDetail(); initFraction(); layout(true); }));
+    ready.then(() => requestAnimationFrame(() => {
+        const result = window.mathbridgePlaceLabels(svg);
+        if (result?.status === 'failed') {
+            layoutFailed = true;
+            svg.style.display = 'none';
+            const note = document.createElement('p');
+            note.setAttribute('role', 'status');
+            note.textContent = 'This diagram could not be laid out clearly.';
+            overview.append(note);
+            layout(true);
+            return;
+        }
+        const v = svg.viewBox.baseVal;
+        view = {x:v.x, y:v.y, width:v.width, height:v.height};
+        measureText(); prepareDetail(); layout(true);
+    }));
 })();
 </script>''' + _svg_label_layout_script()
     )
@@ -6498,8 +6253,18 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
         st.rerun()
         return
     clarified_request = response_payload.get("clarified_request")
-    if clarification_followup and isinstance(clarified_request, str) and clarified_request.strip() and not active_source_task:
+    if isinstance(clarified_request, str) and clarified_request.strip() and not active_source_task:
+        # A typed correction is as authoritative as a clarification button.
+        # Keep same-task visual history attached when its wording is refined.
+        old_problem = current_problem_text
         current_problem_text = clarified_request.strip()
+        if old_problem and old_problem != current_problem_text:
+            for message in st.session_state.chat_history:
+                if message.get('visual_problem_text') == old_problem:
+                    message['visual_problem_text'] = current_problem_text
+                grade = message.get('free_grade_state')
+                if isinstance(grade, dict) and grade.get('problem') == old_problem:
+                    message['free_grade_state'] = {**grade, 'problem': current_problem_text}
         st.session_state.current_problem_text = current_problem_text
 
     if response_payload.get("free_grade_state"):
@@ -7424,7 +7189,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
     visual_data = visual_plan.get("visual_data", {})
     needs_visual = bool(visual_plan.get("needs_visual", False))
 
-    if explicit_visual_request and not needs_visual:
+    if (explicit_visual_request or (response_payload.get('tutor_visual_output') or {}).get('show_visual')) and not needs_visual:
         # A safe rejection must not look like a successful drawing request.
         answer += (
             "\n\nI couldn't produce a checked diagram for this request. "

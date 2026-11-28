@@ -169,8 +169,7 @@ class TriangleMarkTests(unittest.TestCase):
         self.assertLess(max(sides)-min(sides),.001)
 
     def test_copied_owner_never_erases_labels_or_measured_content(self):
-        for child,construction in (('<text>5 cm</text>','equilateral'),
-                                   ('<polygon points="100,100 100,220 260,220"/>','from_vertices')):
+        for child,construction in (('<text>5 cm</text>','equilateral'),):
             with self.subTest(child=child):
                 group=ET.fromstring('<g xmlns="http://www.w3.org/2000/svg" id="triangle">'+child+'</g>')
                 before=ET.tostring(group)
@@ -197,7 +196,11 @@ class TriangleMarkTests(unittest.TestCase):
         self.assertEqual(len(root.findall('.//'+NS+'polyline')),1)
         raw['svg']=raw['svg'].replace('260,220','280,220')
         with patch('ai.visuals.visual_planner.record_svg_stages'):
-            self.assertFalse(validate_visual_candidate(raw)['needs_visual'])
+            updated=validate_visual_candidate(raw)
+            self.assertTrue(updated['needs_visual'])
+            polygon=ET.fromstring(updated['visual_data']['svg']).find('.//'+NS+'polygon')
+            self.assertEqual(polygon.get('points'),'100,100 100,220 280,220')
+            self.assertEqual(polygon.get('id'),'triangle')
 
 
 if __name__=='__main__':

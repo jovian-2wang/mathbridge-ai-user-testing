@@ -62,6 +62,7 @@ try:
 except ModuleNotFoundError:
     evaluate_tutor_misconception_confirmation = None
 from ai.course_action_evidence import (contract_for, extract_action_evidence, tutor_gap_turn, student_answer_turns)
+from ai.visuals.scene_layout import INSTRUCTIONS as SCENE_LAYOUT_INSTRUCTIONS, wire_schema as scene_layout_schema, POSITION_KINDS
 from config import LLM_MODEL, LLM_TEMPERATURE
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
@@ -1333,8 +1334,10 @@ Use the current problem, approved course context and learning step to choose
 what the diagram must represent BEFORE choosing a theme. Preserve all given
 values, units, semantic colors, relationships and requested representations.
 A reference constrains its mathematics; it is not permission to import another
-problem's facts. Keep an explicit task scene or course original unless the
-learner requests an analogy; identify an analogy as such.
+problem's facts. Keep an explicit task scene, requested physical objects and
+course original through redraws unless the learner changes them. Draw those
+objects with their mathematical quantities; a renamed abstract shape is not
+the requested object. Identify a requested analogy as such.
 
 Use only the CURRENT supplied interests for optional contextualization. Prior
 pictures guide variety, not the learner's preferences. Choose a natural scene
@@ -1371,10 +1374,10 @@ Adapt to the mathematical role of the diagram:
   hint and matching legend; a themed title alone supplies no such meaning.
 - Other representations: preserve the quantities and relations encoded by their
   geometry; use an interest only where it naturally explains that encoding.
-These are mathematical constraints, not a sequence of diagram types. If a
-natural themed diagram would obscure the mathematics, retain a standard model
-and use a clearly separate interest-based example in the hint. Do not relabel a
-plain mathematical shape as a concrete object or invent a learner preference.
+These are mathematical constraints, not a sequence of diagram types. Optional
+interest-based decoration may be omitted if it obscures the mathematics;
+explicitly requested objects remain part of the task. Do not relabel a plain
+mathematical shape as a concrete object or invent a learner preference.
 
 Choose the scene ONCE in this same response. Use it consistently in SVG,
 caption and matched_hint, with actual object names, units and math meaning.
@@ -1478,50 +1481,19 @@ equal partitions only when ALL their boundaries are visible and equally spaced;
 otherwise describe the displayed values on the shared scale without claiming a
 partition. Do not introduce a second axis to explain points on one requested axis.
 """
-        system += """
-MEASURED DRAWINGS (same Tutor response). For an explicit task to draw equal-unit
-ratio tapes, add given fractions with strips, place given values on a specified
-number line, or graph a known proportional rate over a given domain, use one
-corresponding local_geometry descriptor: ratio_units, fraction_addends,
-axis_marks or rate_segment. Set representation_type to the same kind. This
-specific handoff takes priority over the older optional repair descriptors.
-Use it on the first turn AND on same-family redraws. Apply it only when the
-quantities below are numeric literals given by the active student problem.
-For unrelated pictures or an unknown point, rate or domain, use the usual SVG.
-For construction, place ONE plain direct child <g id="..."></g> inside the SVG.
-Its id must match target_id. For an already complete number line, axis_marks may
-instead identify its existing direct-child <line>: local code checks that line's
-scale, visible marks and aligned labels in place, without adding another axis.
-Reserve a generous box in the SVG for the complete mathematical
-diagram. Local code draws its marks, measurements and labels. Outside the
-group draw only a short heading or nonoverlapping explanatory text. Do not
-redraw any part of the diagram elsewhere. Do not leave the SVG string empty.
-Supply inputs in original problem order, with value as the original numeric
-literal (keep a fraction as a/b), a short quantity label and a readable solid
-fill, preserving requested colors. ratio_units takes all the compared counts.
-fraction_addends takes the original addends, never their sum or equivalent
-denominators. axis_marks takes ALL values to be placed, plus minimum and
-maximum copied from the stated interval. rate_segment takes just the rate in
-inputs, plus the two DOMAIN endpoints and the named x and y axes with units.
-Graph the entire requested relationship even when the tutor leaves the numeric
-conclusion for the learner. A supplied value must be visibly marked on an axis.
-For strips and number lines choose orientation=horizontal or vertical. For a
-graph keep the named axes. guides=true enables common partitions on fraction
-strips, unit markers on tapes, subdivision ticks on a number line or plot grid
-lines. Choose the placement, orientation, guides and explanatory focus to suit
-the drawing and earlier views. Describe only the layout you actually requested.
-"""
         system += (
             "\nLOCAL GEOMETRY HANDOFF (same response, no extra candidates):\n"
             "Include local_geometry for supported known structures; use [] when no reliable descriptor applies. "
             "Every descriptor MUST contain kind with exactly the schema name below and target_id. For geometry groups, target_id identifies one SVG group with only an id attribute and no ancestor transform; the label and number-line schemas below explicitly identify text or line elements instead. "
             "All values must describe this actual SVG and the current problem; field names below are a schema, not fixed values. "
-            "Never draw triangle angle arcs directly as SVG paths: they must be rendered through the local triangle owner. For triangle angle arcs, equal-side ticks, or a right-angle marker, use kind='triangle_marks' "
-            "with an EMPTY dedicated <g id='...'></g> in the SVG. Supply vertices as three {x,y} objects in perimeter order, "
-            "Earlier reference SVGs may already contain completed polygons and marks. Do not copy those children into a local_geometry owner: emit a fresh empty group and current metadata instead. "
+            "Draw a complete SVG, including each triangle boundary. For optional triangle_marks repair, "
+            "target_id identifies that existing polygon or its dedicated group; vertices match its actual coordinates. "
+            "Do not leave an empty owner in place of the drawing. Keep source-derived shapes on source_transform. "
             "fill as a hex color, angle_marks as {vertex:0/1/2,count:1/2/3,radius:number}, "
             "side_marks as {side:0/1/2,count:1/2/3} where side i joins vertex i to (i+1)%3, and right_vertices as indices. "
-            "Use empty arrays when a mark is not needed. For a triangle with supplied measured sides, use triangle_marks even when no marks are needed: provide side_lengths as three numbers or null unknowns, in the same side-i order, in one common unit. Keep unknown values null, never compute or label their answers. Use construction=sides to build these supplied lengths locally inside the vertices bounding box: three known sides use SSS; two known sides preserve the illustrative included angle from vertices, without labeling the unknown third side. For an existing measured source figure use from_vertices and proportional coordinates; local code checks ratios within 3 percent. For purely illustrative figures use side_lengths=null. Local code draws this triangle and places each arc at its actual vertex. "
+            "Use empty arrays when a mark is not needed. In from_vertices mode, side_lengths lists only "
+            "actual boundary side lengths in perimeter order; a perpendicular height is not a sloping side. "
+            "Keep unknown sides null. The SVG arithmetic bindings own measured heights and their incident edges. "
             "Set construction='equilateral', 'isosceles', or 'right' for an ILLUSTRATIVE example of that class; "
             "the local renderer fits the exact class inside the rectangle bounded by vertices. For equilateral/isosceles, "
             "vertex 0 is the upper apex and vertices 1/2 are the lower left/right. For right, right_vertices selects the right corner. "
@@ -1551,28 +1523,6 @@ the drawing and earlier views. Describe only the layout you actually requested.
             "and their counts are known. Otherwise supply along_first_edge and along_second_edge, the "
             "numbers of whole cells along the polygon's first and second edges, computed from their "
             "physical lengths divided by unit size. These are cell counts, not line counts. "
-            "For a counted set of composite objects of the SAME unit, use object_slot_layout: "
-            "target_id owns ONLY the object g elements, meaning='counted_same_unit', count, clearance, "
-            "objects:[{id,box:{x,y,width,height},slot:{x,y,width,height}}]. Include ALL compared "
-            "objects in this owner to normalize their sizes together. box conservatively encloses "
-            "the complete silhouette including strokes and appendages in SVG coordinates. Slots "
-            "are disjoint reserved regions within the canvas, separated by clearance and free of "
-            "labels or unrelated shapes. Each object is one unique plain g containing only inline "
-            "shapes, no transforms, styles, classes, text, masks or references. Never use this "
-            "descriptor for area, length, fraction, coordinate or size comparisons.\n"
-            "For a decorative rect enclosing known objects use object_frame_fit: target_id, "
-            "role='decorative_group_frame', padding, reserved_region:{x,y,width,height}, "
-            "objects:[{id,box:{x,y,width,height}}]. This region must be free of unrelated content "
-            "and labels. It expands only the decorative frame within reserved space. If that "
-            "space is insufficient, provide object_slot_layout first with suitable reserved slots; "
-            "never resize a mathematical whole, court boundary or measurement frame.\n"
-            "For a label colliding with composite objects use label_object_clearance: target_id "
-            "identifies plain text, label_box, move_region, clearance, objects:[{id,box}]. "
-            "Use full silhouette bounds, not just a central circle. Reserve an empty label region "
-            "inside the canvas; only this text moves. For long multilingual headings provide "
-            "label_box_fit with wrap_lines and line_height instead, placing each language on "
-            "its own line with conservative widths and enough reserved height. Preserve all words. "
-            "All object IDs and boxes must describe actual SVG elements; omit uncertain descriptors.\n"
             "Draw a correspondence line only when its two endpoints identify a defined mathematical "
             "relation supported by the problem. State that relation in visual_summary. Do not add "
             "unattached or decorative pairing lines between unequal groups; a shared grouping "
@@ -1592,18 +1542,10 @@ the drawing and earlier views. Describe only the layout you actually requested.
             "For count_circles: kind='count_circles', target_id, x, y, r, gap, columns, count, fill. Use only for requested circles/balls, not substitute objects. Supply every actual circle; local layout repair verifies the actual count before moving anything and never adds missing balls. Reserve enough space for the declared columns, radius and gap. "
             "Coordinate plot reconstruction is disabled: draw every given point, axis, tick, axis name, label and promised guide correctly in this SVG. "
             "Choose a range containing the given points and reserve label space; do not rely on local repair to expand ranges, add points or rebuild the plot. "
-            "Do not emit coordinate_points ownership descriptors. Existing label-only repairs may identify a separate label with a genuinely empty move_region; they must not move plotted points or alter axis values. "
+            "Do not emit coordinate_points ownership descriptors. Declare coordinate labels in scene_layout with point or edge ownership; they must not move plotted points or alter axis values. "
             "For fraction_bars: kind='fraction_bars', target_id, x, y, width, height, row_gap, whole_gap, bars:[{numerator,denominator,fill}]. "
             "For square-whole comparisons use fraction_bars with whole_shape='square'; do not draw independent unowned rectangles. Put every compared row in ONE descriptor whenever possible. When multiple fraction_bars or fraction_circle descriptors compare the same quantity unit, supply the same comparison_id on each; never reuse this ID for unrelated diagrams. width is the total available width, height is each row height. The local renderer uses a common whole length across rows, adds enough wholes and shades exactly the numerator. "
             "Use a positive whole_gap whenever a row needs multiple wholes. Put any one-whole caption under a SINGLE whole, never under the entire multi-whole row; use a row caption describing multiple wholes if it spans the row. Keep row labels outside the group at y + row_index*(height+row_gap). Do not hide given fractions to protect their comparison. "
-            "For a clipped plain text label use label_box_fit: kind='label_box_fit', target_id, label_box:{x,y,width,height}, move_region:{x,y,width,height}. "
-            "The move_region is reserved space inside the viewBox containing no unrelated geometry or text. Bounds must conservatively enclose the actual text, including descenders. "
-            "When translation cannot fit the label, supply wrap_lines:[{text,width}] and line_height; preserve every word and supply conservative widths. Only this label moves or wraps; no diagram geometry changes. "
-            "For label_circle_clearance: kind='label_circle_clearance', target_id identifies a plain text element (no tspan, CSS positioning or transforms), circle_ids lists every nearby circle ID, "
-            "label_box:{x,y,width,height} is a conservative box enclosing that label, move_region:{x,y,width,height} is reserved space containing no unrelated geometry or text, clearance is the desired gap. "
-            "Use explicit x,y and font-size on this label; ensure the box encloses its text. Put this descriptor AFTER any geometry descriptors it depends on. "
-            "If a circle is created by count_circles, give that count descriptor circle_ids with one unique ID per circle, in drawing order. "
-            "The local repair moves only this label when its box intersects a named circle, and only within the reserved move_region. "
             "For number_line_ticks: kind='number_line_ticks', target_id identifies a horizontal SVG line, minimum and maximum are its actual endpoint values, "
             "ticks:[{value,tick_id,label_id,connector_ids:[]}]. Each tick_id is a vertical line, label_id is its plain centered numeric text, "
             "and connector_ids identifies only vertical correspondence lines belonging to that tick. Use explicit coordinates and unique IDs without transforms or CSS positioning. "
@@ -1722,6 +1664,8 @@ the drawing and earlier views. Describe only the layout you actually requested.
             system += "Return visual_output.show_visual=false and svg='': no displayed course original is available for a transformation yet."
     from ai.visuals.geometry_handoff import HANDOFF_INSTRUCTIONS
     system += HANDOFF_INSTRUCTIONS
+    if support_context.get("free_mode_visual_svg_enabled") or support_context.get("course_mode_visual_svg_enabled"):
+        system += SCENE_LAYOUT_INSTRUCTIONS
     system += CLARIFICATION_INSTRUCTIONS
     followup = support_context.get("clarification_followup")
     if isinstance(followup, dict):
@@ -1861,7 +1805,8 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
         record_svg_stages({
             "tutor_parsed_svg": str(raw_candidate.get("svg") or ""),
             "tutor_normalized_svg": str(raw_candidate.get("svg") or "").strip()[:120_000],
-        })
+        }, local_geometry=raw_candidate.get('local_geometry'),
+           reference_transforms=raw_candidate.get('reference_transforms'))
     except Exception:
         pass
     raw_visible_relations = raw_candidate.get("visible_relations")
@@ -1874,6 +1819,7 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
         "svg": str(raw_candidate.get("svg") or "").strip()[:120_000],
         "caption": _format_visual_caption(raw_candidate.get("caption"), response_language),
         "matched_hint": _format_instruction_sections(raw_candidate.get("matched_hint"), response_language, formula, symbol_notes),
+        "scene_layout": raw_candidate.get("scene_layout"),
         "local_geometry": _omit_null_geometry_fields(
             (raw_candidate.get("local_geometry") if isinstance(raw_candidate.get("local_geometry"),list) else [])
             + (raw_candidate.get("reference_transforms") if isinstance(raw_candidate.get("reference_transforms"),list) else [])),
@@ -2389,25 +2335,11 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
                               "ticks": array(obj({"value": number, "tick_id": string,
                                                   "label_id": string, "connector_ids": strings}))},
     }
-    from ai.visuals.measured_diagrams import KINDS
-    for kind in sorted(KINDS):
-        fields = {"box": box, "inputs": array(obj({"value": string, "label": string, "fill": string})),
-                  "guides": boolean}
-        if kind != "rate_segment":
-            fields["orientation"] = {"type": "string", "enum": ["horizontal", "vertical"]}
-        if kind in {"axis_marks", "rate_segment"}:
-            fields.update(minimum=string, maximum=string)
-        if kind == "axis_marks":
-            fields['label_positions']=optional(array(obj({**xy,
-                'anchor':{'type':'string','enum':['start','middle','end']},'leader':boolean})))
-        if kind == "rate_segment":
-            fields.update(x_label=string, y_label=string)
-        geometry[kind] = fields
     for kind, properties in geometry.items():
         definitions[kind] = obj({"kind": {"type": "string", "enum": [kind]},
                                  "target_id": string, **properties})
     source_fields={}
-    local_kinds=list(geometry)
+    local_kinds=[kind for kind in geometry if kind not in POSITION_KINDS]
     if reference_points:
         # Source identifiers are catalog data, not topic IDs or diagram presets.
         names={'type':'string','enum':sorted(reference_points)}
@@ -2415,7 +2347,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         source_fields['reference_transforms']={**array(ref('source_transform')),'minItems':1}
         local_kinds.remove('source_transform')
     visual = obj({
-        "show_visual": boolean, "svg": string,
+        "show_visual": boolean, "svg": string, "scene_layout": scene_layout_schema(),
         **source_fields,
         "local_geometry": array({"anyOf": [ref(kind) for kind in local_kinds]}),
         "matched_hint": ref("hint"),

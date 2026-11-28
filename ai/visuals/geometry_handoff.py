@@ -9,14 +9,6 @@ EXECUTABLE GEOMETRY HANDOFF (same response):
 Use only layouts encoded in the SVG or local_geometry; caption, visual_summary
 and matched_hint describe those actual elements. Do not promise a feature only
 in prose. Numeric SVG attributes contain numbers, never number words.
-For axis_marks, optional label_positions is an array, in the SAME order as inputs,
-of {x,y,anchor,leader}, with anchor=start|middle|end and leader=true|false.
-Choose the positions freely inside box. A leader connects the actual measured
-point to that label. Use this field when separating annotations; there is no
-implicit callout-lane feature. Null retains collision-aware default labels.
-The box must contain the axis, ticks and complete labels. Reserve space for all
-of them; there is no fixed minimum height for axes. Other local_geometry label
-repairs run after measurement completion. Keep headings outside the box.
 If the pinned base supplies reference_points, preserve source shapes using
 reference_transforms (the required source-copy array in the response schema).
 Use a source_transform for EVERY source-derived polygon/polyline/straight closed path, including
@@ -154,7 +146,7 @@ def reference_points(metadata):
         return {}
 
 
-def apply_source_transforms(svg, specs, source):
+def apply_source_transforms(svg, specs, source, *, follow_unbound_dependents=True):
     """Similarity-transform explicitly selected source points; add no elements."""
     copies = [s for s in specs if isinstance(s, dict) and s.get('kind') == 'source_transform']
     if not copies:
@@ -285,7 +277,7 @@ def apply_source_transforms(svg, specs, source):
     # A label authored inside exactly one copied polygon stays with that region.
     # Explicit coordinate bindings retain precedence; ambiguous labels are not guessed.
     for node in root.iter():
-        if node.tag.rsplit('}',1)[-1]!='text' or node.get('data-math-x') or node.get('data-math-y'):
+        if not follow_unbound_dependents or node.tag.rsplit('}',1)[-1]!='text' or node.get('data-math-x') or node.get('data-math-y'):
             continue
         try:
             x,y=float(node.get('x')),float(node.get('y'))
@@ -313,6 +305,8 @@ def apply_source_transforms(svg, specs, source):
             node.set('d','M '+' L '.join(f'{x:.12g} {y:.12g}' for x,y in pts)+(' Z' if closed else ''))
         else:node.set('points', ' '.join(f'{x:.12g},{y:.12g}' for x, y in pts))
     for node in root.iter():
+        if not follow_unbound_dependents:
+            continue
         for xkey,ykey in [('cx','cy'),('x1','y1'),('x2','y2')]:
             try:old=(float(node.get(xkey)),float(node.get(ykey)))
             except (TypeError,ValueError):continue

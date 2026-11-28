@@ -63,3 +63,17 @@ class ArithmeticTests(unittest.TestCase):
         self.assertEqual(root.get('data-math-constraints'), '[]')
         self.assertNotIn('onload', root.attrib)
         self.assertNotIn('onclick', root[0].attrib)
+
+
+def test_shared_line_coordinate_updates_real_endpoints_without_repainting():
+    from ai.visuals.svg_arithmetic import apply_arithmetic
+    from xml.etree import ElementTree as ET
+    svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 300" data-math-vars="top=78;part=78/3"><line x1="220" x2="500" y1="90" y2="90" stroke="#777777" data-math-y="top+part"/></svg>'
+    out,diagnostics=apply_arithmetic(svg);line=list(ET.fromstring(out))[0]
+    assert line.get('y1')==line.get('y2')=='104'
+    assert line.get('stroke')=='#777777' and line.get('x1')=='220'
+    assert line.get('y') is None
+    assert diagnostics[0]['status']=='applied'
+    bad=svg.replace('y2="90"','y2="130"')
+    same,diagnostics=apply_arithmetic(bad)
+    assert same==bad and diagnostics[0]['status']=='skipped'

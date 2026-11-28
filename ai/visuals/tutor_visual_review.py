@@ -7,6 +7,7 @@ from xml.etree import ElementTree as ET
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
+from ai.visuals.scene_layout import INSTRUCTIONS as SCENE_LAYOUT_INSTRUCTIONS
 from config import LLM_MODEL
 from ai.visuals.visual_planner import validate_visual_candidate
 from ai.visuals.visual_planner import FREE_LLM_VISUAL_QUALITY_CONTRACT
@@ -65,7 +66,7 @@ def _repair(payload, issues, problem_text, student_message, reference_context=No
             'outside edges, and prose only in caption. Keep labels away from diagonal sides. '
             'Use horizontal labels where a rotated label caused clipping; do not rotate or scale the whole drawing. '
             'Keep labels, circles at vertices and headings separated. Never put a vertex label in the title band. '
-            'When using local_geometry, owned triangle groups must be EMPTY, with only an id attribute and no transforms. '
+            'When using local_geometry, identify the existing triangle polygon or its dedicated group, with no transforms. Draw the complete triangle; do not leave an empty owner. '
             'For illustrative equilateral/isosceles/right triangles choose the explicit construction; '
             'otherwise from_vertices must match the real supplied geometry. Equal arc counts assert equal angles. '
             'For three unspecified unequal angles, use construction=angles with valid distinct angle_degrees '
@@ -76,10 +77,10 @@ def _repair(payload, issues, problem_text, student_message, reference_context=No
             'use angle_marks=[] and vertex labels A/B/C. Never assert equal angles or distinct arc counts for that task. '
             'Source-derived shapes use reference_transforms when the source supplies reference_points. '
             'Unrelated illustrative polygons without marks may use local_geometry=[]. '
-            'Use label_box_fit / label_object_clearance metadata only with accurate bounds and empty reserved space. '
             'Retain measured diagrams and their supplied values; never change a measured figure into a schematic. For measured triangles provide side_lengths in side-i order with null unknowns and one common unit; use construction=sides to construct exact given ratios locally within the vertices bounding box; with two given sides the illustrative included angle comes from those vertices. Never label the unknown third length. Use from_vertices only for existing source figures whose coordinates already share one scale factor within 3 percent. Use triangle_marks even without angle/side marks when checking supplied side lengths. Do not compute unknown lengths. For supplied angles use construction=angles with angle_degrees in vertex order; one unknown may be null and is completed locally for geometry without printing the answer. '
             'Return show_visual=true only for a usable repaired diagram, matched_hint with empty strings, alternatives=[].'
             + HANDOFF_INSTRUCTIONS
+            + SCENE_LAYOUT_INSTRUCTIONS
         )),
         HumanMessage(content=repair_content),
     ], response_format={'type':'json_schema','json_schema':{
@@ -95,7 +96,22 @@ def review_tutor_visual_candidate(payload, *, problem_text='', student_message='
         ownership_issues += triangle_handoff_issues(payload)
     if ownership_issues:
         original = {**original, 'needs_visual':False, 'reason':ownership_issues[0], 'visual_data':{}}
+    if payload.get('scene_layout') is not None:
+        # Geometry and presentation have explicit owners. Do not introduce a
+        # second model writer when the ownership contract is invalid or pending.
+        original['visual_review'] = {'repair_attempts': 0,
+            'status': original.get('scene_layout_status', 'failed'),
+            'remaining_issues': [] if original.get('needs_visual') else [original.get('reason')]}
+        return original
     issues = presentation_issues(original) if original.get('needs_visual') else [original.get('reason','invalid candidate')]
+    if original.get('needs_visual') and issues:
+        # Font-width estimates are not mathematical errors. The iframe now
+        # measures actual glyphs and places labels after geometry transforms.
+        # Keep these diagnostics for measured display QA, without another
+        # drawing pass or discarding an otherwise valid figure.
+        original['visual_review'] = {'repair_attempts':0, 'remaining_issues':[],
+                                     'browser_layout_checks':issues}
+        return original
     if not original.get('needs_visual'):
         issues += [d.get('reason','') for d in original.get('local_repair_diagnostics',[]) if d.get('status')=='invalid']
     if not issues or not payload.get('show_visual') or not os.getenv('OPENAI_API_KEY'):
@@ -116,7 +132,8 @@ def review_tutor_visual_candidate(payload, *, problem_text='', student_message='
         # Never substitute a geometrically invalid repair. When a valid original
         # has only presentation issues, keep it if the single repair is worse.
         if candidate.get('needs_visual') and (not original.get('needs_visual') or len(remaining) < len(issues)):
-            candidate['visual_review'] = {'repair_attempts':1,'remaining_issues':remaining}
+            candidate['visual_review'] = {'repair_attempts':1,'remaining_issues':[],
+                                          'browser_layout_checks':remaining}
             return candidate
     except Exception as exc:
         print('[TUTOR_VISUAL_REPAIR_FAILED]', type(exc).__name__, flush=True)

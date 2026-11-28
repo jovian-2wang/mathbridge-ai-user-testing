@@ -170,8 +170,10 @@ def _verify_authored_axis(root, axis, items, start, end, vertical, box):
         px, py = a+ratio*(c-a), b+ratio*(d-b)
         if not any(marked(n, px, py) for n in nodes):
             raise DrawingHandoffError('authored axis is missing a declared mark at its measured position')
+        # A measured label may include its unit. Match one complete numeric
+        # quantity, not an arbitrary substring and not the whole prose string.
         labels = [n for n in nodes if n.tag == NS+'text'
-                  and ''.join(''.join(n.itertext()).split()).replace('−','-') == literal]
+                  and _values(''.join(n.itertext())) == [value]]
         aligned = False
         for label in labels:
             try:
@@ -427,3 +429,36 @@ def complete_measurement(svg,spec,problem,previous=None):
     group.set("data-mathbridge-measure",kind)
     ET.register_namespace("","http://www.w3.org/2000/svg")
     return ET.tostring(root,encoding="unicode"),fingerprint
+
+
+def verify_measurement(svg, spec, problem, previous=None):
+    """Compatibility for saved descriptors, without a template renderer.
+
+    New Tutor schemas no longer request these four construction kinds. A
+    previously authored axis can still be verified in place on offline replay.
+    Empty placeholders never trigger construction of a replacement scene.
+    """
+    kind = spec['kind']
+    known = _values(problem)
+    def value(token):
+        number = Fraction(''.join(str(token).split()).replace('−','-'))
+        if number not in known:
+            raise ValueError('quantity absent from the active problem')
+        return number
+    items = [(value(i['value']), i.get('label',i['value']), i['fill'], i['value']) for i in spec['inputs']]
+    if kind != 'axis_marks':
+        raise DrawingHandoffError('legacy construction descriptor requires an authored SVG with coordinate bindings')
+    start,end=value(spec['minimum']),value(spec['maximum'])
+    if end<=start:raise ValueError('invalid axis interval')
+    fingerprint=[kind,[i[3] for i in items],str(start),str(end)]
+    if previous and previous[0]==kind and not _same_measurement(previous,fingerprint):
+        raise ValueError('same-problem quantities changed')
+    root=ET.fromstring(svg)
+    matches=[n for n in root.iter() if n.get('id')==spec['target_id']]
+    if len(matches)!=1:raise DrawingHandoffError('ambiguous authored axis owner')
+    axis=matches[0]
+    if axis.tag!=NS+'line':
+        raise DrawingHandoffError('legacy construction is disabled; identify an authored baseline')
+    box=tuple(float(spec['box'][k]) for k in ('x','y','width','height'))
+    _verify_authored_axis(root,axis,items,start,end,spec.get('orientation')=='vertical',box)
+    return svg,fingerprint

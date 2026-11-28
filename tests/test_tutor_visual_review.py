@@ -30,11 +30,13 @@ class TutorVisualReviewTests(unittest.TestCase):
             result=review_tutor_visual_candidate(raw)
         self.assertFalse(result['needs_visual']);self.assertEqual(repair.call_count,1)
 
-    def test_failed_presentation_repair_keeps_valid_original(self):
+    def test_font_estimates_are_deferred_to_measured_layout_without_a_model_call(self):
         raw={'show_visual':True,'svg':'<svg viewBox="0 0 720 480"><text x="710" y="200" font-size="20">Side length</text></svg>'}
         with patch.dict('os.environ',{'OPENAI_API_KEY':'test'}), patch('ai.visuals.tutor_visual_review._repair',side_effect=TimeoutError), patch('ai.visuals.visual_planner.record_svg_stages'):
             result=review_tutor_visual_candidate(raw)
-        self.assertTrue(result['needs_visual']);self.assertTrue(result['visual_review']['remaining_issues'])
+        self.assertTrue(result['needs_visual']);self.assertTrue(result['visual_review']['browser_layout_checks'])
+        self.assertEqual(result['visual_review']['repair_attempts'],0)
+        self.assertEqual(result['visual_review']['remaining_issues'],[])
 
     def test_direct_triangle_arcs_cannot_bypass_geometry_review(self):
         raw={'show_visual':True,'svg':'<svg viewBox="0 0 720 480"><polygon points="100,100 200,100 150,200"/><path d="M100 110 A20 20 0 0 1 120 120"/></svg>'}
