@@ -101,6 +101,11 @@ number_line_ticks descriptors. Use local_geometry=[] if no other constructor
 is needed. A tick label uses kind=point, owner=its tick ID, vertices="1".
 Use actual ID attributes on every referenced shape. Do not print a hidden answer.
 Only the documented perpendicular constraint belongs in data-math-constraints.
+When a perpendicular construction represents two GIVEN lengths, include their
+length_ratio in that constraint. Perpendicularity alone does not encode their
+relative lengths. The boundary and height must read the same constrained points;
+numeric labels cannot substitute for this mathematical relation or justify
+retaining inconsistent seed coordinates.
 For a separate planar layer of a prism, put data-grid-source="prism_target_id"
 on the separate layer's RECT or POLYGON boundary, never on the source prism.
 Draw that boundary once; do not separately draw its cells, mesh lines or a second
@@ -307,7 +312,7 @@ def complete_scene_geometry(svg, descriptors, complete_local, diagnostics):
             members=set();read_ids={key}|{t['tick_id'] for t in d.get('ticks',[])}
             kind='validate_ticks';task_key='frame:'+key
         else:
-            kind='relation' if d.get('kind') in {'scene_grid','scene_right_angle','scene_axis_member','scene_midpoint'} else 'local'
+            kind='relation' if d.get('kind') in {'scene_grid','scene_right_angle','scene_axis_member','scene_midpoint','scene_boundary_trace'} else 'local'
             if role in {'decorate','augment'}:
                 members.discard(boundary);read_ids.add(d['_boundary_id'])
             elif role=='construct' and boundary is not None:

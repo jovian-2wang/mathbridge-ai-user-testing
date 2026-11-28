@@ -77,10 +77,23 @@ def lower_scene(svg, value, descriptors):
         if tag(node) in {'polygon','polyline'} and node.get('data-math-points') and not node.get('data-right-angle'):
             pairs=point_template_pairs(node.get('data-math-points'),len(shape_vertices(node)),tag(node)=='polygon')
             node.set('data-math-points',' '.join(x+','+y for x,y in pairs))
-    relations=[]
-    if root.get('data-math-constraints'):
-        relations=json.loads(root.get('data-math-constraints'))
-        if not isinstance(relations,list):raise ValueError('invalid segment relations')
+    relations=[];relation_keys={}
+    for carrier in root.iter():
+        raw=carrier.get('data-math-constraints')
+        if raw is None:continue
+        if carrier is not root and not (tag(carrier)=='metadata' and parents.get(carrier) is root):
+            raise ValueError('segment relation carrier has no root coordinate scope')
+        declared=json.loads(raw)
+        if not isinstance(declared,list) or any(not isinstance(r,dict) for r in declared):
+            raise ValueError('invalid segment relations')
+        for relation in declared:
+            key=json.dumps({k:v for k,v in relation.items() if k!='length_ratio'},sort_keys=True)
+            if key in relation_keys:
+                if relation_keys[key]!=relation:raise ValueError('conflicting declarations of the same relation')
+                continue
+            relation_keys[key]=relation;relations.append(relation)
+        if carrier is not root:carrier.attrib.pop('data-math-constraints')
+    if relations:
         for relation in relations:
             # The wire describes an undirected segment. The existing solver
             # expects [moving point, foot]; variable identity makes the foot's
@@ -253,6 +266,40 @@ def lower_scene(svg, value, descriptors):
         else:d['_coordinate_role']='augment'
     # Derived geometry refers to an existing source, never repeats its facts
     # or asks the model to expand a shared relation into independent coordinates.
+    # An exact second outline is a paint layer of the same boundary, not a
+    # second shape with independent seed coordinates. Retain its paint/path
+    # commands and make its vertices consume the constructed boundary.
+    for d in list(specs):
+        if d.get('_coordinate_role')!='construct':continue
+        boundary=ids[d['_boundary_id']];points=[tuple(p) for p in shape_vertices(boundary)]
+        if len(set(points))!=len(points):continue
+        edges={frozenset((points[i],points[(i+1)%len(points)])) for i in range(len(points))}
+        for node in list(root.iter()):
+            if tag(node)!='path' or excluded(node) or object_of(node) is not object_of(boundary):continue
+            if _matrix(node,parents)!=_matrix(boundary,parents):continue
+            raw=node.get('d','');pattern=r'[MLZ]|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?'
+            tokens=re.findall(pattern,raw)
+            if re.sub(pattern,'',raw).strip(' ,\t\r\n'):continue
+            commands=[];seen=set();current=start=None;i=0;valid=True
+            while i<len(tokens):
+                command=tokens[i];i+=1
+                if command=='Z':
+                    if current is None or start is None:valid=False;break
+                    seen.add(frozenset((current,start)));current=start;commands.append(['Z']);continue
+                if command not in {'M','L'} or i+1>=len(tokens):valid=False;break
+                try:point=(float(tokens[i]),float(tokens[i+1]))
+                except ValueError:valid=False;break
+                i+=2
+                if point not in points:valid=False;break
+                if command=='L':
+                    if current is None:valid=False;break
+                    seen.add(frozenset((current,point)))
+                else:start=point
+                current=point;commands.append([command,points.index(point)])
+            if not valid or seen!=edges:continue
+            if node.get('data-math-d'):raise ValueError('boundary paint has a competing coordinate writer')
+            specs.append({'kind':'scene_boundary_trace','target_id':identity(node),
+                          '_read_ids':[identity(boundary)],'commands':commands})
     junctions={}
     for n in list(root.iter()):
         source=n.get('data-grid-source')
@@ -502,14 +549,21 @@ def complete_relation(svg,spec):
     from ai.visuals.scene_layout import vertices, _matrix
     root=ET.fromstring(svg);parents={n:p for p in root.iter() for n in p}
     ids={n.get('id'):n for n in root.iter() if n.get('id')};node=ids[spec['target_id']]
-    if spec['kind'] in {'scene_axis_member','scene_midpoint'}:
+    if spec['kind'] in {'scene_axis_member','scene_midpoint','scene_boundary_trace'}:
         inverse=_inverse(_matrix(node,parents))
         def local(p):
             x,y=p;a,b,c,d,e,f=inverse
             return a*x+c*y+e,b*x+d*y+f
         source=ids[spec['_read_ids'][0]]
         points=vertices(source,parents)
-        if spec['kind']=='scene_midpoint':
+        if spec['kind']=='scene_boundary_trace':
+            commands=[]
+            for command in spec['commands']:
+                if command[0]=='Z':commands.append('Z');continue
+                x,y=local(points[command[1]])
+                commands.append(f'{command[0]} {x:.12g} {y:.12g}')
+            node.set('d',' '.join(commands))
+        elif spec['kind']=='scene_midpoint':
             x,y=local(tuple(sum(p[k] for p in points)/len(points) for k in (0,1)))
             node.set('cx',f'{x:.12g}');node.set('cy',f'{y:.12g}')
         else:

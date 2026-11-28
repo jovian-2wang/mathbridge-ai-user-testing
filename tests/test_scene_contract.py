@@ -1,5 +1,6 @@
 import copy
 import math
+import re
 import unittest
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
@@ -267,6 +268,26 @@ class SceneContractTests(unittest.TestCase):
         self.assertEqual(float(height.get('y1')),57.5)
         self.assertEqual(root.find('.//*[@id="other"]').get('points'),'180,270 520,270 330,90')
 
+    def test_root_metadata_relations_are_not_silently_skipped(self):
+        import json
+        relation=[{'kind':'perpendicular','baseline':[['lx','by'],['rx','by']],
+                   'segment':[['hx','hy'],['fx','fy']],'length_ratio':'3/5'}]
+        encoded=json.dumps(relation).replace('"','&quot;')
+        body=('<g id="object" data-scene-object="translate">'
+              '<polygon id="boundary" points="100,300 500,300 300,160" data-math-points="{lx},{by} {rx},{by} {hx},{hy}"/>'
+              '<line id="height" x1="300" y1="160" x2="300" y2="300" data-math-x1="hx" data-math-y1="hy" data-math-x2="fx" data-math-y2="fy"/>'
+              '</g><metadata data-math-constraints="'+encoded+'"/>')
+        attrs='data-math-vars="lx=100;rx=500;by=300;hx=300;hy=160;fx=300;fy=300"'
+        root,_=self.render(drawing(body,attrs));height=root.find('.//*[@id="height"]')
+        self.assertAlmostEqual((float(height.get('y2'))-float(height.get('y1')))/400,3/5)
+        self.assertEqual(vertices(root.find('.//*[@id="boundary"]'),{})[2],[300.,60.])
+        self.assertIsNone(root.find(NS+'metadata').get('data-math-constraints'))
+        duplicate=drawing(body,attrs+' data-math-constraints="'+encoded+'"')
+        lowered,_,_=lower_scene(duplicate,{'version':2},[])
+        self.assertEqual(len(json.loads(ET.fromstring(lowered).get('data-math-constraints'))),1)
+        with self.assertRaisesRegex(ValueError,'conflicting declarations'):
+            lower_scene(duplicate.replace('3/5','2/5',1),{'version':2},[])
+
     def test_known_angle_label_joins_the_same_owners_measure(self):
         for angles in [[50,60,None],[40,None,85]]:
             with self.subTest(angles=angles):
@@ -289,6 +310,20 @@ class SceneContractTests(unittest.TestCase):
         self.assertEqual(root.find('.//*[@id="unknown"]').get('data-label-vertices'),'0 2 1')
         with self.assertRaisesRegex(ValueError,'named angle disagrees'):
             lower_scene(drawing(body.replace('P = 35°','P = 85°')),{'version':2},[spec])
+
+    def test_exact_boundary_paint_consumes_constructed_vertices(self):
+        svg=drawing('<g id="object" data-scene-object="translate">'
+                    '<polygon id="boundary" points="90,285 530,285 320,70"/>'
+                    '<path id="outline" d="M90 285 L530 285 M530 285 L320 70 M320 70 L90 285" fill="none" stroke="#123456" stroke-dasharray="4 2"/>'
+                    '<path id="other" d="M90 286 L530 286 M530 286 L320 71 M320 71 L90 286"/></g>')
+        spec=triangle('angles');spec['construction_frame']=[100,70,450,240]
+        root,_=self.render(svg,[spec]);boundary=root.find('.//*[@id="boundary"]');outline=root.find('.//*[@id="outline"]')
+        points=vertices(boundary,{})
+        values=list(map(float,re.findall(r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?',outline.get('d'))))
+        self.assertEqual([values[i:i+2] for i in range(0,len(values),2)],
+                         [points[0],points[1],points[1],points[2],points[2],points[0]])
+        self.assertEqual(outline.get('stroke'),'#123456');self.assertEqual(outline.get('stroke-dasharray'),'4 2')
+        self.assertEqual(root.find('.//*[@id="other"]').get('d'),'M90 286 L530 286 M530 286 L320 71 M320 71 L90 286')
 
     def test_disconnected_fixed_annotations_keep_positions_without_owning_the_gap(self):
         svg=drawing('<g id="titles" data-scene-object="fixed" transform="translate(10 20)" fill="#123456">'
