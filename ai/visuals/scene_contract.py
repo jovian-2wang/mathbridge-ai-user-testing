@@ -176,4 +176,42 @@ def retain_boundary_identity(before, after, descriptors):
         shape=shapes[0];shape.set('id',boundary_id)
         for k,v in original.attrib.items():
             if k not in {'id','points','d'} and not k.startswith('data-math-'):shape.set(k,v)
+        if d.get('_coordinate_role')=='construct':
+            _restore_authored_frame(original,shape,scope)
     return ET.tostring(root,encoding='unicode')
+
+
+def _restore_authored_frame(original, boundary, scope):
+    """Map a constructor's canonical frame into its declared authored frame.
+
+    Vertex identities and the direction of edge 0->1 determine orientation.
+    A uniform similarity preserves every constructed angle/length ratio, then
+    fits the authored envelope. Labels and guides are not transformed here:
+    their explicit anchors consume this final boundary in the next stage.
+    """
+    from ai.visuals.geometry_handoff import shape_vertices
+    source=shape_vertices(boundary);target=shape_vertices(original)
+    def cross(a,b,c):return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
+    flip=1 if cross(*source)*cross(*target)>0 else -1
+    sx,sy=source[1][0]-source[0][0],flip*(source[1][1]-source[0][1])
+    tx,ty=target[1][0]-target[0][0],target[1][1]-target[0][1]
+    norm=math.hypot(sx,sy)*math.hypot(tx,ty)
+    if norm<=1e-12:raise ValueError('degenerate authored construction frame')
+    c,s=(sx*tx+sy*ty)/norm,(sx*ty-sy*tx)/norm
+    rotated=[(c*x-s*flip*y,s*x+c*flip*y) for x,y in source]
+    minx,maxx=min(x for x,y in rotated),max(x for x,y in rotated)
+    miny,maxy=min(y for x,y in rotated),max(y for x,y in rotated)
+    x0,x1=min(x for x,y in target),max(x for x,y in target)
+    y0,y1=min(y for x,y in target),max(y for x,y in target)
+    if min(maxx-minx,maxy-miny,x1-x0,y1-y0)<=0:raise ValueError('empty authored construction frame')
+    scale=min((x1-x0)/(maxx-minx),(y1-y0)/(maxy-miny))
+    ox=(x0+x1-scale*(minx+maxx))/2;oy=(y0+y1-scale*(miny+maxy))/2
+    boundary.set('points',' '.join(f'{ox+scale*x:.12g},{oy+scale*y:.12g}' for x,y in rotated))
+    # A shared transform on constructor-owned markings avoids separately
+    # recalculating arcs/ticks. The boundary itself stays in authored coordinates
+    # so downstream arithmetic references remain in the same coordinate frame.
+    marks=[n for n in scope if n is not boundary]
+    if marks:
+        group=ET.Element(NS+'g',{'transform':f'matrix({scale*c:.12g} {scale*s:.12g} {-scale*s*flip:.12g} {scale*c*flip:.12g} {ox:.12g} {oy:.12g})'})
+        for n in marks:scope.remove(n);group.append(n)
+        scope.append(group)

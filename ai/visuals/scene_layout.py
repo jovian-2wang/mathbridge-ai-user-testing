@@ -25,17 +25,22 @@ separate fixed group. Nested geometry-only groups are allowed; scene objects
 must not nest. Layout may translate a whole object but never individual points.
 Only a whole-canvas background and defs may sit outside scene objects.
 If distinct objects deliberately overlap, declare data-overlap-with="other_id".
-Every text is automatically a fixed annotation of its containing scene object.
-For a mathematical label, declare the relationship DIRECTLY on its <text>:
-data-label-kind="point|edge|angle|inside|outside", data-label-owner="shape_id",
+Declare EVERY text's role DIRECTLY on its <text>:
+data-label-kind="fixed|point|edge|angle|inside|outside", data-label-owner="shape_id",
 and data-label-vertices="indices" when required. The owner is the ACTUAL shape:
 line, polygon, polyline, straight path, rectangle or circle, never a container
-with several unrelated shapes. Use that same ID on the shape in this SVG.
+with several unrelated shapes. Inside/outside may instead name a dedicated
+construction group to refer to its final complete outline. Use that same ID
+on the shape or construction group in this SVG. Only headings and nonmathematical
+captions use fixed, with no owner/vertices needed. A dimension, number of layers,
+angle value or tick value MUST declare its actual mathematical owner, not fixed.
+For an extruded solid, base dimensions can own edges of the top boundary and a
+layer-count label can own the outside of the complete construction group.
 Point uses one vertex index; edge uses two; angle uses ray-endpoint,vertex,other
 ray-endpoint. A polygon's indices follow its points order. Line endpoints are
 0 and 1; a circle center is 0. Inside/outside use no vertex indices. A text-only
 group may carry the relationship when a value and its unit must move together.
-For captions/headings retain their original position (no relation needed).
+For captions/headings retain their original position (kind=fixed).
 Label positions are authored once in the SVG. Geometry completion transfers
 their anchors; the browser alone resolves label clearance. Never bind text x/y
 with data-math-* or add local label/object position-repair descriptors.
@@ -48,6 +53,13 @@ triangle_marks construction=from_vertices DECORATES the final authored boundary;
 its arithmetic bindings run first. Other triangle constructions OWN the boundary
 coordinates and use the original vertices only as the authored frame/orientation.
 Do not add a competing data-math-points writer to a constructed boundary.
+Every triangle_marks fact belongs ONLY to the three boundary vertices/edges.
+right_vertices means a triangle INTERIOR corner formed by two boundary edges.
+A perpendicular guide meeting an edge has a different angle owner; its junction
+is not a triangle vertex. Draw its marker from that guide's shared coordinates,
+never also assert it in right_vertices. Use no triangle_marks descriptor for a
+plain authored triangle that needs no boundary marks or boundary construction.
+Use side_lengths only for construction=sides; otherwise leave it null.
 Dependent guides must reference the final shape's x0/y0, x1/y1, ... attributes,
 not duplicate pre-construction coordinates. Known unequal angle values do not
 assert equality: omit equal-angle marks when equality is not given.

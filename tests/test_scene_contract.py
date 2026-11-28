@@ -55,9 +55,35 @@ class SceneContractTests(unittest.TestCase):
             angle=math.degrees(math.acos(sum((a[k]-v[k])*(b[k]-v[k]) for k in (0,1))/(math.dist(a,v)*math.dist(b,v))))
             self.assertAlmostEqual(angle,expected,places=3)
         self.assertEqual(p.get('stroke'),'#134577')
+        self.assertAlmostEqual(pts[0][1],pts[1][1],places=6)
+        self.assertLess(pts[0][0],pts[1][0])
+        self.assertLess(pts[2][1],pts[0][1])
         self.assertIsNone(p.get('data-math-points'))
         self.assertIsNotNone(root.find('.//*[@id="object"]/'+NS+'text[@id="b"]'))
         self.assertEqual(root.find('.//*[@id="b"]').get('x'),'480')
+
+    def test_constructed_frame_keeps_rotated_edge_and_dependent_guide(self):
+        svg=drawing('<g id="object" data-scene-object="fixed"><polygon id="boundary" points="160,80 450,280 160,280"/>'
+                    '<line id="guide" x1="0" y1="0" x2="0" y2="0" data-math-x1="boundary.x0" data-math-y1="boundary.y0" data-math-x2="boundary.x1" data-math-y2="boundary.y1"/></g>')
+        spec=triangle('angles');spec['angle_marks']=[{'vertex':0,'count':1,'radius':18}]
+        root,_=self.render(svg,[spec]);p=root.find('.//*[@id="boundary"]')
+        points=vertices(p,{n:g for g in root.iter() for n in g})
+        self.assertAlmostEqual((points[1][1]-points[0][1])/(points[1][0]-points[0][0]),200/290,places=5)
+        guide=root.find('.//*[@id="guide"]')
+        self.assertAlmostEqual(float(guide.get('x1')),points[0][0],places=3)
+        self.assertAlmostEqual(float(guide.get('y2')),points[1][1],places=3)
+        self.assertIsNotNone(root.find('.//'+NS+'g[@transform]/'+NS+'path'))
+
+    def test_perpendicular_guide_does_not_make_a_triangle_corner_right(self):
+        svg=drawing('<g id="object" data-scene-object="fixed"><polygon id="boundary" points="90,285 530,285 320,70"/>'
+                    '<line id="altitude" x1="320" y1="70" x2="320" y2="285"/>'
+                    '<text x="345" y="170" data-label-kind="edge" data-label-owner="altitude" data-label-vertices="0 1">height</text></g>')
+        self.render(svg)
+        incorrect=triangle();incorrect['right_vertices']=[1]
+        with patch('ai.visuals.visual_planner.record_svg_stages'):
+            result=validate_visual_candidate({'show_visual':True,'svg':svg,'scene_layout':{'version':2},'local_geometry':[incorrect]})
+        self.assertFalse(result['needs_visual'])
+        self.assertEqual(result['local_repair_diagnostics'][-1]['reason'],'right-angle mark contradicts triangle geometry')
 
     def test_prism_scope_preserves_every_nonconstruction_member(self):
         svg=drawing('<g id="object" data-scene-object="fixed"><polygon id="top" points="110,85 222,85 258,109 146,109" fill="#75c9f4"/>'
