@@ -113,6 +113,8 @@ def lower_scene(svg, value, descriptors):
         parent.remove(boundary);scope.append(boundary);parent.insert(index,scope)
         parents[scope]=parent;parents[boundary]=scope
         d['target_id']=scope_id;d['_boundary_id']=boundary_id
+        authored_constructors[boundary_id]=d
+        authored_constructors[scope_id]=d
         if d['kind']=='triangle_marks':
             d['_coordinate_role']='decorate' if (d.get('construction') or 'from_vertices')=='from_vertices' else 'construct'
             marks=d.get('angle_marks') or []
