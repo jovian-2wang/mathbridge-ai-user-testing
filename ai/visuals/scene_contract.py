@@ -293,6 +293,20 @@ def lower_scene(svg, value, descriptors):
             n.set('transform','matrix('+ ' '.join(f'{x:.12g}' for x in transform)+')')
         try:indexes=[int(x) for x in re.split(r'[\s,]+',n.get('data-label-vertices','').strip()) if x]
         except ValueError:raise ValueError('invalid label vertex references')
+        if kind=='angle':
+            facts=authored_constructors.get(owner_id)
+            value=re.fullmatch(r'\s*([+-]?\d+(?:\.\d+)?)\s*°\s*',''.join(n.itertext()))
+            degrees=(facts or {}).get('angle_degrees') or []
+            if value and degrees:
+                candidates=[i for i,v in enumerate(degrees) if v is not None and abs(float(v)-float(value.group(1)))<1e-6]
+                # Join a displayed known measure to the same owner's declared
+                # fact. Unique mathematical identity resolves a stale index;
+                # equal measures remain ambiguous and retain an explicit index.
+                if len(candidates)==1:
+                    i=candidates[0];indexes=[(i+1)%3,i,(i+2)%3]
+                    n.set('data-label-vertices',' '.join(map(str,indexes)))
+                elif not candidates or len(indexes)!=3 or indexes[1] not in candidates:
+                    raise ValueError('angle label disagrees with its declared measure')
         if kind=='segment':
             if tag(owner)!='line' or indexes:
                 raise ValueError('segment callout needs one line owner and no vertex indices')

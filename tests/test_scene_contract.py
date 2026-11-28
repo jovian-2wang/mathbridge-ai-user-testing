@@ -252,6 +252,16 @@ class SceneContractTests(unittest.TestCase):
         self.assertEqual(float(height.get('y1')),57.5)
         self.assertEqual(root.find('.//*[@id="other"]').get('points'),'180,270 520,270 330,90')
 
+    def test_known_angle_label_joins_the_same_owners_measure(self):
+        for angles in [[50,60,None],[40,None,85]]:
+            with self.subTest(angles=angles):
+                svg=drawing('<g id="object" data-scene-object="fixed"><polygon id="boundary" points="90,285 530,285 320,70"/>'
+                    f'<text id="measure" x="130" y="260" data-label-kind="angle" data-label-owner="boundary" data-label-vertices="0 1 2">{angles[0]}°</text></g>')
+                spec=triangle('angles');spec['angle_degrees']=angles
+                root,_=self.render(svg,[spec])
+                self.assertEqual(root.find('.//*[@id="measure"]').get('data-label-vertices'),'1 0 2')
+                self.assertEqual(root.find('.//*[@id="measure"]').get('x'),'130')
+
     def test_numeric_frame_compares_root_coordinates_and_correspondence_lines(self):
         svg=drawing('<g transform="translate(100 50)"><line id="axis" x1="0" y1="50" x2="300" y2="50"/>'
                     '<line id="t0" x1="20" y1="40" x2="20" y2="60"/><text id="l0">0</text></g>'
