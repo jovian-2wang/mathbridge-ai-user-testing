@@ -277,6 +277,19 @@ class SceneContractTests(unittest.TestCase):
                 self.assertEqual(root.find('.//*[@id="measure"]').get('data-label-vertices'),'1 0 2')
                 self.assertEqual(root.find('.//*[@id="measure"]').get('x'),'130')
 
+    def test_named_angle_equations_share_point_label_identity(self):
+        body='<g id="object" data-scene-object="translate"><polygon id="boundary" points="90,285 530,285 320,70"/>'
+        for i,symbol in enumerate(['P','Q','R']):
+            body+=f'<text x="100" y="100" data-label-kind="point" data-label-owner="boundary" data-label-vertices="{i}">{symbol}</text>'
+        body+='<text id="known" x="130" y="260" data-label-kind="angle" data-label-owner="boundary" data-label-vertices="0 1 2">P = 35°</text>'
+        body+='<text id="unknown" x="300" y="100" data-label-kind="angle" data-label-owner="boundary" data-label-vertices="2 0 1">R = ?</text></g>'
+        spec=triangle('angles');spec['angle_degrees']=[35,85,None]
+        root,_=self.render(drawing(body),[spec])
+        self.assertEqual(root.find('.//*[@id="known"]').get('data-label-vertices'),'1 0 2')
+        self.assertEqual(root.find('.//*[@id="unknown"]').get('data-label-vertices'),'0 2 1')
+        with self.assertRaisesRegex(ValueError,'named angle disagrees'):
+            lower_scene(drawing(body.replace('P = 35°','P = 85°')),{'version':2},[spec])
+
     def test_disconnected_fixed_annotations_keep_positions_without_owning_the_gap(self):
         svg=drawing('<g id="titles" data-scene-object="fixed" transform="translate(10 20)" fill="#123456">'
                     '<text id="leftTitle" x="90" y="30" data-label-owner="titles">Whole</text><text id="rightTitle" x="450" y="160">Detail</text></g>')

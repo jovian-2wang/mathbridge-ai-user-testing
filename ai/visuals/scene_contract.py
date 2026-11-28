@@ -337,6 +337,17 @@ def lower_scene(svg, value, descriptors):
         specs.append({'kind':'scene_axis_member','target_id':identity(n),'_read_ids':reads,
                       'value':None if value is None else float(value),
                       'delta':None if start is None else float(n.get('data-axis-delta'))})
+    # Named point annotations export semantic vertex identities. Equations
+    # such as a symbol = measure (or ?) can refer to that same identity rather
+    # than introducing an independently guessed angle index.
+    named_vertices={}
+    for n in root.iter():
+        if excluded(n) or tag(n)!='text' or n.get('data-label-kind')!='point':continue
+        symbol=''.join(n.itertext()).strip()
+        indexes=n.get('data-label-vertices','').strip()
+        if not re.fullmatch(r'[^\W\d]\w*',symbol) or not re.fullmatch(r'\d+',indexes):continue
+        owner=boundary_alias.get(n.get('data-label-owner'),n.get('data-label-owner'))
+        named_vertices.setdefault((owner,symbol),set()).add(int(indexes))
     labels=[];covered=set()
     for n in list(root.iter()):
         if excluded(n) or n in covered:continue
@@ -379,7 +390,20 @@ def lower_scene(svg, value, descriptors):
         except ValueError:raise ValueError('invalid label vertex references')
         if kind=='angle':
             facts=authored_constructors.get(owner_id)
-            value=re.fullmatch(r'\s*([+-]?\d+(?:\.\d+)?)\s*°\s*',''.join(n.itertext()))
+            label_text=''.join(n.itertext()).strip()
+            equation=re.fullmatch(r'([^\W\d]\w*)\s*=\s*(.+)',label_text)
+            named_index=None
+            if equation:
+                matches=named_vertices.get((owner_id,equation.group(1)),set())
+                if len(matches)>1:raise ValueError('ambiguous named angle vertex')
+                if matches:
+                    named_index=next(iter(matches))
+                    count=len(shape_vertices(owner))
+                    if count<3 or named_index>=count:raise ValueError('named angle needs its boundary vertex')
+                    indexes=[(named_index+1)%count,named_index,(named_index-1)%count]
+                    n.set('data-label-vertices',' '.join(map(str,indexes)))
+                label_text=equation.group(2)
+            value=re.fullmatch(r'\s*([+-]?\d+(?:\.\d+)?)\s*°\s*',label_text)
             degrees=(facts or {}).get('angle_degrees') or []
             if value and degrees:
                 candidates=[i for i,v in enumerate(degrees) if v is not None and abs(float(v)-float(value.group(1)))<1e-6]
@@ -388,6 +412,8 @@ def lower_scene(svg, value, descriptors):
                 # equal measures remain ambiguous and retain an explicit index.
                 if len(candidates)==1:
                     i=candidates[0];indexes=[(i+1)%3,i,(i+2)%3]
+                    if named_index is not None and named_index!=i:
+                        raise ValueError('named angle disagrees with its declared measure')
                     n.set('data-label-vertices',' '.join(map(str,indexes)))
                 elif not candidates or len(indexes)!=3 or indexes[1] not in candidates:
                     raise ValueError('angle label disagrees with its declared measure')

@@ -20,7 +20,11 @@ relationship source; do not generate a separate objects/labels inventory.
 Keep your existing contextual objects, composition, colors, initial positions,
 representation choice and explanation. This changes only the geometry handoff.
 Put each connected construction, its guides and its labels in an SVG group
-with data-scene-object="fixed" or "translate" and an id. Put headings in a
+with data-scene-object="translate" and an id. This permits only the existing
+browser layout to translate the complete mathematical object after construction;
+it never changes the internal shape, scale or incidence. Reserve "fixed" for
+headings/captions or a genuinely immovable frame, not the initial position of
+a shape whose final geometry depends on constraints. Put headings in a
 separate fixed group. Nested geometry-only groups are allowed; scene objects
 must not nest. Layout may translate a whole object but never individual points.
 Only a whole-canvas background and defs may sit outside scene objects.
