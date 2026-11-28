@@ -5,6 +5,7 @@ context and choice of representation remain in the original SVG. Constructors
 receive only their geometry scope; labels retain their own coordinate frame.
 """
 import copy
+import json
 import math
 import re
 from xml.etree import ElementTree as ET
@@ -37,6 +38,22 @@ def lower_scene(svg, value, descriptors):
         raise ValueError('invalid mathematical owner declarations')
     from ai.visuals.scene_layout import _matrix, _mul
     root=ET.fromstring(svg);parents={n:p for p in root.iter() for n in p}
+    if root.get('data-math-constraints'):
+        relations=json.loads(root.get('data-math-constraints'))
+        if not isinstance(relations,list):raise ValueError('invalid segment relations')
+        for relation in relations:
+            # The wire describes an undirected segment. The existing solver
+            # expects [moving point, foot]; variable identity makes the foot's
+            # dependency on the reference baseline explicit, independent of
+            # the authored endpoint order.
+            if not isinstance(relation,dict) or relation.get('kind')!='perpendicular':continue
+            base=relation.get('baseline');segment=relation.get('segment')
+            if not all(isinstance(v,list) and len(v)==2 and all(isinstance(p,list) and len(p)==2 and all(isinstance(k,str) for k in p) for p in v) for v in [base,segment]):
+                raise ValueError('invalid segment endpoint identities')
+            baseline_keys=set(base[0]+base[1])
+            shared=[bool(set(p)&baseline_keys) for p in segment]
+            if shared==[True,False]:relation['segment']=segment[::-1]
+        root.set('data-math-constraints',json.dumps(relations,separators=(',',':')))
     ids={};serial=0
     for n in root.iter():
         if n.get('id'):
@@ -58,6 +75,14 @@ def lower_scene(svg, value, descriptors):
         motion=n.get('data-scene-object')
         if motion is not None:
             if tag(n)!='g' or motion not in {'fixed','translate'}:raise ValueError('invalid scene object')
+            ancestor=parents.get(n)
+            while ancestor is not None and ancestor not in object_nodes:ancestor=parents.get(ancestor)
+            if ancestor is not None:
+                # An explicitly composed object owns its nested geometry as a
+                # unit. Nested groups retain their transforms and identities;
+                # they do not introduce an independent placement writer.
+                n.attrib.pop('data-scene-object')
+                continue
             object_nodes.add(n);objects.append({'target_id':identity(n),'mobility':motion,
                 'overlap_with':n.get('data-overlap-with','').split()})
     if not objects:raise ValueError('SVG needs explicit object membership')

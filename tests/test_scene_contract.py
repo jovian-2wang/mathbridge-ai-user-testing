@@ -35,6 +35,18 @@ class SceneContractTests(unittest.TestCase):
         self.assertEqual(root.find('.//*[@id="boundary"]').get('points'),'90,285 530,285 320,70')
         self.assertNotIn('scene_layout_failure',result)
 
+    def test_nested_groups_share_composite_object_coordinate_ownership(self):
+        svg=drawing('<g id="composite" data-scene-object="fixed">'
+                    '<g id="axisGroup" data-scene-object="translate" transform="translate(20 30)">'
+                    '<line id="axis" x1="50" y1="100" x2="500" y2="100"/></g>'
+                    '<g id="annotation" data-scene-object="fixed"><text id="label" x="100" y="160" '
+                    'data-label-kind="point" data-label-owner="axis" data-label-vertices="0">start</text></g></g>')
+        lowered,scene,specs=lower_scene(svg,{'version':2},[])
+        self.assertEqual([o['target_id'] for o in scene['objects']],['composite'])
+        prepared=prepare_scene(lowered,scene,specs)
+        self.assertEqual(prepared['labels'][0]['original_anchor'],[[70.,130.]])
+        self.render(svg)
+
     def test_decoration_consumes_final_arithmetic_boundary(self):
         svg=drawing('<g id="object" data-scene-object="fixed"><polygon id="boundary" points="90,315 530,315 320,70" data-math-points="90,315 530,315 320,{315-440*5/8}"/>'
                     '<line id="height" x1="320" y1="70" x2="320" y2="285" data-math-y1="boundary.y2"/>'
@@ -160,6 +172,17 @@ class SceneContractTests(unittest.TestCase):
                 'scene_layout':{'version':2}})
         self.assertFalse(bad['needs_visual'])
         self.assertIn('nonperpendicular',bad['scene_layout_failure'])
+
+    def test_perpendicular_endpoint_order_follows_baseline_dependency(self):
+        import json
+        for segment in [[['fx','by'],['fx','ay']],[['fx','ay'],['fx','by']]]:
+            with self.subTest(segment=segment):
+                relation=[{'kind':'perpendicular','baseline':[['lx','by'],['rx','by']],
+                           'segment':segment,'length_ratio':'5/8'}]
+                attrs='data-math-vars="lx=100;rx=500;by=300;fx=300;ay=150" data-math-constraints="'+json.dumps(relation).replace('"','&quot;')+'"'
+                svg=drawing('<g id="object" data-scene-object="fixed"><line id="height" x1="300" y1="300" x2="300" y2="150" data-math-y2="ay"/></g>',attrs)
+                root,_=self.render(svg)
+                self.assertEqual(root.find('.//*[@id="height"]').get('y2'),'50')
 
     def test_nonuniform_scale_is_rejected_instead_of_moving_unowned_points(self):
         svg=drawing('<g id="g" data-scene-object="fixed"><line id="axis" x1="80" y1="100" x2="600" y2="100"/>'+''.join(f'<line id="t{i}" x1="{x}" y1="90" x2="{x}" y2="110"/><text id="l{i}" x="{x}" y="140">{i}</text>' for i,x in enumerate([100,200,350]))+'</g>')
