@@ -313,9 +313,11 @@ class SceneContractTests(unittest.TestCase):
         expected=[('{ax}','{ay}'),('{bx}','{by}'),('{cx}','{cy}')]
         for raw in ['{ax},{ay} {bx},{by} {cx},{cy}',
                     '{ax} {ay}, {bx} {by}, {cx} {cy}',
-                    'M {ax} {ay} L {bx} {by} L {cx} {cy} Z']:
+                    'M {ax} {ay} L {bx} {by} L {cx} {cy} Z',
+                    '({ax},{ay}) ({bx}, {by}) ({cx},{cy})']:
             with self.subTest(raw=raw):self.assertEqual(point_template_pairs(raw,3,True),expected)
         with self.assertRaises(ValueError):point_template_pairs('M 0 0 Q 1 2 3 4 Z',3,True)
+        with self.assertRaises(ValueError):point_template_pairs('(0,0 1,2) (3,4)',3,True)
 
     def test_untyped_axis_arrow_cannot_bypass_numeric_construction(self):
         svg=drawing('<defs><marker id="arrow"><path d="M0 0 L6 3 L0 6 Z"/></marker></defs>'

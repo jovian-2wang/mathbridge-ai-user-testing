@@ -40,6 +40,11 @@ def validate_coordinate_literals(svg):
 
 def point_template_pairs(raw, count, closed):
     """Read equivalent point-list and absolute straight-path notations."""
+    scalar=r'\{[^{}]+\}|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?'
+    # Parenthesized coordinate pairs carry the same vertex identities as SVG
+    # pairs. Normalize only complete pairs; unmatched/nested punctuation is
+    # still invalid, and arithmetic inside a binding remains untouched.
+    raw=re.sub(r'\(\s*('+scalar+r')\s*,\s*('+scalar+r')\s*\)',r'\1,\2',raw)
     pattern=r'\{[^{}]+\}|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[A-Za-z]'
     tokens=re.findall(pattern,raw)
     if re.sub(pattern,'',raw).strip(' ,\t\r\n'):
