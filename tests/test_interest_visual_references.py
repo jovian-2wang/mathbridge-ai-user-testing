@@ -135,6 +135,23 @@ def test_parent_ownership_follows_the_authored_subject_not_an_invented_id():
     assert ET.fromstring(lowered).find('.//*[@id="subject"]').get('transform')=='translate(40 20)'
 
 
+def test_example_handoff_is_idempotent_for_an_already_embedded_owned_subtree():
+    from ai.visuals.scene_contract import bind_example_region
+    import pytest
+    fragment='<g id="analogy" transform="translate(0 180)"><rect id="unit" x="5" y="8" width="20" height="10"/></g>'
+    example={'scope':'teaching_example','svg':fragment}
+    canvas='<svg><g id="given"><circle cx="20" cy="30" r="10"/></g>'+fragment.replace('id="analogy"','id="embedded"')+'</svg>'
+    first=bind_example_region(canvas,example)
+    assert bind_example_region(first,example)==first
+    root=ET.fromstring(first)
+    assert len(root.findall('.//*[@id="unit"]'))==1
+    assert root.find('.//*[@id="embedded"]') is not None
+    assert root.find('.//*[@id="analogy"]').get('transform')=='translate(0 180)'
+    assert root.find('.//*[@id="given"]/circle').get('r')=='10'
+    with pytest.raises(ValueError):
+        bind_example_region(first,{'scope':'teaching_example','svg':fragment.replace('width="20"','width="40"')})
+
+
 def test_fraction_completion_reads_the_authored_frame_and_retains_subject_contours():
     for width,height in [(180,46),(70,70),(135,60)]:
         # A changing arithmetic frame, not an independent descriptor size,

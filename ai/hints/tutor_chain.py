@@ -1372,7 +1372,12 @@ move, resize or draw anything. Both fragments use the root's viewBox and math
 variables; IDs are unique across both and local_geometry describes both.
 No duplicate scene-role attributes are needed; membership follows the field.
 Each subject records scope=current_problem|teaching_example, its concrete name,
-and features=[descriptions of its recognizable physical structure]. This is
+recognition={similar_object,structural_difference}, and features=[descriptions
+of its recognizable physical structure]. First identify a visually similar
+object and the physical construction that distinguishes this subject from it.
+Then depict that distinction in the SVG, beyond its title, color or emblem.
+For a measured surface, keep this identifying structure visible around or
+in front of its mathematical subdivisions. This is
 the semantic choice, not a second inventory of geometry or coordinates.
 The existing inline SVG ownership remains the only geometric identity source.
 Use specific physical subjects from the chosen interest, not vague
@@ -1894,6 +1899,7 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
             "tutor_normalized_svg": str(raw_candidate.get("svg") or "").strip()[:120_000],
             "tutor_bound_svg": svg,
         }, scene_layout=raw_candidate.get('scene_layout'),
+           scene_subjects=raw_candidate.get('scene_subjects'),
            example=raw_candidate.get('example'),
            local_geometry=raw_candidate.get('local_geometry'),
            reference_transforms=raw_candidate.get('reference_transforms'))
@@ -2456,6 +2462,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         "scene_subjects": array(obj({
             "scope": {"type": "string", "enum": ["current_problem", "teaching_example"]},
             "name": string,
+            "recognition": obj({"similar_object": string, "structural_difference": string}),
             "features": {**strings, "minItems": 1},
         })),
         "example": {"anyOf":[

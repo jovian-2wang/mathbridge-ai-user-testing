@@ -97,10 +97,28 @@ def bind_example_region(svg, example):
         return svg
     root=ET.fromstring(svg);region=ET.fromstring(example['svg'])
     if tag(root)!='svg' or tag(region)!='g':raise ValueError('example markup needs one SVG group')
-    if any(n.get('data-scene-role')=='teaching_example' for n in root.iter()):
-        raise ValueError('example geometry has two owners')
+    # A producer may include the complete example in the canvas as well as in
+    # its owning field. Bind the identical authored subtree once. Never merge
+    # by proximity, subject name, or a partial set of coincident coordinates.
+    def signature(node, outer=False):
+        ignored={'id','data-scene-role'} if outer else set()
+        return (tag(node),sorted((k,v) for k,v in node.attrib.items() if k not in ignored),
+                (node.text or '').strip(),tuple(signature(c) for c in node))
+    matches=[n for n in root.iter() if tag(n)=='g' and signature(n,True)==signature(region,True)]
+    roles=[n for n in root.iter() if n.get('data-scene-role')=='teaching_example']
+    if len(matches)>1 or any(n not in matches for n in roles):
+        raise ValueError('example geometry has conflicting owners')
     region.set('data-scene-role','teaching_example')
-    root.append(region)
+    if matches:
+        previous=matches[0];parent=next(p for p in root.iter() if previous in list(p))
+        index=list(parent).index(previous);parent.remove(previous)
+        # Preserve a distinct containing identity for existing references;
+        # its transform/style belongs to the fragment and is applied once.
+        if previous.get('id') and previous.get('id')!=region.get('id'):
+            alias=ET.Element(previous.tag,{'id':previous.get('id')});alias.append(region)
+            parent.insert(index,alias)
+        else:parent.insert(index,region)
+    else:root.append(region)
     ET.register_namespace('', 'http://www.w3.org/2000/svg')
     return ET.tostring(root,encoding='unicode')
 
