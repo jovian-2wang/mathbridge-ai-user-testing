@@ -73,3 +73,68 @@ def test_reference_resolution_preserves_nested_transform_order_and_owned_geometr
 def test_cyclic_or_missing_local_references_are_not_silently_partial_pictures():
     for body in ['<g id="a"><use href="#a"/></g>', '<use href="#missing"/>']:
         assert _clean_svg('<svg xmlns="http://www.w3.org/2000/svg">'+body+'</svg>') == ''
+
+
+def test_example_prose_has_one_owner_in_both_visible_response_paths():
+    from ai.hints.tutor_chain import _parse_json_response
+    localized=lambda text:dict.fromkeys(('en','es','zh'),text)
+    sections={'explanation':localized('Reason'), 'example':localized('Unowned stale example'),
+              'question':localized('Your turn?')}
+    for scope in ('current_problem','teaching_example'):
+        raw={'answer':dict(sections),'visual_output':{
+            'matched_hint':dict(sections),'example':{'scope':scope,'text':localized('The owned scene example')}}}
+        with patch('langchain_openai.ChatOpenAI.invoke',side_effect=AssertionError('No extra call')):
+            result=_parse_json_response(json.dumps(raw),'English')
+        for text in (result['answer'],result['tutor_visual_output']['matched_hint']):
+            assert 'The owned scene example' in text
+            assert 'Unowned stale example' not in text
+
+
+def test_separate_example_requires_pictured_non_nested_regions():
+    import pytest
+    from ai.visuals.scene_contract import validate_example_scene
+    example={'scope':'teaching_example','text':{'en':'An independent example'}}
+    valid='<svg><g data-scene-role="current_problem"><circle r="4"/></g><g data-scene-role="teaching_example"><path d="M0 0L4 4"/></g></svg>'
+    validate_example_scene(valid,example)
+    for invalid in [valid.replace('teaching_example','current_problem'),
+                    valid.replace('<path d="M0 0L4 4"/>','<text>Only a caption</text>'),
+                    '<svg><g data-scene-role="current_problem"><g data-scene-role="teaching_example"><circle r="4"/></g></g></svg>']:
+        with pytest.raises(ValueError):validate_example_scene(invalid,example)
+
+
+def test_parent_ownership_follows_the_authored_subject_not_an_invented_id():
+    from ai.visuals.scene_contract import lower_scene
+    svg='''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360">
+      <g id="scene" data-scene-object="translate"><g id="subject" transform="translate(40 20)">
+        <path d="M40 60L80 60L70 90L50 90Z"/><circle cx="60" cy="55" r="22"/>
+        <text id="label" x="60" y="120" data-label-kind="outside" data-label-owner="parent">A group</text>
+      </g></g></svg>'''
+    lowered,scene,_=lower_scene(svg,{'version':2},[])
+    assert next(l for l in scene['labels'] if l['target_id']=='label')['owner_id']=='subject'
+    assert ET.fromstring(lowered).find('.//*[@id="subject"]').get('transform')=='translate(40 20)'
+
+
+def test_fraction_completion_reads_the_authored_frame_and_retains_subject_contours():
+    for width,height in [(180,46),(70,70),(135,60)]:
+        # A changing arithmetic frame, not an independent descriptor size,
+        # owns both the partitions and the read-only contextual contour.
+        svg=f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360">
+        <g id="scene" data-scene-object="translate">
+          <rect id="frame" x="100" y="100" width="1" height="1" data-math-width="{width}" data-math-height="{height}" fill="#fff"/>
+          <g id="cells"/>
+          <path id="contour" d="M100 100 Q130 80 160 100" stroke="#f48" stroke-width="8" fill="none"/>
+          <text id="label" x="140" y="190" data-label-kind="outside" data-label-owner="frame">3/5</text>
+        </g></svg>'''
+        descriptor={'kind':'fraction_bars','target_id':'cells','row_target_ids':['cells'],
+                    'frame_ids':['frame'],'whole_gap':8,'bars':[{'numerator':3,'denominator':5,'fill':'#4477aa'}]}
+        with patch('ai.visuals.visual_planner.record_svg_stages'), \
+                patch('langchain_openai.ChatOpenAI.invoke',side_effect=AssertionError('No extra call')):
+            result=validate_visual_candidate({'show_visual':True,'svg':svg,'scene_layout':{'version':2},'local_geometry':[descriptor]})
+        assert result['needs_visual'],result
+        root=ET.fromstring(result['visual_data']['svg'])
+        cells=root.find('.//*[@id="cells"]').findall('.//{*}rect')
+        assert len(cells)==5
+        assert sum(c.get('fill')=='#4477aa' for c in cells)==3
+        assert all(float(c.get('width'))==width/5 and float(c.get('height'))==height for c in cells)
+        assert ET.tostring(root.find('.//*[@id="contour"]'))==ET.tostring(ET.fromstring(svg).find('.//*[@id="contour"]'))
+        assert float(root.find('.//*[@id="frame"]').get('width'))==width

@@ -87,6 +87,35 @@ def point_template_pairs(raw, count, closed):
     return list(zip(tokens[::2],tokens[1::2]))
 
 
+def validate_example_scene(svg, example):
+    """Check the existing SVG region that owns the same-call example text.
+
+    Scope is structural, never inferred from nouns, numbers or screen positions.
+    Legacy replies have no explicit example contract and remain readable.
+    """
+    if example is None:return
+    if not isinstance(example,dict) or example.get('scope') not in {'none','current_problem','teaching_example'}:
+        raise ValueError('invalid example scene scope')
+    if example['scope']=='none':return
+    root=ET.fromstring(svg);parents={n:p for p in root.iter() for n in p}
+    regions={}
+    for n in root.iter():
+        role=n.get('data-scene-role')
+        if not role:continue
+        if role not in {'current_problem','teaching_example'} or role in regions or tag(n)!='g':
+            raise ValueError('example regions need distinct group scopes')
+        ancestor=parents.get(n)
+        while ancestor is not None:
+            if ancestor.get('data-scene-role'):raise ValueError('example and original regions cannot nest')
+            ancestor=parents.get(ancestor)
+        def geometry(node):
+            return tag(node) not in HIDDEN and (tag(node) in SHAPES or any(geometry(c) for c in node))
+        if not geometry(n):raise ValueError('example region has no pictured geometry')
+        regions[role]=n
+    required={'current_problem',example['scope']}
+    if not required<=regions.keys():raise ValueError('example text has no corresponding pictured region')
+
+
 def lower_scene(svg, value, descriptors):
     """Version 2 carries membership and label relations ON the SVG nodes.
 
@@ -284,6 +313,16 @@ def lower_scene(svg, value, descriptors):
             raise ValueError('each collection row needs one distinct owner')
         row_nodes=[ids.get(k) for k in row_ids] if row_ids is not None else [target]*len(rows)
         if any(n is None or tag(n)!='g' for n in row_nodes):raise ValueError('missing collection row owner')
+        frame_ids=d.get('frame_ids')
+        if frame_ids is not None:
+            if kind!='fraction_bars' or len(frame_ids)!=len(rows):
+                raise ValueError('each fraction row needs one authored frame')
+            for owner,frame_id in zip(row_nodes,frame_ids):
+                frame=ids.get(frame_id)
+                if frame is None or tag(frame)!='rect' or frame in set(owner.iter()):
+                    raise ValueError('fraction frame must be a read-only rectangle outside its construction scope')
+                if object_of(frame) is not object_of(owner):
+                    raise ValueError('fraction frame and construction must share their scene object')
         candidates=[n for n in target if tag(n) in SHAPES] if target is not None else []
         grouped=[]
         if row_ids is not None:
@@ -312,12 +351,16 @@ def lower_scene(svg, value, descriptors):
             for n in members:owner.remove(n);scope.append(n);parents[n]=scope
             owner.insert(insert,scope);parents[scope]=owner
             row=copy.deepcopy(d);row.pop('row_target_ids',None)
+            row.pop('frame_ids',None)
             row.update(target_id=scope_id,_coordinate_role='construct_members',
                        _member_ids=[identity(n) for n in members])
             if kind!='count_circles':
                 row[row_key]=[rows[i]]
                 cells=[n for n in members if tag(n)=='rect']
-                if cells:
+                if frame_ids is not None:
+                    row['_frame_id']=frame_ids[i]
+                    row['_read_ids']=[frame_ids[i]]
+                elif cells:
                     row['x']=min(float(n.get('x')) for n in cells)
                     row['y']=min(float(n.get('y')) for n in cells)
                 else:row['y']=float(d['y'])+i*(float(d['height'])+float(d.get('row_gap',d.get('gap',0))))
@@ -605,6 +648,12 @@ def lower_scene(svg, value, descriptors):
         if any(tag(e) not in {'g','text','tspan','title','desc'} for e in n.iter()):raise ValueError('label group contains geometry')
         kind=n.get('data-label-kind','fixed')
         owner_id=n.get('data-label-owner')
+        if owner_id=='parent':
+            owner=parents.get(n)
+            if kind not in {'inside','outside'} or owner is None or tag(owner)!='g' or not any(tag(e) in SHAPES for e in owner.iter()):
+                raise ValueError('parent label ownership needs a geometric group and inside/outside relation')
+            owner_id=identity(owner)
+            n.set('data-label-owner',owner_id)
         if kind=='fixed' and owner_id in annotation_containers:
             owner_id=identity(object_of(n))
         if kind=='angle' and owner_id in junctions:

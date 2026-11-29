@@ -35,6 +35,10 @@ and data-label-vertices="indices" when required. The owner is the ACTUAL shape:
 line, polygon, polyline, straight path, rectangle or circle, never a container
 with several unrelated shapes. Inside/outside may instead name a dedicated
 construction group to refer to its final complete outline.
+For a label belonging to the enclosing subject/collection group, use
+data-label-owner="parent" on a direct child text with kind=outside (or inside
+for a group caption). This refers structurally to that actual parent, without
+inventing a second ID. Put the subject's geometry and its label in that group.
 For inside, name a closed domain: scene-object membership is not geometric interior.
 An inside relation naming an entire scene object is a container caption and
 retains its authored position; it does not mean inside any incidental shape.
@@ -65,6 +69,15 @@ and name the row group as outside owner. Never reference just the first cell
 for a whole-row quantity. Author only the cells/partitions the descriptor owns.
 One row may be placed beside another or below it; row IDs define membership,
 not proximity, color or an assumed vertical layout.
+For fraction_bars, frame_ids names one authored rectangle for each row in the
+same order. These read-only rectangles define the row's actual x/y/width/height.
+Put each frame OUTSIDE its row_target_ids construction group but inside the
+same scene object. Keep silhouettes, decoration and labels outside that group;
+only its partition cells/fills are replaced. Use a separate group (possibly
+empty) for those cells. Put decorative contours after the cells in SVG paint
+order. The frame is the sole size source: square frames stay square, rectangular
+frames stay rectangular. Do not emit competing width/height/whole_shape values.
+Use untransformed coordinates for these existing collection constructors.
 For ratio_tape, row.count counts equal RATIO UNITS, not the unknown actual
 quantity in a row. A total is distributed over the sum of these unit counts.
 Keep unit counts, amount per unit, and actual row amounts distinct in labels,
@@ -430,6 +443,22 @@ def complete_scene_geometry(svg, descriptors, complete_local, diagnostics):
                             if attr.startswith('data-math-') and attr[10:] in COORDINATE_ATTRIBUTES:del n.attrib[attr]
                 result=ET.tostring(seed_root,encoding='unicode')
             before=result;offset=len(diagnostics)
+            if any(d.get('_frame_id') for d in task['descriptors']):
+                frame_root=ET.fromstring(result)
+                frame_nodes={n.get('id'):n for n in frame_root.iter() if n.get('id')}
+                for d in task['descriptors']:
+                    if not d.get('_frame_id'):continue
+                    frame=frame_nodes[d['_frame_id']]
+                    # The existing collection renderer works in canvas coordinates.
+                    # Keep the original authored frame as its only size provider.
+                    frame_parents={n:p for p in frame_root.iter() for n in p}
+                    if _matrix(frame,frame_parents)!=(1,0,0,1,0,0) or _matrix(frame_nodes[d['target_id']],frame_parents)!=(1,0,0,1,0,0):
+                        raise ValueError('fraction construction requires an untransformed authored frame')
+                    d.update({k:float(frame.get(k,'0')) for k in ('x','y','width','height')})
+                    if not all(math.isfinite(d[k]) for k in ('x','y','width','height')) or min(d['width'],d['height'])<=0:
+                        raise ValueError('invalid fraction frame')
+                    d['row_gap']=0
+                    d.pop('whole_shape',None)
             result,done=complete_local(result,task['descriptors'],diagnostics,infer_owners=False);actions.extend(done)
             if any(d.get('status') in {'invalid','skipped'} for d in diagnostics[offset:]):raise ValueError('mathematical owner could not be completed')
             result=retain_boundary_identity(before,result,task['descriptors'])

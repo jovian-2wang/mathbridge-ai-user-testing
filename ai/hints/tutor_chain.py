@@ -1354,9 +1354,18 @@ objects with their mathematical quantities; a renamed abstract shape is not
 the requested object. Identify a requested analogy as such.
 
 Choose the teaching scene before writing the example or drawing its objects.
-Commit to it in visual_output.scene_subjects, then write matched_hint so its
-example subjects and quantities are fixed BEFORE emitting the SVG. Draw every
+Commit to it in visual_output.scene_subjects, then write visual_output.example
+with scope=current_problem when it explains the original quantities, or
+scope=teaching_example when it uses different quantities. Its text is the ONE
+source for the displayed For example paragraph; the runtime inserts it into
+both answer and matched_hint. Do not generate a second independent example.
+Use scope=none and empty text only when there is no example. Draw every
 scene described in that hint, including a separate example when present.
+Mark each corresponding SVG region with data-scene-role="current_problem" or
+data-scene-role="teaching_example" on its enclosing group. A different-number
+example requires BOTH non-overlapping, visibly titled regions, each containing
+its own complete objects and quantities. These roles bind prose to existing SVG
+regions; they do not add another composition or drawing process.
 Each subject records scope=current_problem|teaching_example, its concrete name,
 and features=[descriptions of its recognizable physical structure]. This is
 the semantic choice, not a second inventory of geometry or coordinates.
@@ -1377,8 +1386,11 @@ Once concrete objects are chosen for the example, their recognizable visible
 form is part of its meaning. A title, a noun beside a plain block, or a change
 of color does not depict that object. Draw its silhouette and structural
 features with SVG shapes; the reader should recognize it without its label.
-Use these same subjects consistently in answer.example, matched_hint.example,
-SVG and caption. Do not replace them with abstract tokens during visual composition.
+Use these same subjects consistently in example.text, SVG and caption. Do not
+replace them with abstract tokens during visual composition. Structural details
+must distinguish the named object from similar everyday objects, not just
+decorate a generic rectangle. Keep those details outside mathematical cell
+construction groups, which replace only the partition geometry they own.
 Adapt to the mathematical role of the diagram:
 - Discrete counts/ratios: recognizable independent units may change appearance
   and arrangement; preserve counts, group order and part-to-part/part-to-whole
@@ -1597,9 +1609,8 @@ partition. Do not introduce a second axis to explain points on one requested axi
             "Coordinate plot reconstruction is disabled: draw every given point, axis, tick, axis name, label and promised guide correctly in this SVG. "
             "Choose a range containing the given points and reserve label space; do not rely on local repair to expand ranges, add points or rebuild the plot. "
             "Do not emit coordinate_points ownership descriptors. Declare coordinate labels on their SVG nodes with point or edge ownership; they must not move plotted points or alter axis values. "
-            "For fraction_bars: kind='fraction_bars', target_id, x, y, width, height, row_gap, whole_gap, bars:[{numerator,denominator,fill}]. "
-            "For square-whole comparisons use fraction_bars with whole_shape='square'; do not draw independent unowned rectangles. Put every compared row in ONE descriptor whenever possible. When multiple fraction_bars or fraction_circle descriptors compare the same quantity unit, supply the same comparison_id on each; never reuse this ID for unrelated diagrams. width is the total available width, height is each row height. The local renderer uses a common whole length across rows, adds enough wholes and shades exactly the numerator. "
-            "Use a positive whole_gap whenever a row needs multiple wholes. Put any one-whole caption under a SINGLE whole, never under the entire multi-whole row; use a row caption describing multiple wholes if it spans the row. Keep row labels outside the group at y + row_index*(height+row_gap). Do not hide given fractions to protect their comparison. "
+            "For fraction_bars: kind='fraction_bars', target_id, row_target_ids, frame_ids, whole_gap, bars:[{numerator,denominator,fill}]. Each row has a read-only rectangular frame outside its cells-only construction group; the existing renderer reads the frame's dimensions. Put every compared row in ONE descriptor whenever possible. Compared wholes need equal-sized frames. When multiple fraction_bars or fraction_circle descriptors compare the same quantity unit, supply the same comparison_id on each; never reuse this ID for unrelated diagrams. The local renderer shades exactly the numerator and preserves the frame aspect ratio. "
+            "Use a positive whole_gap whenever a row needs multiple wholes. Put any one-whole caption under a SINGLE whole, never under the entire multi-whole row; use a row caption describing multiple wholes if it spans the row. Keep row labels outside their geometry-only construction group. Do not hide given fractions to protect their comparison. "
             "Numeric axes use the inline data-axis-* ownership contract below. Every given displacement, including a curved or dashed movement guide, needs an axis_displacement relation in local_geometry. Its delta is GIVEN, so withholding the final answer does not permit truncating that change or omitting its numeric relation. Use that relation with the actual start point and shared scale. Do not emit legacy number_line_ticks metadata. "
             "No descriptor should contain unknown quantities or guessed facts. Never reconstruct arbitrary polygons. "
             "Sizes, positions, counts, colors and ranges are data, not a predefined lesson or object sequence. "
@@ -1857,6 +1868,7 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
             "tutor_parsed_svg": str(raw_candidate.get("svg") or ""),
             "tutor_normalized_svg": str(raw_candidate.get("svg") or "").strip()[:120_000],
         }, scene_layout=raw_candidate.get('scene_layout'),
+           example=raw_candidate.get('example'),
            local_geometry=raw_candidate.get('local_geometry'),
            reference_transforms=raw_candidate.get('reference_transforms'))
     except Exception:
@@ -1873,6 +1885,7 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
         "matched_hint": _format_instruction_sections(raw_candidate.get("matched_hint"), response_language, formula, symbol_notes),
         "scene_layout": raw_candidate.get("scene_layout"),
         "scene_subjects": raw_candidate.get("scene_subjects"),
+        "example": raw_candidate.get("example"),
         "local_geometry": _omit_null_geometry_fields(
             (raw_candidate.get("local_geometry") if isinstance(raw_candidate.get("local_geometry"),list) else [])
             + (raw_candidate.get("reference_transforms") if isinstance(raw_candidate.get("reference_transforms"),list) else [])),
@@ -2002,6 +2015,13 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
                     if isinstance(symbol, str) and re.fullmatch(r"[^$\s]{1,80}", symbol) and isinstance(meaning, str) and meaning.strip():
                         lines.append(f"- ${symbol}$ — {meaning.strip()}")
                 symbol_notes[code] = "\n".join(lines)
+    # The example and its pictured region have one same-call owner. Legacy
+    # replies without this field retain their original normalization.
+    if isinstance(visual, dict) and isinstance(visual.get('example'), dict):
+        example=visual['example']
+        text=example.get('text') if example.get('scope')!='none' else {}
+        for sections in (parsed.get('answer'),visual.get('matched_hint')):
+            if isinstance(sections,dict):sections['example']=text
     answer = _format_instruction_sections(parsed.get("answer"), response_language, formula, symbol_notes)
     if not answer:
         answer = _safe_answer_from_malformed_json(cleaned)
@@ -2332,9 +2352,9 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         "box": obj({key: number for key in ("x", "y", "width", "height")}),
     }
     paragraphs = obj({
-        key: ref("localized") for key in ("explanation", "example", "question")
+        key: ref("localized") for key in ("explanation", "question")
     })
-    definitions["hint"] = paragraphs if formula_focus else {"anyOf": [string, paragraphs]}
+    definitions["hint"] = paragraphs
     box = ref("box")
     owned_object = obj({"id": string, "box": box})
     label = {"label_box": box, "move_region": box}
@@ -2381,10 +2401,9 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
                        "row_target_ids": strings, "rows": array(obj({"count": integer, "fill": string}))},
         "count_circles": {**xy, "r": number, "gap": number, "columns": integer,
                           "count": integer, "fill": string, "circle_ids": optional(strings)},
-        "fraction_bars": {**xy, **comparison, "width": number, "height": number,
-                          "row_gap": number, "whole_gap": number,
-                          "row_target_ids": strings,
-                          "whole_shape": optional(string), "bars": array(obj(fraction))},
+        "fraction_bars": {**comparison, "whole_gap": number,
+                          "row_target_ids": strings, "frame_ids": strings,
+                          "bars": array(obj(fraction))},
         "axis_displacement": {"axis_id": string, "start_id": string, "delta": number},
         "label_box_fit": {**label, "wrap_lines": optional(array(obj({"text": string, "width": number}))),
                           "line_height": optional(number)},
@@ -2413,8 +2432,10 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
             "name": string,
             "features": {**strings, "minItems": 1},
         })),
-        # The teaching example supplies the scene quantities before SVG is
-        # authored, so it cannot introduce an unpictured example afterward.
+        "example": obj({
+            "scope": {"type":"string", "enum":["none","current_problem","teaching_example"]},
+            "text": ref("localized"),
+        }),
         "matched_hint": ref("hint"),
         "scene_layout": scene_layout_schema(), "svg": string,
         **source_fields,

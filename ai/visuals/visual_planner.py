@@ -2043,7 +2043,8 @@ def validate_visual_candidate(
     descriptors = payload.get("local_geometry") or []
     from ai.visuals.scene_layout import prepare_scene, finish_scene
     try:
-        from ai.visuals.scene_contract import lower_scene, validate_coordinate_literals
+        from ai.visuals.scene_contract import lower_scene, validate_coordinate_literals, validate_example_scene
+        validate_example_scene(svg, payload.get('example'))
         if payload.get('scene_layout') == {'version':2}:
             # Validate the original coordinate vocabulary after the existing
             # lossless normalization, before cleanup can discard invalid data.
