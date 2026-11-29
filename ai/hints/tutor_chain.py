@@ -1038,7 +1038,10 @@ def _build_messages(
             "If the learner explicitly submits an original answer while a step is open, "
             "use action=answer/revise and return all addressed updates. A numbered submission itself "
             "identifies the original parts; it does not require the words 'final answer'. "
-            "Return final_target_quote quoting their explicit reference to the original question. "
+            "For a non-bare original-answer submission, action and each update's original part ID "
+            "and exact student quote are the scope evidence. Include all addressed final quantities, "
+            "even when the learner also explains intermediate calculations. Do not classify such a "
+            "submission as step merely because the previous question asked for a step. "
             "For step return step_verdict (correct/incorrect/uncertain) for that step only. "
             "After a correct intermediate step, acknowledge that step and use the ORIGINAL problem's "
             "remaining givens to teach the next calculation. A question about what to do next is help, "
@@ -2376,7 +2379,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         "action": {"type": "string", "enum": ["help", "answer", "revise", "step", "clarify"]},
         "parts": strings,
         "updates": array(obj({"part": integer, "quote": string, "verdict": verdict})),
-        "final_target_quote": optional(string), "step_verdict": optional(verdict),
+        "step_verdict": optional(verdict),
         "next_focus": optional(obj({"kind": {"type": "string", "enum": ["part", "step"]},
                                     "part": integer, "asked_calculation": optional(string)})),
     })
@@ -2992,7 +2995,7 @@ def get_tutor_response_payload_with_context(
             "outcome": outcome, "statuses": [p["status"] for p in grade["parts"]],
             "next_focus": grade["focus"],
             "reported_action": tutor_report.get("action"),
-            "final_reference_grounded": bool(tutor_report.get("final_target_quote") and tutor_report["final_target_quote"] in raw_course_answer),
+            "reported_update_count": len(tutor_report.get("updates") or []),
             "local_scaffold_handled": bool((scaffold_validation or {}).get("handled")),
         }), flush=True)
 

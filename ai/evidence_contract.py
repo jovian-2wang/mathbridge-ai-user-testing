@@ -504,12 +504,11 @@ def free_attempt_state(problem, previous, report, student_text, *, opening=False
         return state, "clarify"
     if bare and focus.get("kind") == "part":
         action = "answer"
-    if not labelled and focus.get("kind") == "step" and (bare or action == "answer"):
-        # While a teaching question is open, require an explicit reference to
-        # the original question before using a reply as a final-task submission.
-        anchor = report.get("final_target_quote")
-        if bare or not isinstance(anchor, str) or not anchor.strip() or anchor not in student_text:
-            action = "step"
+    if not labelled and focus.get("kind") == "step" and bare:
+        # A bare value answers the displayed teaching step. A non-bare final
+        # submission already carries its scope in action + original part ID +
+        # exact student quote below; a second optional anchor must not veto it.
+        action = "step"
     if action == "step":
         i = focus.get("part")
         if not i:

@@ -240,7 +240,7 @@ class FollowupTests(unittest.TestCase):
         previous={'problem':problem,'parts':[{'prompt':problem,'status':'missing','literal_task':False}],
                   'focus':{'kind':'step','part':1}}
         text='4 + 3 = 7 units. The first quantity is 20 and the second is 15.'
-        report={'action':'answer','final_target_quote':'The first quantity',
+        report={'action':'answer',
                 'updates':[{'part':1,'quote':'The first quantity is 20 and the second is 15.','verdict':'correct'}]}
         local={'handled':True,'correct':False,'student_value':4,'expected_value':7}
         wire=json.dumps({'free_turn':report,'answer':{'explanation':{'en':'Both quantities satisfy the original ratio and total.'}},
@@ -253,6 +253,9 @@ class FollowupTests(unittest.TestCase):
             model.return_value.invoke.assert_called_once()
         self.assertEqual(payload['free_grade_outcome'],'complete')
         self.assertTrue(payload['turn_complete'])
+        ungrounded={**report,'updates':[{'part':1,'quote':'invented answer','verdict':'correct'}]}
+        _,outcome=free_attempt_state(problem,previous,ungrounded,text,step_validation=local)
+        self.assertEqual(outcome,'clarify')
         report={'action':'step','step_verdict':'correct'}
         state,outcome=free_attempt_state(problem,previous,report,'4 plus 3 gives 7 units.',step_validation=local)
         self.assertEqual(outcome,'step');self.assertEqual(state['step_status'],'correct')
