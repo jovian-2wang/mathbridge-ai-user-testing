@@ -2391,7 +2391,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         "clarified_request": optional(string),
         "formula_reference_id": string,
         "formula_bindings": obj({key: optional(ref("localized")) for key in symbols}),
-        "answer": {**ref("hint"), "description": "Text-only teaching, usable without a diagram. State the original givens and next question; visible-image claims belong only to visual_output.matched_hint."}, "visual_output": visual,
+        "answer": ref("hint"), "visual_output": visual,
         "student_intent": string, "subject_domain": string, "teaching_approach_used": string,
         "visual_support_recommended": boolean, "visual_representation_hint": string,
         "visual_semantics": obj({"ordered_colors": strings}),

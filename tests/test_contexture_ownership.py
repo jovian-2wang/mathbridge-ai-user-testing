@@ -144,6 +144,13 @@ class GeometryOwnershipTests(unittest.TestCase):
         self.assertIn('row_target_ids',defs['fraction_bars']['required'])
         self.assertIn('row_target_ids',defs['ratio_tape']['required'])
         self.assertIn('delta',defs['axis_displacement']['required'])
+        def validate_refs(node):
+            if isinstance(node,dict):
+                if '$ref' in node:self.assertEqual(set(node),{'$ref'})
+                for child in node.values():validate_refs(child)
+            elif isinstance(node,list):
+                for child in node:validate_refs(child)
+        validate_refs(schema)
 
 
 class FollowupTests(unittest.TestCase):
