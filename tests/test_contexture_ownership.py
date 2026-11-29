@@ -90,6 +90,23 @@ class GeometryOwnershipTests(unittest.TestCase):
             self.assertEqual(len(group.findall('.//{*}rect')), count)
             self.assertEqual(len(group.findall('.//{*}text')), 2)
 
+    def test_nested_collection_caption_is_not_inside_an_individual_cell(self):
+        root=self.root(FIXTURES['C8_collection_caption'])
+        for text,y in [('5 of 8 equal parts',176),('3 of 4 equal parts',304)]:
+            label=next(n for n in root.findall('.//{*}text') if n.text==text)
+            self.assertEqual(label.get('data-label-kind'),'fixed')
+            self.assertEqual(float(label.get('x')),390)
+            self.assertEqual(float(label.get('y')),y)
+
+    def test_single_edge_identity_is_intrinsic_but_polygon_edge_is_ambiguous(self):
+        payload=copy.deepcopy(FIXTURES['C9_single_edge'])
+        root=self.root(payload)
+        label=next(n for n in root.findall('.//{*}text') if n.text=='90 kilometers total')
+        self.assertEqual(label.get('data-label-vertices'),'0 1')
+        payload['svg']=payload['svg'].replace('<line id="total_line" x1="150" y1="235" x2="570" y2="235"',
+            '<rect id="total_line" x="150" y="235" width="420" height="20"')
+        self.assertFalse(self.render(payload)['needs_visual'])
+
     def test_explicit_rows_do_not_require_a_redundant_aggregate_svg_owner(self):
         payload=copy.deepcopy(FIXTURES['C2_explicit_rows'])
         root=self.root(payload)

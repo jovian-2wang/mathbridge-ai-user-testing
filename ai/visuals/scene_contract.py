@@ -647,7 +647,7 @@ def lower_scene(svg, value, descriptors):
                     if sorted(incidence)==[[0],[1]]:candidates.append(line)
             if len(candidates)!=1:raise ValueError('compound segment needs one unambiguous measured line')
             owner=candidates[0];owner_id=identity(owner);n.set('data-label-owner',owner_id)
-        if kind=='inside' and owner in object_nodes and owner_id not in boundary_alias:
+        if kind=='inside' and tag(owner)=='g' and owner_id not in boundary_alias:
             # Scene groups express membership, not a closed mathematical
             # domain. A caption inside that container retains its authored
             # placement; an interior constraint must name a shape/construction.
@@ -664,6 +664,11 @@ def lower_scene(svg, value, descriptors):
             n.set('transform','matrix('+ ' '.join(f'{x:.12g}' for x in transform)+')')
         try:indexes=[int(x) for x in re.split(r'[\s,]+',n.get('data-label-vertices','').strip()) if x]
         except ValueError:raise ValueError('invalid label vertex references')
+        # Intrinsic topology can supply omitted indices only when there is
+        # exactly one possible relation: a line's edge or a circle's point.
+        if not indexes and ((kind=='edge' and tag(owner)=='line') or (kind=='point' and tag(owner)=='circle')):
+            indexes=[0,1] if kind=='edge' else [0]
+            n.set('data-label-vertices',' '.join(map(str,indexes)))
         if kind=='angle':
             facts=authored_constructors.get(owner_id)
             label_text=''.join(n.itertext()).strip()
