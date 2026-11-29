@@ -1328,8 +1328,8 @@ def _build_messages(
             "because local validation may require a fallback. Do not promise a number "
             "line, fraction bar, circle, or other specific layout in the prose.\n"
             "The visual_output object must contain exactly these fields: "
-            "show_visual (boolean), scene_subjects (planned concrete objects with scope, name and recognizable features), scene_layout (inline ownership version), svg (string), caption (string), reason "
-            "(string), matched_hint (structured explanation/example/question object), reveals_answer (boolean), representation_type (string), "
+            "show_visual (boolean), scene_subjects (planned concrete objects with scope, name and recognizable features), example (the owned example text and, only for distinct quantities, its SVG group fragment), scene_layout (inline ownership version), svg (string), caption (string), reason "
+            "(string), matched_hint (structured explanation/question object), reveals_answer (boolean), representation_type (string), "
             "visual_variant_id (string), "
             "visual_summary (string), visible_relations (array of supplied IDs), "
             "local_geometry (array of local repair descriptors), and alternatives (always an empty array).\n"
@@ -1361,11 +1361,16 @@ source for the displayed For example paragraph; the runtime inserts it into
 both answer and matched_hint. Do not generate a second independent example.
 Use scope=none and empty text only when there is no example. Draw every
 scene described in that hint, including a separate example when present.
-Mark each corresponding SVG region with data-scene-role="current_problem" or
-data-scene-role="teaching_example" on its enclosing group. A different-number
-example requires BOTH non-overlapping, visibly titled regions, each containing
-its own complete objects and quantities. These roles bind prose to existing SVG
-regions; they do not add another composition or drawing process.
+When the example uses the current quantities, the existing SVG is its scene.
+For different quantities, example.svg owns the complete teaching-example markup
+as ONE <g> fragment; visual_output.svg owns the original problem and the outer
+SVG canvas. Plan both regions together in that SAME canvas coordinate system,
+with non-overlapping, visibly titled regions. Put the example's geometry, labels
+and heading only in example.svg, never a second copy in visual_output.svg.
+The runtime appends that group unchanged into the original SVG: it does NOT
+move, resize or draw anything. Both fragments use the root's viewBox and math
+variables; IDs are unique across both and local_geometry describes both.
+No duplicate scene-role attributes are needed; membership follows the field.
 Each subject records scope=current_problem|teaching_example, its concrete name,
 and features=[descriptions of its recognizable physical structure]. This is
 the semantic choice, not a second inventory of geometry or coordinates.
@@ -1395,7 +1400,10 @@ Adapt to the mathematical role of the diagram:
 - Discrete counts/ratios: recognizable independent units may change appearance
   and arrangement; preserve counts, group order and part-to-part/part-to-whole
   meaning. Equal-sized icons are appropriate only when size is not a quantity.
-- Fractions: a whole may have a familiar context, but keep equal reference wholes,
+- Fractions: when the original or example names a physical whole, draw its
+  recognizable physical contours as well as the fraction partitions. The
+  mathematical frame alone is not that physical object. Keep those contours
+  outside the cells-only write scope, with equal reference wholes,
   equal partitions, exact shaded proportions and enough wholes for improper
   fractions. Never substitute numerator/denominator counts of unrelated objects
   for an area/length fraction. A continuous model must remain continuous.
@@ -1432,7 +1440,7 @@ whose equal contents remain unknown. Do not relabel plain shapes as objects.
 
 Choose the scene ONCE in this same response. Use it consistently in SVG,
 caption and matched_hint, with actual object names, units and math meaning.
-matched_hint follows the structured definition/example/question format above;
+matched_hint supplies the concept and question; example.text supplies its example;
 its explanation teaches the concept, not just the order of the groups. Prefer
 an example that applies the CURRENT quantities to the chosen familiar objects,
 so one scene explains both. If a simpler example needs different values, keep
@@ -1862,11 +1870,21 @@ def _format_visual_caption(value: Any, response_language: str | None = None) -> 
 def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str | None = None, formula: str = "", symbol_notes: dict | None = None) -> dict[str, Any] | None:
     if not isinstance(raw_candidate, dict):
         return None
+    svg=str(raw_candidate.get('svg') or '').strip()[:120_000]
+    try:
+        from ai.visuals.scene_contract import bind_example_region
+        svg=bind_example_region(svg,raw_candidate.get('example'))
+    except Exception as exc:
+        # Keep invalid fragments visible to the existing handoff diagnostic;
+        # never silently drop a promised example from an otherwise valid image.
+        svg=''
+        raw_candidate={**raw_candidate,'reason':'Example scene handoff: '+str(exc)}
     try:
         from ai.visuals.visual_planner import record_svg_stages
         record_svg_stages({
             "tutor_parsed_svg": str(raw_candidate.get("svg") or ""),
             "tutor_normalized_svg": str(raw_candidate.get("svg") or "").strip()[:120_000],
+            "tutor_bound_svg": svg,
         }, scene_layout=raw_candidate.get('scene_layout'),
            example=raw_candidate.get('example'),
            local_geometry=raw_candidate.get('local_geometry'),
@@ -1880,7 +1898,7 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
             or str(raw_candidate.get("show_visual") or "").strip().casefold()
             in {"true", "1", "yes"}
         ),
-        "svg": str(raw_candidate.get("svg") or "").strip()[:120_000],
+        "svg": svg,
         "caption": _format_visual_caption(raw_candidate.get("caption"), response_language),
         "matched_hint": _format_instruction_sections(raw_candidate.get("matched_hint"), response_language, formula, symbol_notes),
         "scene_layout": raw_candidate.get("scene_layout"),
@@ -2432,10 +2450,11 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
             "name": string,
             "features": {**strings, "minItems": 1},
         })),
-        "example": obj({
-            "scope": {"type":"string", "enum":["none","current_problem","teaching_example"]},
-            "text": ref("localized"),
-        }),
+        "example": {"anyOf":[
+            obj({"scope":{"type":"string","enum":["none","current_problem"]},"text":ref("localized")}),
+            obj({"scope":{"type":"string","enum":["teaching_example"]},"text":ref("localized"),
+                 "svg":{"type":"string","minLength":1}}),
+        ]},
         "matched_hint": ref("hint"),
         "scene_layout": scene_layout_schema(), "svg": string,
         **source_fields,

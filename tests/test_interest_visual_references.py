@@ -96,10 +96,31 @@ def test_separate_example_requires_pictured_non_nested_regions():
     example={'scope':'teaching_example','text':{'en':'An independent example'}}
     valid='<svg><g data-scene-role="current_problem"><circle r="4"/></g><g data-scene-role="teaching_example"><path d="M0 0L4 4"/></g></svg>'
     validate_example_scene(valid,example)
+    validate_example_scene('<svg><g><circle r="4"/></g></svg>',{'scope':'current_problem'})
     for invalid in [valid.replace('teaching_example','current_problem'),
                     valid.replace('<path d="M0 0L4 4"/>','<text>Only a caption</text>'),
                     '<svg><g data-scene-role="current_problem"><g data-scene-role="teaching_example"><circle r="4"/></g></g></svg>']:
         with pytest.raises(ValueError):validate_example_scene(invalid,example)
+
+
+def test_owned_example_fragment_joins_without_moving_or_copying_either_scene():
+    from ai.hints.tutor_chain import _normalize_tutor_visual_candidate
+    main='''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360">
+      <g id="original" data-scene-object="translate"><rect id="given" x="80" y="60" width="180" height="40"/></g></svg>'''
+    fragment='''<g id="example" data-scene-object="translate"><path id="analogy" d="M80 230L200 230L200 270Z"/></g>'''
+    normalized=_normalize_tutor_visual_candidate({'show_visual':True,'svg':main,
+        'example':{'scope':'teaching_example','text':{'en':'An owned example'},'svg':fragment},
+        'scene_layout':{'version':2},'local_geometry':[]})
+    with patch('ai.visuals.visual_planner.record_svg_stages'), \
+            patch('langchain_openai.ChatOpenAI.invoke',side_effect=AssertionError('No extra call')):
+        result=validate_visual_candidate(normalized)
+    assert result['needs_visual'],result
+    root=ET.fromstring(result['visual_data']['svg'])
+    assert root.find('.//*[@id="given"]').attrib==ET.fromstring(main).find('.//*[@id="given"]').attrib
+    assert root.find('.//*[@id="analogy"]').get('d')=='M80 230L200 230L200 270Z'
+    assert len(root.findall('.//*[@id="analogy"]'))==1
+    assert root.find('.//*[@id="example"]').get('transform') is None
+    assert root.find('.//*[@id="original"]').get('transform') is None
 
 
 def test_parent_ownership_follows_the_authored_subject_not_an_invented_id():
