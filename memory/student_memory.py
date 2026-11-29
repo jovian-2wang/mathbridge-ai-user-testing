@@ -704,11 +704,18 @@ def get_context_profile(student: dict | None) -> dict:
         strategy.get("avoid")
     ) or list(default["contextualization_strategy"]["avoid"])
 
+    # Missing legacy data gets defaults; an explicitly empty selection is a
+    # saved preference. Preserve the mode through the same normalization used
+    # for reads, conflict comparisons and writes.
+    interests = _clean_list(raw["interests"]) if "interests" in raw else list(default["interests"])
+    mode = raw.get("personalization_mode")
+    if mode not in {"original", "use_interests"}:
+        mode = "use_interests" if interests else "original"
+
     return {
         "learner": learner,
-        "interests": _clean_list(
-            raw.get("interests", default["interests"])
-        ) or list(default["interests"]),
+        "interests": interests,
+        "personalization_mode": mode,
         "real_world_contexts": _clean_list(
             raw.get("real_world_contexts", default["real_world_contexts"])
         ) or list(default["real_world_contexts"]),

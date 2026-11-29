@@ -1,0 +1,326 @@
+[
+  {
+    "case": "C1",
+    "trace_id": "8f7eb531c9bb4e8c8664fbc144471b30",
+    "payload": {
+      "show_visual": true,
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"counterRadius=12;counterGap=12;groupWidth=120;groupHeight=65\"><g id=\"heading\" data-scene-object=\"fixed\"><text x=\"36\" y=\"32\" font-family=\"Arial, sans-serif\" font-size=\"22\" font-weight=\"bold\" fill=\"#172B4D\" stroke=\"none\" data-label-kind=\"fixed\">Share 24 counters equally among 4 groups</text><text x=\"36\" y=\"58\" font-family=\"Arial, sans-serif\" font-size=\"15\" fill=\"#172B4D\" stroke=\"none\" data-label-kind=\"fixed\">The counters are shown on the left; the equal groups are on the right.</text></g><g id=\"counter_pool\" data-scene-object=\"translate\"><text x=\"70\" y=\"84\" font-family=\"Arial, sans-serif\" font-size=\"17\" font-weight=\"bold\" fill=\"#172B4D\" stroke=\"none\" data-label-kind=\"fixed\">24 counters</text><circle id=\"c01\" cx=\"60\" cy=\"112\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"60\" data-math-cy=\"112\" data-math-r=\"counterRadius\"/><circle id=\"c02\" cx=\"96\" cy=\"112\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"96\" data-math-cy=\"112\" data-math-r=\"counterRadius\"/><circle id=\"c03\" cx=\"132\" cy=\"112\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"132\" data-math-cy=\"112\" data-math-r=\"counterRadius\"/><circle id=\"c04\" cx=\"168\" cy=\"112\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"168\" data-math-cy=\"112\" data-math-r=\"counterRadius\"/><circle id=\"c05\" cx=\"204\" cy=\"112\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"204\" data-math-cy=\"112\" data-math-r=\"counterRadius\"/><circle id=\"c06\" cx=\"240\" cy=\"112\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"240\" data-math-cy=\"112\" data-math-r=\"counterRadius\"/><circle id=\"c07\" cx=\"60\" cy=\"148\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"60\" data-math-cy=\"148\" data-math-r=\"counterRadius\"/><circle id=\"c08\" cx=\"96\" cy=\"148\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"96\" data-math-cy=\"148\" data-math-r=\"counterRadius\"/><circle id=\"c09\" cx=\"132\" cy=\"148\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"132\" data-math-cy=\"148\" data-math-r=\"counterRadius\"/><circle id=\"c10\" cx=\"168\" cy=\"148\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"168\" data-math-cy=\"148\" data-math-r=\"counterRadius\"/><circle id=\"c11\" cx=\"204\" cy=\"148\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"204\" data-math-cy=\"148\" data-math-r=\"counterRadius\"/><circle id=\"c12\" cx=\"240\" cy=\"148\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"240\" data-math-cy=\"148\" data-math-r=\"counterRadius\"/><circle id=\"c13\" cx=\"60\" cy=\"184\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"60\" data-math-cy=\"184\" data-math-r=\"counterRadius\"/><circle id=\"c14\" cx=\"96\" cy=\"184\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"96\" data-math-cy=\"184\" data-math-r=\"counterRadius\"/><circle id=\"c15\" cx=\"132\" cy=\"184\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"132\" data-math-cy=\"184\" data-math-r=\"counterRadius\"/><circle id=\"c16\" cx=\"168\" cy=\"184\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"168\" data-math-cy=\"184\" data-math-r=\"counterRadius\"/><circle id=\"c17\" cx=\"204\" cy=\"184\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"204\" data-math-cy=\"184\" data-math-r=\"counterRadius\"/><circle id=\"c18\" cx=\"240\" cy=\"184\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"240\" data-math-cy=\"184\" data-math-r=\"counterRadius\"/><circle id=\"c19\" cx=\"60\" cy=\"220\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"60\" data-math-cy=\"220\" data-math-r=\"counterRadius\"/><circle id=\"c20\" cx=\"96\" cy=\"220\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"96\" data-math-cy=\"220\" data-math-r=\"counterRadius\"/><circle id=\"c21\" cx=\"132\" cy=\"220\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"132\" data-math-cy=\"220\" data-math-r=\"counterRadius\"/><circle id=\"c22\" cx=\"168\" cy=\"220\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"168\" data-math-cy=\"220\" data-math-r=\"counterRadius\"/><circle id=\"c23\" cx=\"204\" cy=\"220\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"204\" data-math-cy=\"220\" data-math-r=\"counterRadius\"/><circle id=\"c24\" cx=\"240\" cy=\"220\" r=\"12\" fill=\"#4F86C6\" stroke=\"#173F5F\" stroke-width=\"2\" data-math-cx=\"240\" data-math-cy=\"220\" data-math-r=\"counterRadius\"/></g><g id=\"equal_groups\" data-scene-object=\"translate\"><text x=\"338\" y=\"84\" font-family=\"Arial, sans-serif\" font-size=\"17\" font-weight=\"bold\" fill=\"#172B4D\" stroke=\"none\" data-label-kind=\"fixed\">4 equal groups</text><rect id=\"group1\" x=\"330\" y=\"100\" width=\"120\" height=\"65\" rx=\"10\" fill=\"#FFF4CC\" stroke=\"#C58B00\" stroke-width=\"3\" data-math-x=\"330\" data-math-y=\"100\" data-math-width=\"groupWidth\" data-math-height=\"groupHeight\"/><rect id=\"group2\" x=\"470\" y=\"100\" width=\"120\" height=\"65\" rx=\"10\" fill=\"#FFF4CC\" stroke=\"#C58B00\" stroke-width=\"3\" data-math-x=\"470\" data-math-y=\"100\" data-math-width=\"groupWidth\" data-math-height=\"groupHeight\"/><rect id=\"group3\" x=\"330\" y=\"190\" width=\"120\" height=\"65\" rx=\"10\" fill=\"#FFF4CC\" stroke=\"#C58B00\" stroke-width=\"3\" data-math-x=\"330\" data-math-y=\"190\" data-math-width=\"groupWidth\" data-math-height=\"groupHeight\"/><rect id=\"group4\" x=\"470\" y=\"190\" width=\"120\" height=\"65\" rx=\"10\" fill=\"#FFF4CC\" stroke=\"#C58B00\" stroke-width=\"3\" data-math-x=\"470\" data-math-y=\"190\" data-math-width=\"groupWidth\" data-math-height=\"groupHeight\"/><text x=\"390\" y=\"137\" font-family=\"Arial, sans-serif\" font-size=\"16\" text-anchor=\"middle\" fill=\"#6B4E00\" stroke=\"none\" data-label-kind=\"inside\" data-label-owner=\"group1\">Group 1</text><text x=\"530\" y=\"137\" font-family=\"Arial, sans-serif\" font-size=\"16\" text-anchor=\"middle\" fill=\"#6B4E00\" stroke=\"none\" data-label-kind=\"inside\" data-label-owner=\"group2\">Group 2</text><text x=\"390\" y=\"227\" font-family=\"Arial, sans-serif\" font-size=\"16\" text-anchor=\"middle\" fill=\"#6B4E00\" stroke=\"none\" data-label-kind=\"inside\" data-label-owner=\"group3\">Group 3</text><text x=\"530\" y=\"227\" font-family=\"Arial, sans-serif\" font-size=\"16\" text-anchor=\"middle\" fill=\"#6B4E00\" stroke=\"none\" data-label-kind=\"inside\" data-label-owner=\"group4\">Group 4</text></g><text x=\"330\" y=\"300\" font-family=\"Arial, sans-serif\" font-size=\"15\" fill=\"#172B4D\" stroke=\"none\" data-label-kind=\"fixed\">Share one counter at a time so every group stays equal.</text></svg>",
+      "scene_layout": {
+        "version": 2
+      },
+      "local_geometry": [
+        {
+          "kind": "count_circles",
+          "target_id": "counter_pool",
+          "x": 60,
+          "y": 112,
+          "r": 12,
+          "gap": 12,
+          "columns": 6,
+          "count": 24,
+          "fill": "#4F86C6",
+          "circle_ids": [
+            "c01",
+            "c02",
+            "c03",
+            "c04",
+            "c05",
+            "c06",
+            "c07",
+            "c08",
+            "c09",
+            "c10",
+            "c11",
+            "c12",
+            "c13",
+            "c14",
+            "c15",
+            "c16",
+            "c17",
+            "c18",
+            "c19",
+            "c20",
+            "c21",
+            "c22",
+            "c23",
+            "c24"
+          ]
+        }
+      ],
+      "reference_transforms": null
+    }
+  },
+  {
+    "case": "C2",
+    "trace_id": "4134c73f0e04412f86adf226af52ae0e",
+    "payload": {
+      "show_visual": true,
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"barX=180;barW=420;barH=58\"><g id=\"heading\" data-scene-object=\"fixed\"><text x=\"360\" y=\"34\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"21\" fill=\"#17324d\" stroke=\"none\" data-label-kind=\"fixed\">Equal one-liter wholes</text></g><g id=\"cylinderA\" data-scene-object=\"translate\"><text x=\"48\" y=\"132\" font-family=\"Arial\" font-size=\"20\" fill=\"#17324d\" stroke=\"none\" data-label-kind=\"outside\" data-label-owner=\"a1\">Cylinder A</text><g id=\"barA\"><rect id=\"a1\" x=\"180\" y=\"78\" width=\"84\" height=\"58\" fill=\"#4aa8d8\" stroke=\"#17324d\" stroke-width=\"2\"/><rect id=\"a2\" x=\"264\" y=\"78\" width=\"84\" height=\"58\" fill=\"#4aa8d8\" stroke=\"#17324d\" stroke-width=\"2\"/><rect id=\"a3\" x=\"348\" y=\"78\" width=\"84\" height=\"58\" fill=\"#4aa8d8\" stroke=\"#17324d\" stroke-width=\"2\"/><rect id=\"a4\" x=\"432\" y=\"78\" width=\"84\" height=\"58\" fill=\"#f1f6f8\" stroke=\"#17324d\" stroke-width=\"2\"/><rect id=\"a5\" x=\"516\" y=\"78\" width=\"84\" height=\"58\" fill=\"#f1f6f8\" stroke=\"#17324d\" stroke-width=\"2\"/></g><text x=\"390\" y=\"164\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"20\" fill=\"#17324d\" stroke=\"none\" data-label-kind=\"outside\" data-label-owner=\"a1\">3/5 liter</text></g><g id=\"cylinderB\" data-scene-object=\"translate\"><text x=\"48\" y=\"252\" font-family=\"Arial\" font-size=\"20\" fill=\"#17324d\" stroke=\"none\" data-label-kind=\"outside\" data-label-owner=\"b1\">Cylinder B</text><g id=\"barB\"><rect id=\"b1\" x=\"180\" y=\"198\" width=\"140\" height=\"58\" fill=\"#f28e5b\" stroke=\"#17324d\" stroke-width=\"2\"/><rect id=\"b2\" x=\"320\" y=\"198\" width=\"140\" height=\"58\" fill=\"#f28e5b\" stroke=\"#17324d\" stroke-width=\"2\"/><rect id=\"b3\" x=\"460\" y=\"198\" width=\"140\" height=\"58\" fill=\"#f1f6f8\" stroke=\"#17324d\" stroke-width=\"2\"/></g><text x=\"390\" y=\"284\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"20\" fill=\"#17324d\" stroke=\"none\" data-label-kind=\"outside\" data-label-owner=\"b1\">2/3 liter</text></g></svg>",
+      "scene_layout": {
+        "version": 2
+      },
+      "local_geometry": [
+        {
+          "kind": "fraction_bars",
+          "target_id": "barA",
+          "x": 180,
+          "y": 78,
+          "comparison_id": "cylinder_water",
+          "width": 420,
+          "height": 58,
+          "row_gap": 0,
+          "whole_gap": 0,
+          "whole_shape": null,
+          "bars": [
+            {
+              "numerator": 3,
+              "denominator": 5,
+              "fill": "#4aa8d8"
+            },
+            {
+              "numerator": 2,
+              "denominator": 3,
+              "fill": "#f28e5b"
+            }
+          ]
+        }
+      ],
+      "reference_transforms": null
+    }
+  },
+  {
+    "case": "C3",
+    "trace_id": "95156e23995e4d32aa8aba0da703052e",
+    "payload": {
+      "show_visual": true,
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"left=80;scale=70;axisY=220;startX=150\"><rect id=\"background\" x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#ffffff\"/><g id=\"heading\" data-scene-object=\"fixed\"><text x=\"360\" y=\"42\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"22\" fill=\"#1f2937\" stroke=\"none\" data-label-kind=\"fixed\">Elevator number line</text><text x=\"360\" y=\"70\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"16\" fill=\"#374151\" stroke=\"none\" data-label-kind=\"fixed\">Moving up means moving right</text></g><g id=\"numberLineObject\" data-scene-object=\"translate\"><line id=\"axis\" x1=\"80\" y1=\"220\" x2=\"640\" y2=\"220\" stroke=\"#374151\" stroke-width=\"3\" data-axis-range=\"-3 5\"/><polygon points=\"640,220 628,214 628,226\" fill=\"#374151\" stroke=\"none\"/><line id=\"tickNeg3\" x1=\"80\" y1=\"210\" x2=\"80\" y2=\"230\" stroke=\"#374151\" stroke-width=\"2\" data-axis-source=\"axis\" data-axis-value=\"-3\"/><line id=\"tickNeg2\" x1=\"150\" y1=\"210\" x2=\"150\" y2=\"230\" stroke=\"#374151\" stroke-width=\"2\" data-axis-source=\"axis\" data-axis-value=\"-2\"/><line id=\"tickNeg1\" x1=\"220\" y1=\"210\" x2=\"220\" y2=\"230\" stroke=\"#374151\" stroke-width=\"2\" data-axis-source=\"axis\" data-axis-value=\"-1\"/><line id=\"tick0\" x1=\"290\" y1=\"210\" x2=\"290\" y2=\"230\" stroke=\"#374151\" stroke-width=\"2\" data-axis-source=\"axis\" data-axis-value=\"0\"/><line id=\"tick1\" x1=\"360\" y1=\"210\" x2=\"360\" y2=\"230\" stroke=\"#374151\" stroke-width=\"2\" data-axis-source=\"axis\" data-axis-value=\"1\"/><line id=\"tick2\" x1=\"430\" y1=\"210\" x2=\"430\" y2=\"230\" stroke=\"#374151\" stroke-width=\"2\" data-axis-source=\"axis\" data-axis-value=\"2\"/><line id=\"tick3\" x1=\"500\" y1=\"210\" x2=\"500\" y2=\"230\" stroke=\"#374151\" stroke-width=\"2\" data-axis-source=\"axis\" data-axis-value=\"3\"/><line id=\"tick4\" x1=\"570\" y1=\"210\" x2=\"570\" y2=\"230\" stroke=\"#374151\" stroke-width=\"2\" data-axis-source=\"axis\" data-axis-value=\"4\"/><line id=\"tick5\" x1=\"640\" y1=\"210\" x2=\"640\" y2=\"230\" stroke=\"#374151\" stroke-width=\"2\" data-axis-source=\"axis\" data-axis-value=\"5\"/><text x=\"80\" y=\"255\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"16\" fill=\"#374151\" stroke=\"none\" data-label-kind=\"point\" data-label-owner=\"tickNeg3\" data-label-vertices=\"1\">\u22123</text><text x=\"150\" y=\"255\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"16\" fill=\"#374151\" stroke=\"none\" data-label-kind=\"point\" data-label-owner=\"tickNeg2\" data-label-vertices=\"1\">\u22122</text><text x=\"220\" y=\"255\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"16\" fill=\"#374151\" stroke=\"none\" data-label-kind=\"point\" data-label-owner=\"tickNeg1\" data-label-vertices=\"1\">\u22121</text><text x=\"290\" y=\"255\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"16\" fill=\"#374151\" stroke=\"none\" data-label-kind=\"point\" data-label-owner=\"tick0\" data-label-vertices=\"1\">0</text><text x=\"360\" y=\"255\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"16\" fill=\"#374151\" stroke=\"none\" data-label-kind=\"point\" data-label-owner=\"tick1\" data-label-vertices=\"1\">1</text><text x=\"430\" y=\"255\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"16\" fill=\"#374151\" stroke=\"none\" data-label-kind=\"point\" data-label-owner=\"tick2\" data-label-vertices=\"1\">2</text><text x=\"500\" y=\"255\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"16\" fill=\"#374151\" stroke=\"none\" data-label-kind=\"point\" data-label-owner=\"tick3\" data-label-vertices=\"1\">3</text><text x=\"570\" y=\"255\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"16\" fill=\"#374151\" stroke=\"none\" data-label-kind=\"point\" data-label-owner=\"tick4\" data-label-vertices=\"1\">4</text><text x=\"640\" y=\"255\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"16\" fill=\"#374151\" stroke=\"none\" data-label-kind=\"point\" data-label-owner=\"tick5\" data-label-vertices=\"1\">5</text><circle id=\"startPoint\" cx=\"150\" cy=\"220\" r=\"9\" fill=\"#2563eb\" stroke=\"#1e3a8a\" stroke-width=\"2\" data-axis-source=\"axis\" data-axis-value=\"-2\"/><text x=\"150\" y=\"178\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"17\" font-weight=\"bold\" fill=\"#1d4ed8\" stroke=\"none\" data-label-kind=\"point\" data-label-owner=\"startPoint\" data-label-vertices=\"0\">start: \u22122</text><g id=\"moveGuide\"><line id=\"moveArrow\" x1=\"150\" y1=\"125\" x2=\"360\" y2=\"125\" stroke=\"#f59e0b\" stroke-width=\"4\" stroke-linecap=\"round\"/><polygon points=\"360,125 346,117 346,133\" fill=\"#f59e0b\" stroke=\"none\"/><text x=\"255\" y=\"108\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"18\" font-weight=\"bold\" fill=\"#b45309\" stroke=\"none\" data-label-kind=\"outside\" data-label-owner=\"moveArrow\">move up 6 floors</text></g></g></svg>",
+      "scene_layout": {
+        "version": 2
+      },
+      "local_geometry": [],
+      "reference_transforms": null
+    }
+  },
+  {
+    "case": "C4",
+    "trace_id": "d61cc0caf28544758cb0869e0372ba29",
+    "payload": {
+      "show_visual": true,
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"baseLX=180;baseRX=540;baseY=260;apexX=360;apexY=100;footX=360;footY=260;flagBase=12;flagHeight=7\" data-math-constraints=\"[{&quot;kind&quot;:&quot;perpendicular&quot;,&quot;baseline&quot;:[[&quot;baseLX&quot;,&quot;baseY&quot;],[&quot;baseRX&quot;,&quot;baseY&quot;]],&quot;segment&quot;:[[&quot;footX&quot;,&quot;footY&quot;],[&quot;apexX&quot;,&quot;apexY&quot;]],&quot;length_ratio&quot;:&quot;flagHeight/flagBase&quot;}]\"><g id=\"heading\" data-scene-object=\"fixed\"><text x=\"28\" y=\"38\" font-family=\"Arial, sans-serif\" font-size=\"22\" font-weight=\"bold\" fill=\"#17324D\" stroke=\"none\" data-label-kind=\"fixed\">Triangular signal flag</text></g><g id=\"flag_scene\" data-scene-object=\"translate\"><polygon id=\"flag_triangle\" points=\"360,100 180,260 540,260\" data-math-points=\"{apexX},{apexY} {baseLX},{baseY} {baseRX},{baseY}\" fill=\"#FFD166\" stroke=\"#17324D\" stroke-width=\"4\" data-label-kind=\"inside\" data-label-owner=\"flag_triangle\"/><line id=\"height_guide\" x1=\"360\" y1=\"100\" x2=\"360\" y2=\"260\" data-math-x1=\"apexX\" data-math-y1=\"apexY\" data-math-x2=\"footX\" data-math-y2=\"footY\" stroke=\"#D1495B\" stroke-width=\"3\" stroke-dasharray=\"8 6\"/><polyline id=\"right_angle_marker\" points=\"360,260 360,242 378,242 378,260\" fill=\"none\" stroke=\"#D1495B\" stroke-width=\"2\" data-right-angle=\"height_guide base_edge\" data-ray-ends=\"0 1\" data-marker-size=\"18\"/><line id=\"base_edge\" x1=\"180\" y1=\"260\" x2=\"540\" y2=\"260\" data-math-x1=\"baseLX\" data-math-y1=\"baseY\" data-math-x2=\"baseRX\" data-math-y2=\"baseY\" stroke=\"#17324D\" stroke-width=\"5\"/><text x=\"330\" y=\"292\" font-family=\"Arial, sans-serif\" font-size=\"18\" fill=\"#17324D\" stroke=\"none\" data-label-kind=\"edge\" data-label-owner=\"base_edge\" data-label-vertices=\"0 1\">base: 12 cm</text><text x=\"382\" y=\"180\" font-family=\"Arial, sans-serif\" font-size=\"18\" fill=\"#B52F45\" stroke=\"none\" data-label-kind=\"segment\" data-label-owner=\"height_guide\">perpendicular height: 7 cm</text></g></svg>",
+      "scene_layout": {
+        "version": 2
+      },
+      "local_geometry": [
+        {
+          "kind": "triangle_marks",
+          "target_id": "flag_triangle",
+          "vertices": [
+            {
+              "x": 360,
+              "y": 100
+            },
+            {
+              "x": 180,
+              "y": 260
+            },
+            {
+              "x": 540,
+              "y": 260
+            }
+          ],
+          "construction_frame": null,
+          "construction": "from_vertices",
+          "angle_degrees": null,
+          "side_lengths": null,
+          "fill": "#FFD166",
+          "angle_marks": [],
+          "side_marks": [],
+          "right_vertices": []
+        }
+      ],
+      "reference_transforms": null
+    }
+  },
+  {
+    "case": "C5",
+    "trace_id": "8eb942da885f40df98915b10601f56b6",
+    "payload": {
+      "show_visual": true,
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"left=150;top=55;right=550;bottom=275\"><g id=\"heading\" data-scene-object=\"fixed\"><text x=\"360\" y=\"30\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"22\" fill=\"#222\" stroke=\"none\" data-label-kind=\"fixed\">Triangle PQR</text></g><g id=\"triangle_scene\" data-scene-object=\"translate\"><polygon id=\"pqr_shape\" points=\"350,65 150,275 550,275\" fill=\"#EAF3FF\" stroke=\"#245B9E\" stroke-width=\"3\"/><path d=\"M350 65 L335 92 A30 30 0 0 1 325 91\" fill=\"none\" stroke=\"#E67E22\" stroke-width=\"3\"/><path d=\"M150 275 L180 275 A30 30 0 0 1 172 253\" fill=\"none\" stroke=\"#27AE60\" stroke-width=\"3\"/><text x=\"350\" y=\"55\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"18\" fill=\"#222\" stroke=\"none\" data-label-kind=\"point\" data-label-owner=\"pqr_shape\" data-label-vertices=\"0\">P</text><text x=\"132\" y=\"294\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"18\" fill=\"#222\" stroke=\"none\" data-label-kind=\"point\" data-label-owner=\"pqr_shape\" data-label-vertices=\"1\">Q</text><text x=\"568\" y=\"294\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"18\" fill=\"#222\" stroke=\"none\" data-label-kind=\"point\" data-label-owner=\"pqr_shape\" data-label-vertices=\"2\">R</text><text x=\"370\" y=\"105\" font-family=\"Arial\" font-size=\"17\" fill=\"#B35A00\" stroke=\"none\" data-label-kind=\"angle\" data-label-owner=\"pqr_shape\" data-label-vertices=\"1,0,2\">35\u00b0</text><text x=\"190\" y=\"255\" font-family=\"Arial\" font-size=\"17\" fill=\"#168044\" stroke=\"none\" data-label-kind=\"angle\" data-label-owner=\"pqr_shape\" data-label-vertices=\"0,1,2\">80\u00b0</text><text x=\"550\" y=\"245\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"18\" fill=\"#245B9E\" stroke=\"none\" data-label-kind=\"angle\" data-label-owner=\"pqr_shape\" data-label-vertices=\"1,2,0\">R?</text></g></svg>",
+      "scene_layout": {
+        "version": 2
+      },
+      "local_geometry": [
+        {
+          "kind": "triangle_marks",
+          "target_id": "pqr_shape",
+          "vertices": [
+            {
+              "x": 350,
+              "y": 65
+            },
+            {
+              "x": 150,
+              "y": 275
+            },
+            {
+              "x": 550,
+              "y": 275
+            }
+          ],
+          "construction_frame": [
+            120,
+            50,
+            480,
+            245
+          ],
+          "construction": "angles",
+          "angle_degrees": [
+            35,
+            80,
+            null
+          ],
+          "side_lengths": null,
+          "fill": "#EAF3FF",
+          "angle_marks": [
+            {
+              "vertex": 0,
+              "count": 1,
+              "radius": 30,
+              "meaning": "indicator"
+            },
+            {
+              "vertex": 1,
+              "count": 1,
+              "radius": 30,
+              "meaning": "indicator"
+            }
+          ],
+          "side_marks": [],
+          "right_vertices": []
+        }
+      ],
+      "reference_transforms": null
+    }
+  },
+  {
+    "case": "C7",
+    "trace_id": "90367b722d514afab132adde342e6566",
+    "payload": {
+      "show_visual": true,
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"unit=70;start=120;lowWidth=3*unit;highWidth=2*unit\"><g id=\"heading\" data-scene-object=\"fixed\"><text x=\"360\" y=\"42\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"24\" font-weight=\"bold\" fill=\"#222\" data-label-kind=\"fixed\">One complete drum-pattern group</text></g><g id=\"ratioGroup\" data-scene-object=\"translate\"><rect id=\"low1\" x=\"120\" y=\"115\" width=\"70\" height=\"70\" fill=\"#4F81BD\" stroke=\"#222\" stroke-width=\"2\"/><rect id=\"low2\" x=\"190\" y=\"115\" width=\"70\" height=\"70\" fill=\"#4F81BD\" stroke=\"#222\" stroke-width=\"2\"/><rect id=\"low3\" x=\"260\" y=\"115\" width=\"70\" height=\"70\" fill=\"#4F81BD\" stroke=\"#222\" stroke-width=\"2\"/><rect id=\"high1\" x=\"330\" y=\"115\" width=\"70\" height=\"70\" fill=\"#F4B183\" stroke=\"#222\" stroke-width=\"2\"/><rect id=\"high2\" x=\"400\" y=\"115\" width=\"70\" height=\"70\" fill=\"#F4B183\" stroke=\"#222\" stroke-width=\"2\"/><text x=\"225\" y=\"225\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"20\" fill=\"#222\" data-label-kind=\"inside\" data-label-owner=\"ratioGroup\">3 low beats</text><text x=\"365\" y=\"260\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"20\" fill=\"#222\" data-label-kind=\"inside\" data-label-owner=\"ratioGroup\">2 high beats</text><text x=\"295\" y=\"315\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"18\" fill=\"#555\" data-label-kind=\"fixed\">Add both parts to find the group total.</text></g></svg>",
+      "scene_layout": {
+        "version": 2
+      },
+      "local_geometry": [
+        {
+          "kind": "ratio_tape",
+          "target_id": "ratioGroup",
+          "x": 120,
+          "y": 115,
+          "comparison_id": "drum_pattern_group",
+          "unit_width": 70,
+          "height": 70,
+          "gap": 0,
+          "rows": [
+            {
+              "count": 3,
+              "fill": "#4F81BD"
+            },
+            {
+              "count": 2,
+              "fill": "#F4B183"
+            }
+          ]
+        }
+      ],
+      "reference_transforms": null
+    }
+  },
+  {
+    "case": "C10",
+    "trace_id": "49c07f638ecf4de1a6e63527dc92a888",
+    "payload": {
+      "show_visual": true,
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"unit=72;gap=12;start=150\"><rect id=\"bg\" x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#fffaf2\"/><g id=\"heading\" data-scene-object=\"fixed\"><text x=\"360\" y=\"42\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"24\" font-weight=\"bold\" fill=\"#333\" data-label-kind=\"fixed\">One complete ratio group</text><text x=\"360\" y=\"320\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"22\" fill=\"#333\" data-label-kind=\"fixed\">25 items altogether</text></g><g id=\"ratioModel\" data-scene-object=\"translate\"><rect id=\"partA1\" x=\"150\" y=\"105\" width=\"72\" height=\"58\" rx=\"12\" fill=\"#f28e8e\" stroke=\"#9b3d3d\" stroke-width=\"3\"/><rect id=\"partA2\" x=\"234\" y=\"105\" width=\"72\" height=\"58\" rx=\"12\" fill=\"#f28e8e\" stroke=\"#9b3d3d\" stroke-width=\"3\"/><rect id=\"partB1\" x=\"150\" y=\"205\" width=\"72\" height=\"58\" rx=\"12\" fill=\"#79b7e8\" stroke=\"#275b88\" stroke-width=\"3\"/><rect id=\"partB2\" x=\"234\" y=\"205\" width=\"72\" height=\"58\" rx=\"12\" fill=\"#79b7e8\" stroke=\"#275b88\" stroke-width=\"3\"/><rect id=\"partB3\" x=\"318\" y=\"205\" width=\"72\" height=\"58\" rx=\"12\" fill=\"#79b7e8\" stroke=\"#275b88\" stroke-width=\"3\"/><text x=\"420\" y=\"140\" font-family=\"Arial\" font-size=\"22\" fill=\"#9b3d3d\" data-label-kind=\"inside\" data-label-owner=\"partA1\">2 items in the first part</text><text x=\"420\" y=\"240\" font-family=\"Arial\" font-size=\"22\" fill=\"#275b88\" data-label-kind=\"inside\" data-label-owner=\"partB1\">3 items in the second part</text><text x=\"270\" y=\"185\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"20\" font-weight=\"bold\" fill=\"#333\" data-label-kind=\"outside\" data-label-owner=\"ratioModel\">2:3</text></g></svg>",
+      "scene_layout": {
+        "version": 2
+      },
+      "local_geometry": [
+        {
+          "kind": "ratio_tape",
+          "target_id": "ratioModel",
+          "x": 150,
+          "y": 105,
+          "comparison_id": null,
+          "unit_width": 72,
+          "height": 58,
+          "gap": 12,
+          "rows": [
+            {
+              "count": 2,
+              "fill": "#f28e8e"
+            },
+            {
+              "count": 3,
+              "fill": "#79b7e8"
+            }
+          ]
+        }
+      ],
+      "reference_transforms": null
+    }
+  },
+  {
+    "case": "C8",
+    "trace_id": "2fd86b5a3487421685789dfb9ddf7ecf",
+    "payload": {
+      "show_visual": true,
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"leftX=120;barY1=105;barY2=225;barW=480;barH=50\"><rect x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#ffffff\"/><g id=\"heading\" data-scene-object=\"fixed\"><text x=\"360\" y=\"38\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"22\" fill=\"#222222\" data-label-kind=\"fixed\">Equal wholes</text></g><g id=\"fraction8\" data-scene-object=\"translate\"><text x=\"55\" y=\"137\" font-family=\"Arial\" font-size=\"20\" fill=\"#222222\" data-label-kind=\"outside\" data-label-owner=\"fraction8\">5/8</text><rect x=\"120\" y=\"105\" width=\"300\" height=\"50\" fill=\"#62a8e5\" stroke=\"#222222\" stroke-width=\"2\"/><rect x=\"420\" y=\"105\" width=\"180\" height=\"50\" fill=\"#ffffff\" stroke=\"#222222\" stroke-width=\"2\"/><line x1=\"180\" y1=\"105\" x2=\"180\" y2=\"155\" stroke=\"#222222\" stroke-width=\"2\"/><line x1=\"240\" y1=\"105\" x2=\"240\" y2=\"155\" stroke=\"#222222\" stroke-width=\"2\"/><line x1=\"300\" y1=\"105\" x2=\"300\" y2=\"155\" stroke=\"#222222\" stroke-width=\"2\"/><line x1=\"360\" y1=\"105\" x2=\"360\" y2=\"155\" stroke=\"#222222\" stroke-width=\"2\"/><line x1=\"420\" y1=\"105\" x2=\"420\" y2=\"155\" stroke=\"#222222\" stroke-width=\"2\"/><line x1=\"480\" y1=\"105\" x2=\"480\" y2=\"155\" stroke=\"#222222\" stroke-width=\"2\"/><line x1=\"540\" y1=\"105\" x2=\"540\" y2=\"155\" stroke=\"#222222\" stroke-width=\"2\"/><text x=\"360\" y=\"180\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"16\" fill=\"#333333\" data-label-kind=\"outside\" data-label-owner=\"fraction8\">5 shaded eighths</text></g><g id=\"fraction4\" data-scene-object=\"translate\"><text x=\"55\" y=\"257\" font-family=\"Arial\" font-size=\"20\" fill=\"#222222\" data-label-kind=\"outside\" data-label-owner=\"fraction4\">3/4</text><rect x=\"120\" y=\"225\" width=\"360\" height=\"50\" fill=\"#f29e4c\" stroke=\"#222222\" stroke-width=\"2\"/><rect x=\"480\" y=\"225\" width=\"120\" height=\"50\" fill=\"#ffffff\" stroke=\"#222222\" stroke-width=\"2\"/><line x1=\"240\" y1=\"225\" x2=\"240\" y2=\"275\" stroke=\"#222222\" stroke-width=\"2\"/><line x1=\"360\" y1=\"225\" x2=\"360\" y2=\"275\" stroke=\"#222222\" stroke-width=\"2\"/><line x1=\"480\" y1=\"225\" x2=\"480\" y2=\"275\" stroke=\"#222222\" stroke-width=\"2\"/><text x=\"360\" y=\"300\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"16\" fill=\"#333333\" data-label-kind=\"outside\" data-label-owner=\"fraction4\">3 shaded fourths</text></g></svg>",
+      "scene_layout": {
+        "version": 2
+      },
+      "local_geometry": [
+        {
+          "kind": "fraction_bars",
+          "target_id": "fraction8",
+          "x": 120,
+          "y": 105,
+          "comparison_id": "fraction_compare",
+          "width": 480,
+          "height": 50,
+          "row_gap": 0,
+          "whole_gap": 20,
+          "whole_shape": null,
+          "bars": [
+            {
+              "numerator": 5,
+              "denominator": 8,
+              "fill": "#62a8e5"
+            }
+          ]
+        },
+        {
+          "kind": "fraction_bars",
+          "target_id": "fraction4",
+          "x": 120,
+          "y": 225,
+          "comparison_id": "fraction_compare",
+          "width": 480,
+          "height": 50,
+          "row_gap": 0,
+          "whole_gap": 20,
+          "whole_shape": null,
+          "bars": [
+            {
+              "numerator": 3,
+              "denominator": 4,
+              "fill": "#f29e4c"
+            }
+          ]
+        }
+      ],
+      "reference_transforms": null
+    }
+  }
+]

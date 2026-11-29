@@ -57,6 +57,13 @@ local_geometry retains the existing mathematical constructors. A construction
 scope contains geometry ONLY, not labels or unrelated guides. The runtime also
 accepts a containing scene object with one declared polygon boundary and isolates
 that geometry; other members retain their IDs and original positions.
+For fraction_bars and ratio_tape, row_target_ids lists the SVG group ID for EACH
+entry of bars/rows in the SAME order. Put each row's geometry in that group;
+the overall target_id contains all rows. Labels can remain in its scene object
+and name the row group as outside owner. Never reference just the first cell
+for a whole-row quantity. Author only the cells/partitions the descriptor owns.
+One row may be placed beside another or below it; row IDs define membership,
+not proximity, color or an assumed vertical layout.
 triangle_marks construction=from_vertices DECORATES the final authored boundary;
 its arithmetic bindings run first. Other triangle constructions OWN the boundary
 coordinates. Their construction_frame=[x,y,width,height] explicitly reserves
@@ -82,6 +89,9 @@ Dependent guides must reference the final shape's x0/y0, x1/y1, ... attributes,
 not duplicate pre-construction coordinates. Known unequal angle values do not
 assert equality: use meaning=indicator for arcs identifying their corners,
 meaning=equality only for a given equal-angle fact.
+Let triangle_marks create the declared marks. If you author a separate angle
+path, list its ID in that mark's glyph_ids; otherwise use an empty glyph_ids list.
+Every mark consumes the final boundary vertex, including colored indicator arcs.
 For a one-dimensional number line, put data-axis-range="minimum maximum" on the axis LINE.
 Its actual two endpoints map to those values. Arrowheads are decorations; do
 not extend the mathematical line past that interval. Put data-axis-source="axis_id"
@@ -91,6 +101,10 @@ and data-axis-delta="signed_change". The origin can be a valued point or tick,
 or a prior displacement whose END value is the next start. It already carries its value;
 the runtime derives both jump endpoints from that point and the shared scale.
 It preserves the authored perpendicular offset, colors and marker style.
+Also declare that displacement in local_geometry as kind=axis_displacement,
+target_id=its line ID, axis_id, start_id and delta (the GIVEN signed change).
+This is a typed relation, not a request to draw a second arrow. Keep a polygon
+arrowhead's tip exactly incident on its shaft endpoint, or use an SVG marker.
 Every displacement arrow in that axis object must carry its numeric relation;
 untyped arrows are rejected, since their length cannot be checked as a value.
 Withholding a result label must never shorten, detach or rescale a quantified
@@ -312,7 +326,7 @@ def complete_scene_geometry(svg, descriptors, complete_local, diagnostics):
             members=set();read_ids={key}|{t['tick_id'] for t in d.get('ticks',[])}
             kind='validate_ticks';task_key='frame:'+key
         else:
-            kind='relation' if d.get('kind') in {'scene_grid','scene_right_angle','scene_axis_member','scene_midpoint','scene_boundary_trace'} else 'local'
+            kind='relation' if d.get('kind') in {'scene_grid','scene_right_angle','scene_axis_member','scene_midpoint','scene_boundary_trace','scene_endpoint_glyph'} else 'local'
             if role in {'decorate','augment'}:
                 members.discard(boundary);read_ids.add(d['_boundary_id'])
             elif role=='construct' and boundary is not None:
@@ -324,18 +338,22 @@ def complete_scene_geometry(svg, descriptors, complete_local, diagnostics):
                         removed.append(attr);del boundary.attrib[attr]
                 if removed:diagnostics.append({'kind':'coordinate_provider','status':'resolved',
                     'target_id':d['_boundary_id'],'provider':d['kind'],'seed_bindings':removed})
-            if members & source_nodes or any(n in owners or bindings(n) for n in members):
+            if members & source_nodes or any(n in owners or (bindings(n) and role!='construct_members') for n in members):
                 raise ValueError('mathematical coordinates have competing writers')
             comparison=(d.get('kind'),d.get('comparison_id')) if d.get('comparison_id') else None
             task_key=cohorts.setdefault(comparison,key) if comparison else key
         task=tasks.setdefault(task_key,{'kind':kind,'descriptors':[],'reads':set(),'read_ids':set()})
         task['descriptors'].append(d);task['read_ids'].update(read_ids)
+        if role=='construct_members':
+            task.setdefault('seed_ids',set()).update(n.get('id') for n in members if bindings(n))
+            task.setdefault('seed_expressions',[]).extend(e for n in members for e in bindings(n))
         if len(task['descriptors'])>12:raise ValueError('too many comparison owners')
         for n in members:owners[n]=task_key
     sequence=0
     for n in root.iter():
         expressions=bindings(n)
         if not expressions:continue
+        if n in owners and n.get('id') in tasks[owners[n]].get('seed_ids',set()):continue
         if n in source_nodes or n in owners:raise ValueError('mathematical coordinates have competing writers')
         if not n.get('id'):
             while 'scene-coordinate-'+str(sequence) in ids:sequence+=1
@@ -355,12 +373,14 @@ def complete_scene_geometry(svg, descriptors, complete_local, diagnostics):
         return found
     for key,task in tasks.items():
         if task['kind']=='arithmetic':read=set().union(*(refs(e) for e in task['expressions']))
-        else:read=task['read_ids']|{d[k] for d in task['descriptors'] for k in ('polygon_id','sector_id') if d.get(k)}
+        else:
+            read=task['read_ids']|{d[k] for d in task['descriptors'] for k in ('polygon_id','sector_id') if d.get(k)}
+            for expression in task.get('seed_expressions',[]):read.update(refs(expression))
         for other in read:
             if other not in ids:raise ValueError('unknown mathematical dependency')
             producer=owners.get(ids[other])
             if producer and producer!=key:task['reads'].add(producer)
-            elif producer==key and task['kind']!='arithmetic':raise ValueError('cyclic mathematical ownership')
+            elif producer==key and task['kind']!='arithmetic' and other not in task.get('seed_ids',set()):raise ValueError('cyclic mathematical ownership')
     order=[];pending=set(tasks)
     while pending:
         ready=sorted(k for k in pending if not tasks[k]['reads'] & pending)
@@ -379,6 +399,15 @@ def complete_scene_geometry(svg, descriptors, complete_local, diagnostics):
                 result=complete_relation(result,d);actions.append(d['kind'])
                 diagnostics.append({'kind':d['kind'],'target_id':d['target_id'],'status':'applied'})
         else:
+            if task.get('seed_ids'):
+                result,ds=apply_arithmetic(result,target_ids=task['seed_ids']);diagnostics.extend(ds)
+                if any(d.get('status')=='skipped' for d in ds):raise ValueError('construction seed could not be evaluated')
+                seed_root=ET.fromstring(result)
+                for n in seed_root.iter():
+                    if n.get('id') in task['seed_ids']:
+                        for attr in list(n.attrib):
+                            if attr.startswith('data-math-') and attr[10:] in COORDINATE_ATTRIBUTES:del n.attrib[attr]
+                result=ET.tostring(seed_root,encoding='unicode')
             before=result;offset=len(diagnostics)
             result,done=complete_local(result,task['descriptors'],diagnostics,infer_owners=False);actions.extend(done)
             if any(d.get('status') in {'invalid','skipped'} for d in diagnostics[offset:]):raise ValueError('mathematical owner could not be completed')

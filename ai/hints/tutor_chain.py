@@ -1040,6 +1040,10 @@ def _build_messages(
             "identifies the original parts; it does not require the words 'final answer'. "
             "Return final_target_quote quoting their explicit reference to the original question. "
             "For step return step_verdict (correct/incorrect/uncertain) for that step only. "
+            "After a correct intermediate step, acknowledge that step and use the ORIGINAL problem's "
+            "remaining givens to teach the next calculation. A question about what to do next is help, "
+            "not a new final-answer submission. Keep answer.explanation, answer.question and next_focus "
+            "for this next step in the same response; do not send the learner back to an unnamed part. "
             "For an incorrect submission or step, use answer.explanation to respond directly to "
             "the learner's work: identify what their stated operation actually finds and which "
             "given fact or relationship is still needed. Keep the operation's resulting units: "
@@ -1387,7 +1391,10 @@ separate example may have its own values, but the SVG and final question use
 CURRENT problem facts. A standard mathematical diagram should be described as
 such; explain the connection to the example without claiming its objects are
 visible. Keep answer representation-neutral for existing fallback/no-image
-paths. matched_hint must preserve answer's learning step, hint level and next
+paths: answer must be fully usable if no SVG is displayed. State the givens
+and the next mathematical question in words. Put claims about visible shapes,
+shading, arrows, or "use/look at the diagram/model" only in matched_hint.
+matched_hint must preserve answer's learning step, hint level and next
 learner action; use it only with this selected SVG. Return caption with explicit
 English: and selected second-language prefixes (中文: or Español:), each on its
 own line, so each language can be displayed in its own section. No extra language.
@@ -2053,7 +2060,7 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
         sections = parsed.get("answer")
         codes = {"English/Chinese": ("en", "zh"), "English/Spanish": ("en", "es")}.get(
             normalize_language_preference(response_language), ("en",))
-        if free_turn.get("action") in ("answer", "revise", "step") and isinstance(sections, dict) and all(
+        if free_turn.get("action") in ("answer", "revise", "step", "help") and isinstance(sections, dict) and all(
             isinstance(sections.get(key), dict) and
             all(isinstance(sections[key].get(code), str) and sections[key][code].strip() for code in codes)
             for key in ("explanation", "question")
@@ -2303,6 +2310,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
             "side_lengths": optional(array(optional(number))),
             "fill": string,
             "angle_marks": array(obj({"vertex": integer, "count": integer, "radius": number,
+                "glyph_ids": strings,
                 "meaning": {"type":"string","enum":["indicator","equality"]}})),
             "side_marks": array(obj({"side": integer, "count": integer})),
             "right_vertices": array(integer),
@@ -2325,12 +2333,14 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         "fraction_grid": {**fraction, "rows": integer, "columns": integer,
                           "empty_fill": string, "cell_ids": optional(strings)},
         "ratio_tape": {**xy, **comparison, "unit_width": number, "height": number, "gap": number,
-                       "rows": array(obj({"count": integer, "fill": string}))},
+                       "row_target_ids": strings, "rows": array(obj({"count": integer, "fill": string}))},
         "count_circles": {**xy, "r": number, "gap": number, "columns": integer,
                           "count": integer, "fill": string, "circle_ids": optional(strings)},
         "fraction_bars": {**xy, **comparison, "width": number, "height": number,
                           "row_gap": number, "whole_gap": number,
+                          "row_target_ids": strings,
                           "whole_shape": optional(string), "bars": array(obj(fraction))},
+        "axis_displacement": {"axis_id": string, "start_id": string, "delta": number},
         "label_box_fit": {**label, "wrap_lines": optional(array(obj({"text": string, "width": number}))),
                           "line_height": optional(number)},
         "label_circle_clearance": {**label, "circle_ids": strings, "clearance": number},
@@ -2381,7 +2391,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         "clarified_request": optional(string),
         "formula_reference_id": string,
         "formula_bindings": obj({key: optional(ref("localized")) for key in symbols}),
-        "answer": ref("hint"), "visual_output": visual,
+        "answer": {**ref("hint"), "description": "Text-only teaching, usable without a diagram. State the original givens and next question; visible-image claims belong only to visual_output.matched_hint."}, "visual_output": visual,
         "student_intent": string, "subject_domain": string, "teaching_approach_used": string,
         "visual_support_recommended": boolean, "visual_representation_hint": string,
         "visual_semantics": obj({"ordered_colors": strings}),

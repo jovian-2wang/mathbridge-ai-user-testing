@@ -1545,8 +1545,8 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_ow
                 rows=spec['rows']
                 if not isinstance(rows,list) or not 1 <= len(rows) <= 4:
                     continue
-                if '_shared_ratio_unit' in spec and len(target):
-                    unit = spec['_shared_ratio_unit']
+                if len(target):
+                    unit = spec.get('_shared_ratio_unit', u)
                     cells = list(target)
                     counts = [integer(row,'count',1,100) for row in rows]
                     if len(cells) != sum(counts) or any(
@@ -1560,11 +1560,14 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_ow
                         actual_unit = number(row_cells[0].attrib,'width')
                         if not (math.isclose(actual_unit,u) or math.isclose(actual_unit,unit)):
                             raise ValueError('ratio_unit_metadata_mismatch')
+                        row_x=number(row_cells[0].attrib,'x');row_y=number(row_cells[0].attrib,'y')
+                        cell_gap=(number(row_cells[1].attrib,'x')-row_x-actual_unit) if count>1 else 0
+                        if cell_gap < -1e-6:raise ValueError('overlapping_ratio_units')
                         for i, el in enumerate(row_cells):
                             if not all(math.isclose(number(el.attrib,k),v) for k,v in
-                                       (('x',x+i*actual_unit),('y',y+row*(h+gap)),('width',actual_unit),('height',h))):
+                                       (('x',row_x+i*(actual_unit+cell_gap)),('y',row_y),('width',actual_unit),('height',h))):
                                 raise ValueError('ambiguous_ratio_row_geometry')
-                            proposed.append((el,x+i*unit,unit))
+                            proposed.append((el,row_x+i*(unit+cell_gap),unit))
                     changed=[]
                     for el,left,width in proposed:
                         if not math.isclose(number(el.attrib,'x'),left) or not math.isclose(number(el.attrib,'width'),width):

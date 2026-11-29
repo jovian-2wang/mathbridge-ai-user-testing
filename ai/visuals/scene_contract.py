@@ -94,6 +94,12 @@ def lower_scene(svg, value, descriptors):
             relation_keys[key]=relation;relations.append(relation)
         if carrier is not root:carrier.attrib.pop('data-math-constraints')
     if relations:
+        from ai.visuals.svg_arithmetic import calculate
+        values={'pi':math.pi,'tau':math.tau}
+        for definition in root.get('data-math-vars','').split(';'):
+            if definition.strip():
+                name,expression=definition.split('=',1)
+                values[name.strip()]=calculate(expression.strip(),values)
         for relation in relations:
             # The wire describes an undirected segment. The existing solver
             # expects [moving point, foot]; variable identity makes the foot's
@@ -105,7 +111,15 @@ def lower_scene(svg, value, descriptors):
                 raise ValueError('invalid segment endpoint identities')
             baseline_keys=set(base[0]+base[1])
             shared=[bool(set(p)&baseline_keys) for p in segment]
-            if shared==[True,False]:relation['segment']=segment[::-1]
+            a,b=[tuple(values[k] for k in p) for p in base]
+            dx,dy=b[0]-a[0],b[1]-a[1]
+            length=math.hypot(dx,dy)
+            if length<=1e-9:raise ValueError('zero reference segment')
+            incident=[abs(dx*(values[p[1]]-a[1])-dy*(values[p[0]]-a[0]))<=1e-9*length for p in segment]
+            # Endpoint order is undirected. An independently named foot still
+            # lies on the baseline; it need not reuse a baseline variable name.
+            if incident==[True,False] or (incident==[False,False] and shared==[True,False]):
+                relation['segment']=segment[::-1]
         root.set('data-math-constraints',json.dumps(relations,separators=(',',':')))
     ids={};serial=0
     for n in root.iter():
@@ -221,6 +235,66 @@ def lower_scene(svg, value, descriptors):
                 node.set('data-math-points',' '.join(x+','+y for x,y in pairs))
                 node.set('data-scene-junction-boundary','true')
     specs=copy.deepcopy(descriptors)
+    # Collection constructors own only their declared row's geometry. Keep the
+    # original row/scene containers, labels and IDs outside that write scope.
+    # Each row exports an identity, so a multi-row descriptor cannot silently
+    # replace the first row while leaving the other comparison untouched.
+    collections=[]
+    for d in specs:
+        kind=d.get('kind')
+        if kind not in {'fraction_bars','ratio_tape','count_circles'}:
+            collections.append(d);continue
+        target=ids.get(d.get('target_id'))
+        if target is None or tag(target)!='g':raise ValueError('collection needs a group owner')
+        row_key='bars' if kind=='fraction_bars' else 'rows'
+        rows=d.get(row_key) if kind!='count_circles' else [None]
+        if not isinstance(rows,list) or not rows:raise ValueError('collection needs declared rows')
+        row_ids=d.get('row_target_ids')
+        if row_ids is not None and (len(row_ids)!=len(rows) or len(set(row_ids))!=len(row_ids)):
+            raise ValueError('each collection row needs one distinct owner')
+        row_nodes=[ids.get(k) for k in row_ids] if row_ids is not None else [target]*len(rows)
+        if any(n is None or tag(n)!='g' for n in row_nodes):raise ValueError('missing collection row owner')
+        candidates=[n for n in target if tag(n) in SHAPES]
+        grouped=[]
+        if row_ids is not None:
+            grouped=[[n for n in owner if tag(n) in SHAPES] for owner in row_nodes]
+        elif len(rows)==1:
+            grouped=[candidates]
+        elif kind=='ratio_tape':
+            counts=[r.get('count') for r in rows]
+            if any(type(c) is not int or c<1 for c in counts) or len(candidates)!=sum(counts) or any(tag(n)!='rect' for n in candidates):
+                raise ValueError('ratio rows need explicit member ownership')
+            at=0
+            for count in counts:grouped.append(candidates[at:at+count]);at+=count
+        else:
+            levels=sorted({float(n.get('y')) for n in candidates if tag(n)=='rect'})
+            if len(levels)!=len(rows):raise ValueError('fraction rows exceed their declared owner')
+            for y in levels:
+                grouped.append([n for n in candidates if (tag(n)=='rect' and float(n.get('y'))==y) or
+                    (tag(n)=='line' and min(float(n.get('y1')),float(n.get('y2')))==y)])
+            if set(n for group in grouped for n in group)!=set(candidates):
+                raise ValueError('fraction geometry has no declared row')
+        for i,(owner,members) in enumerate(zip(row_nodes,grouped)):
+            if any(tag(n) not in ({'circle'} if kind=='count_circles' else {'rect','line'}) for n in members):
+                raise ValueError('collection contains unrelated geometry')
+            scope=ET.Element(NS+'g');scope_id=identity(scope)
+            insert=min((list(owner).index(n) for n in members),default=len(owner))
+            for n in members:owner.remove(n);scope.append(n);parents[n]=scope
+            owner.insert(insert,scope);parents[scope]=owner
+            row=copy.deepcopy(d);row.pop('row_target_ids',None)
+            row.update(target_id=scope_id,_coordinate_role='construct_members',
+                       _member_ids=[identity(n) for n in members])
+            if kind!='count_circles':
+                row[row_key]=[rows[i]]
+                cells=[n for n in members if tag(n)=='rect']
+                if cells:
+                    row['x']=min(float(n.get('x')) for n in cells)
+                    row['y']=min(float(n.get('y')) for n in cells)
+                else:row['y']=float(d['y'])+i*(float(d['height'])+float(d.get('row_gap',d.get('gap',0))))
+                if len(rows)>1 and not row.get('comparison_id'):
+                    row['comparison_id']='collection:'+d['target_id']
+            collections.append(row)
+    specs=collections
     authored_constructors={d.get('target_id'):d for d in specs}
     # A constructor target is not the complete scene object. Lower a declared
     # boundary into a private construction group, leaving all other members in
@@ -263,6 +337,25 @@ def lower_scene(svg, value, descriptors):
                 raise ValueError('unknown angle-mark meaning')
             d['_angle_indicators']=[m for m in marks if m.get('meaning')=='indicator']
             d['angle_marks']=[m for m in marks if m.get('meaning')!='indicator']
+            # A glyph consumes its vertex's final rays. Explicit glyph IDs are
+            # the wire contract; an exact legacy M(vertex)-...-A path carries
+            # the same incidence and can be lowered without proximity guesses.
+            points=shape_vertices(boundary)
+            for mark in marks:
+                v=mark.get('vertex');glyphs=[]
+                for node in list(root.iter()):
+                    explicit=node.get('id') in (mark.get('glyph_ids') or [])
+                    if tag(node)!='path' or excluded(node):continue
+                    start=re.match(r'^\s*M\s*([+-]?[\d.]+)[ ,]+([+-]?[\d.]+)',node.get('d',''))
+                    incident=(start is not None and re.search(r'[Aa]',node.get('d','')) is not None and
+                              type(v) is int and 0<=v<len(points) and tuple(map(float,start.groups()))==tuple(points[v]))
+                    if not explicit and not incident:continue
+                    if object_of(node) is not object_of(boundary) or _matrix(node,parents)!=_matrix(boundary,parents):
+                        if explicit:raise ValueError('angle glyph has a different coordinate owner')
+                        continue
+                    if any(k.startswith('data-math-') for k in node.attrib):raise ValueError('angle glyph has competing coordinates')
+                    glyphs.append(dict(node.attrib));parents[node].remove(node);scope.append(node);parents[node]=scope
+                mark['_glyphs']=glyphs
         else:d['_coordinate_role']='augment'
     # Derived geometry refers to an existing source, never repeats its facts
     # or asks the model to expand a shared relation into independent coordinates.
@@ -349,12 +442,52 @@ def lower_scene(svg, value, descriptors):
                           'ray_ends':list(map(int,ends)),'size':float(n.get('data-marker-size','nan'))})
     # An affine axis owns the numerical projection of its members. Initial SVG
     # positions keep their perpendicular offsets, never their guessed values.
+    for d in specs:
+        if d.get('kind')!='axis_displacement':continue
+        node=ids.get(d.get('target_id'))
+        if node is None or tag(node)!='line':raise ValueError('displacement needs its line identity')
+        for attr,key in [('data-axis-source','axis_id'),('data-axis-from','start_id'),('data-axis-delta','delta')]:
+            value=str(d[key]);old=node.get(attr)
+            if old is not None and (float(old)!=float(value) if key=='delta' else old!=value):
+                raise ValueError('conflicting numeric displacement relation')
+            node.set(attr,value)
+    specs=[d for d in specs if d.get('kind')!='axis_displacement']
     numeric_axes={identity(n):n for n in root.iter() if n.get('data-axis-range') is not None}
     for axis_id,axis in numeric_axes.items():
         limits=list(map(float,axis.get('data-axis-range').split()))
         if tag(axis)!='line' or len(limits)!=2 or not all(math.isfinite(v) for v in limits) or limits[1]<=limits[0]:
             raise ValueError('axis needs two increasing endpoint values')
     axis_objects={object_of(axis) for axis in numeric_axes.values()}
+    # A separate polygon arrowhead has the same endpoint ownership as an SVG
+    # marker. Exact incidence identifies the shaft, without nearest-shape tests.
+    for glyph in list(root.iter()):
+        if excluded(glyph) or tag(glyph)!='polygon' or object_of(glyph) not in axis_objects:continue
+        points=shape_vertices(glyph)
+        if len(points)!=3:continue
+        matches=[]
+        for line in root.iter():
+            if tag(line)!='line' or object_of(line) is not object_of(glyph) or _matrix(line,parents)!=_matrix(glyph,parents):continue
+            ends=[(float(line.get('x'+i)),float(line.get('y'+i))) for i in ('1','2')]
+            dx,dy=ends[1][0]-ends[0][0],ends[1][1]-ends[0][1];length=math.hypot(dx,dy)
+            if length<=1e-9:continue
+            u=(dx/length,dy/length);normal=(-u[1],u[0])
+            for end,p in enumerate(ends):
+                tip=next((i for i,q in enumerate(points) if tuple(q)==tuple(p)),None)
+                if tip is None:continue
+                base=[q for i,q in enumerate(points) if i!=tip]
+                mid=tuple((base[0][k]+base[1][k])/2-p[k] for k in (0,1))
+                edge=tuple(base[0][k]-base[1][k] for k in (0,1))
+                if abs(sum(mid[k]*normal[k] for k in (0,1)))>1e-6 or abs(sum(edge[k]*u[k] for k in (0,1)))>1e-6:continue
+                if sum(mid[k]*u[k] for k in (0,1))*(1 if end else -1)>=0:continue
+                offsets=[[sum((q[k]-p[k])*v[k] for k in (0,1)) for v in (u,normal)] for q in points]
+                matches.append((line,end,offsets))
+        if len(matches)>1:raise ValueError('arrowhead has ambiguous endpoint ownership')
+        if not matches:continue
+        line,end,offsets=matches[0]
+        if identity(line) not in numeric_axes and not line.get('data-axis-from'):
+            raise ValueError('axis displacement arrow has no numeric relationship')
+        specs.append({'kind':'scene_endpoint_glyph','target_id':identity(glyph),
+                      '_read_ids':[identity(line)],'end':end,'offsets':offsets})
     for node in root.iter():
         if (not excluded(node) and object_of(node) in axis_objects
                 and tag(node) in {'line','path','polyline'} and node.get('id') not in numeric_axes
@@ -418,7 +551,7 @@ def lower_scene(svg, value, descriptors):
         if kind in {'point','edge','angle'}:owner_id=boundary_alias.get(owner_id,owner_id)
         owner=ids.get(owner_id)
         if owner is None:raise ValueError('label references a missing shape')
-        if kind=='inside' and owner in object_nodes and owner_id not in authored_constructors:
+        if kind=='inside' and owner in object_nodes and owner_id not in boundary_alias:
             # Scene groups express membership, not a closed mathematical
             # domain. A caption inside that container retains its authored
             # placement; an interior constraint must name a shape/construction.
@@ -549,14 +682,19 @@ def complete_relation(svg,spec):
     from ai.visuals.scene_layout import vertices, _matrix
     root=ET.fromstring(svg);parents={n:p for p in root.iter() for n in p}
     ids={n.get('id'):n for n in root.iter() if n.get('id')};node=ids[spec['target_id']]
-    if spec['kind'] in {'scene_axis_member','scene_midpoint','scene_boundary_trace'}:
+    if spec['kind'] in {'scene_axis_member','scene_midpoint','scene_boundary_trace','scene_endpoint_glyph'}:
         inverse=_inverse(_matrix(node,parents))
         def local(p):
             x,y=p;a,b,c,d,e,f=inverse
             return a*x+c*y+e,b*x+d*y+f
         source=ids[spec['_read_ids'][0]]
         points=vertices(source,parents)
-        if spec['kind']=='scene_boundary_trace':
+        if spec['kind']=='scene_endpoint_glyph':
+            a,b=[local(p) for p in points];length=math.dist(a,b)
+            if length<=1e-9:raise ValueError('arrowhead needs a nonzero shaft')
+            u=((b[0]-a[0])/length,(b[1]-a[1])/length);normal=(-u[1],u[0]);p=[a,b][spec['end']]
+            node.set('points',' '.join(f'{p[0]+s*u[0]+t*normal[0]:.12g},{p[1]+s*u[1]+t*normal[1]:.12g}' for s,t in spec['offsets']))
+        elif spec['kind']=='scene_boundary_trace':
             commands=[]
             for command in spec['commands']:
                 if command[0]=='Z':commands.append('Z');continue
@@ -636,6 +774,19 @@ def retain_boundary_identity(before, after, descriptors):
     old=ET.fromstring(before);root=ET.fromstring(after)
     old_ids={n.get('id'):n for n in old.iter() if n.get('id')};ids={n.get('id'):n for n in root.iter() if n.get('id')}
     for d in descriptors:
+        if d.get('_coordinate_role')=='construct_members':
+            old_scope=old_ids[d['target_id']];scope=ids[d['target_id']]
+            before_members=list(old_scope);after_members=list(scope)
+            if len(before_members)==len(after_members) and all(tag(a)==tag(b) for a,b in zip(before_members,after_members)):
+                for a,b in zip(before_members,after_members):
+                    for k,v in a.attrib.items():
+                        if k not in {'x','y','cx','cy','r','width','height','x1','x2','y1','y2','fill'} and not k.startswith('data-math-'):
+                            b.set(k,v)
+            else:
+                lost={n.get('id') for n in before_members if n.get('id')} - {n.get('id') for n in scope.iter()}
+                if any(n.get('data-label-owner') in lost for n in old.iter()):
+                    raise ValueError('collection changed a referenced member identity')
+            continue
         boundary_id=d.get('_boundary_id')
         if not boundary_id:continue
         scope=ids.get(d['target_id']);original=old_ids.get(boundary_id)
@@ -654,6 +805,7 @@ def retain_boundary_identity(before, after, descriptors):
             points=shape_vertices(shape);view=list(map(float,root.get('viewBox').split()))
             for mark in d['_angle_indicators']:
                 temporary=ET.Element(NS+'g',{'id':'indicator'});temporary.append(copy.deepcopy(shape))
+                for attrs in mark.get('_glyphs',[]):temporary.append(ET.Element(NS+'path',attrs))
                 complete_triangle(temporary,{'vertices':[{'x':x,'y':y} for x,y in points],
                     'construction':'from_vertices','angle_marks':[mark]},view)
                 # Each indicator identifies its own corner; only equality marks

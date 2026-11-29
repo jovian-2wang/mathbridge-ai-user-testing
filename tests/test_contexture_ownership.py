@@ -1,0 +1,184 @@
+import contextlib
+import copy
+import io
+import json
+import math
+from pathlib import Path
+import unittest
+from unittest.mock import Mock, patch
+from xml.etree import ElementTree as ET
+
+from ai.evidence_contract import free_attempt_state, free_retry_focus
+from ai.hints.tutor_chain import get_tutor_response_payload_with_context, _tutor_response_format
+from ai.visuals.visual_planner import validate_visual_candidate
+from memory.student_memory import get_context_profile, update_context_profile
+
+
+FIXTURES = {r['case']: r['payload'] for r in json.loads(
+    (Path(__file__).parent / 'fixtures/contexture_handoff_live.json').read_text())}
+
+
+class PreferenceTests(unittest.TestCase):
+    def test_missing_legacy_profile_and_explicit_empty_are_distinct(self):
+        default = get_context_profile({})
+        self.assertTrue(default['interests'])
+        self.assertEqual(default['personalization_mode'], 'use_interests')
+        for mode in [None, 'original']:
+            raw = {'interests': []}
+            if mode: raw['personalization_mode'] = mode
+            profile = get_context_profile({'context_profile': raw})
+            self.assertEqual(profile['interests'], [])
+            self.assertEqual(profile['personalization_mode'], 'original')
+            self.assertEqual(profile, get_context_profile({'context_profile': profile}))
+
+    def test_save_clear_reload_and_restore_preserve_language(self):
+        student = {'context_profile': {'interests': ['Music'],
+                                      'learner': {'language_preference': 'English/Chinese'}}}
+        desired = get_context_profile(student)
+        desired.update(interests=[], personalization_mode='original')
+        with patch('memory.student_memory.load_student', return_value=student), patch('memory.student_memory._write') as write:
+            cleared = update_context_profile('test-only', desired)
+        write.assert_called_once()
+        reloaded = get_context_profile(cleared)
+        self.assertEqual(reloaded['interests'], [])
+        self.assertEqual(reloaded['personalization_mode'], 'original')
+        self.assertEqual(reloaded['learner']['language_preference'], 'English/Chinese')
+        reloaded.update(interests=['Shopping'], personalization_mode='use_interests')
+        with patch('memory.student_memory.load_student', return_value=cleared), patch('memory.student_memory._write'):
+            restored = update_context_profile('test-only', reloaded)
+        self.assertEqual(get_context_profile(restored)['interests'], ['Shopping'])
+
+
+class GeometryOwnershipTests(unittest.TestCase):
+    def render(self, payload):
+        with patch('ai.visuals.visual_planner.record_svg_stages'), \
+             patch('langchain_openai.ChatOpenAI.invoke', side_effect=AssertionError('No new model call')), \
+             contextlib.redirect_stdout(io.StringIO()):
+            return validate_visual_candidate(payload)
+
+    def root(self, payload):
+        result = self.render(payload)
+        self.assertTrue(result['needs_visual'], result)
+        return ET.fromstring(result['visual_data']['svg'])
+
+    def test_original_count_and_labels_survive_single_coordinate_owner(self):
+        root = self.root(FIXTURES['C1'])
+        self.assertEqual(len(root.findall('.//{*}circle')), 24)
+        self.assertEqual(root.find('.//*[@id="c24"]').get('cx'), '240')
+        self.assertEqual(len(root.findall('.//{*}text')), 9)
+        self.assertIsNone(root.find('.//*[@id="c24"]').get('data-math-cx'))
+
+    def test_fraction_rows_require_complete_scope_and_keep_cell_ids(self):
+        bad = self.render(FIXTURES['C2'])
+        self.assertFalse(bad['needs_visual'])
+        self.assertIn('rows exceed', bad['reason'])
+        supplied = copy.deepcopy(FIXTURES['C2'])
+        supplied['local_geometry'][0]['row_target_ids'] = ['barA', 'barB']
+        root = self.root(supplied)
+        for group, count, filled in [('barA', 5, 3), ('barB', 3, 2)]:
+            cells = root.find('.//*[@id="'+group+'"]').findall('.//{*}rect')
+            self.assertEqual(len(cells), count)
+            self.assertEqual(sum(c.get('fill') != '#FFFFFF' for c in cells), filled)
+            self.assertAlmostEqual(sum(float(c.get('width')) for c in cells), 420)
+        self.assertIsNotNone(root.find('.//*[@id="a1"]'))
+        self.assertIsNotNone(root.find('.//*[@id="b1"]'))
+
+    def test_merged_fraction_paint_can_change_topology_without_losing_row_labels(self):
+        root = self.root(FIXTURES['C8'])
+        for row,count in [('fraction8',8),('fraction4',4)]:
+            group = root.find('.//*[@id="'+row+'"]')
+            self.assertEqual(len(group.findall('.//{*}rect')), count)
+            self.assertEqual(len(group.findall('.//{*}text')), 2)
+
+    def test_ratio_parts_keep_horizontal_or_gapped_arrangement_and_identity(self):
+        for name in ['C7', 'C10']:
+            with self.subTest(case=name):
+                original = ET.fromstring(FIXTURES[name]['svg'])
+                root = self.root(FIXTURES[name])
+                for cell in original.findall('.//{*}rect[@id]'):
+                    after = root.find('.//*[@id="'+cell.get('id')+'"]')
+                    for attr in ['x','y','width','height','fill','rx','stroke']:
+                        self.assertEqual(after.get(attr),cell.get(attr))
+
+    def test_independently_named_foot_is_oriented_before_constraint_solving(self):
+        root = self.root(FIXTURES['C4'])
+        line = root.find('.//*[@id="height_guide"]')
+        base = root.find('.//*[@id="base_edge"]')
+        height = abs(float(line.get('y2'))-float(line.get('y1')))
+        length = abs(float(base.get('x2'))-float(base.get('x1')))
+        self.assertAlmostEqual(height/length,7/12)
+        self.assertEqual(line.get('y2'),base.get('y1'))
+        points = root.find('.//*[@id="flag_triangle"]').get('points')
+        self.assertIn(line.get('x1')+','+line.get('y1'),points)
+
+    def test_angle_glyphs_are_unique_and_consume_final_vertices(self):
+        root = self.root(FIXTURES['C5'])
+        marks = root.findall('.//{*}path')
+        self.assertEqual(len(marks),2)
+        self.assertEqual({n.get('stroke') for n in marks},{'#E67E22','#27AE60'})
+        points=[tuple(map(float,p.split(','))) for p in root.find('.//*[@id="pqr_shape"]').get('points').split()]
+        for i,mark in enumerate(marks):
+            start=tuple(map(float,mark.get('d').split()[1:3]))
+            self.assertLessEqual(math.dist(start,points[i]),30.001)
+
+    def test_untyped_polygon_arrow_is_rejected_and_typed_delta_owns_both_ends(self):
+        bad = self.render(FIXTURES['C3'])
+        self.assertFalse(bad['needs_visual'])
+        self.assertIn('no numeric relationship',bad['reason'])
+        for delta in [6,4,-1]:
+            with self.subTest(delta=delta):
+                supplied=copy.deepcopy(FIXTURES['C3'])
+                supplied['local_geometry']=[{'kind':'axis_displacement','target_id':'moveArrow',
+                    'axis_id':'axis','start_id':'startPoint','delta':delta}]
+                root=self.root(supplied)
+                line=root.find('.//*[@id="moveArrow"]')
+                self.assertEqual(float(line.get('x1')),150)
+                self.assertEqual(float(line.get('x2')),150+70*delta)
+                head=root.find('.//*[@id="moveGuide"]/{*}polygon')
+                self.assertEqual(tuple(map(float,head.get('points').split()[0].split(','))),
+                                 (150+70*delta,125))
+
+    def test_same_response_schema_exposes_identity_and_numeric_relations(self):
+        schema=_tutor_response_format()['json_schema']['schema']
+        defs=schema['$defs']
+        self.assertIn('row_target_ids',defs['fraction_bars']['required'])
+        self.assertIn('row_target_ids',defs['ratio_tape']['required'])
+        self.assertIn('delta',defs['axis_displacement']['required'])
+
+
+class FollowupTests(unittest.TestCase):
+    def test_correct_intermediate_step_keeps_next_teaching_and_then_completes(self):
+        problem='A pattern has 4 low beats for every 3 high beats and 35 beats altogether. Find the low beats.'
+        previous={'problem':problem,'parts':[{'prompt':problem,'status':'missing','literal_task':False}],
+                  'focus':{'kind':'step','part':1}}
+        report={'action':'step','parts':[problem],'step_verdict':'correct','updates':[],
+                'next_focus':{'kind':'step','part':1,'asked_calculation':'35/7'}}
+        sections={'explanation':{'en':'Seven beats per group is correct. Use the original total of 35 beats to count groups.'},
+                  'question':{'en':'What is 35 divided by 7?'}}
+        wire=json.dumps({'free_turn':report,'answer':sections,'visual_output':{},
+                         'student_intent':'answer_attempt','subject_domain':'math'})
+        with patch('ai.hints.tutor_chain.ChatOpenAI') as model, patch('ai.hints.tutor_chain.textbook_hint_references',return_value=[]):
+            model.return_value.invoke.return_value=Mock(content=wire,response_metadata={})
+            payload,_=get_tutor_response_payload_with_context('One group has 7 beats. What next?',[],
+                response_language='English',current_problem_text=problem,
+                support_request_context={'free_grading':{'previous':previous}})
+            model.return_value.invoke.assert_called_once()
+        self.assertEqual(payload['free_grade_outcome'],'step')
+        self.assertIn('35 divided by 7',payload['answer'])
+        self.assertFalse(payload['turn_complete'])
+        self.assertEqual(payload['free_grade_state']['parts'][0]['status'],'missing')
+        state,outcome=free_attempt_state(problem,payload['free_grade_state'],{
+            'action':'answer','final_target_quote':'low beats','updates':[{'part':1,'quote':'20','verdict':'correct'}]},
+            'There are 20 low beats.')
+        self.assertEqual(outcome,'complete')
+
+    def test_step_help_is_usable_but_a_conflicting_verdict_is_not(self):
+        state={'parts':[{'status':'missing'}],'focus':{'kind':'part','part':1},'step_status':'correct'}
+        report={'action':'help','next_focus':{'kind':'step','part':1},'retry_text':'Use the remaining given total.'}
+        self.assertEqual(free_retry_focus(state,'step',report,'What next?'),report['next_focus'])
+        report.update(action='step',step_verdict='incorrect')
+        self.assertFalse(free_retry_focus(state,'step',report,'What next?'))
+
+
+if __name__ == '__main__':
+    unittest.main()

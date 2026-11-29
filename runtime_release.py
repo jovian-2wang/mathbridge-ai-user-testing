@@ -26,13 +26,15 @@ def log_loaded_release(student_module):
     from ai.visuals import visual_planner
     from ai.visuals import scene_layout
     from ai.visuals import scene_contract
+    from ai import evidence_contract
+    from memory import student_memory
     source = Path(student_module.__file__)
     print("[MATHBRIDGE_RELEASE] " + json.dumps({
-        "release": "scene-inline-ownership-v2",
+        "release": "scene-relations-and-profile-ownership-v3",
         "student_source_sha256": hashlib.sha256(source.read_bytes()).hexdigest()[:16],
         "drawing_source_sha256": {
             module.__name__: hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest()[:16]
-            for module in (geometry_handoff, measured_diagrams, svg_arithmetic, tutor_chain, visual_planner, scene_layout, scene_contract)
+            for module in (geometry_handoff, measured_diagrams, svg_arithmetic, tutor_chain, visual_planner, scene_layout, scene_contract, evidence_contract, student_memory)
         },
         "browser_layout_sha256": hashlib.sha256((source.parent / "assets" / "svg_label_layout.js").read_bytes()).hexdigest()[:16],
         "loaded_shared_arithmetic": "apply_arithmetic" in inspect.unwrap(visual_planner.validate_visual_candidate).__code__.co_names,

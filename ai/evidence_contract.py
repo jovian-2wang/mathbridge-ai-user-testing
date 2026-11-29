@@ -569,13 +569,20 @@ def free_attempt_state(problem, previous, report, student_text, *, opening=False
 
 
 def free_retry_focus(state, outcome, report, student_text):
-    """Use same-turn guidance only for the specific error the grader accepted."""
+    """Keep same-turn teaching attached to the adjudicated part and step.
+
+    A correct intermediate step advances the teaching focus, not the problem's
+    completion state. An explicit request for help has no verdict to override.
+    """
     focus = _free_focus(report.get("next_focus"), len(state["parts"]))
     if not report.get("retry_text") or not focus or focus["part"] != state["focus"].get("part"):
         return {}
     part = state["parts"][focus["part"] - 1]
-    if outcome == "step" and report.get("action") == "step":
-        if state.get("step_status") == report.get("step_verdict") == "incorrect":
+    if outcome == "step" and report.get("action") in {"step", "help"}:
+        # Help/uncertainty makes no correctness claim. A deterministic step
+        # validator may supply the verdict while the same response teaches.
+        claimed = report.get("step_verdict") if report.get("action") == "step" else None
+        if claimed not in {"correct", "incorrect"} or state.get("step_status") == claimed:
             return focus
     if (outcome != "incomplete" or report.get("action") not in ("answer", "revise")
             or part["status"] != "incorrect" or (part.get("literal_task") and _free_calculation(part["prompt"]))):
