@@ -436,3 +436,25 @@ def test_broken_example_identity_is_rejected_not_treated_as_an_absent_drawing():
     assert not result['needs_visual']
     assert result['geometry_rejected'] and result['failure_kind']=='handoff'
     assert 'own fragment' in result['reason']
+
+
+def test_fraction_relation_ownership_is_independent_of_grid_or_bar_representation():
+    from copy import deepcopy
+    from ai.hints.tutor_chain import _normalize_tutor_visual_candidate
+    payload=json.loads((Path(__file__).parent/'fixtures/interest_fraction_grid_live.json').read_text())
+    with patch('ai.visuals.visual_planner.record_svg_stages'):
+        result=validate_visual_candidate(_normalize_tutor_visual_candidate(payload))
+        assert result['needs_visual'],result
+        root=ET.fromstring(result['visual_data']['svg'])
+        for name,n,d in [('ex_grid_left',1,2),('ex_grid_right',3,4),('orig_grid_left',3,5),('orig_grid_right',2,3)]:
+            cells=root.find(f'.//*[@id="{name}"]').findall('.//{*}rect')
+            selected='#F7C948' if name.startswith('ex_') else '#63C7B2'
+            assert len(cells)==d and sum(c.get('fill').upper()==selected for c in cells)==n
+            assert abs(sum(float(c.get('width')) for c in cells)-250)<1e-8
+        conflicting=deepcopy(payload)
+        conflicting['example']['local_geometry'][1]['numerator']=2
+        rejected=validate_visual_candidate(_normalize_tutor_visual_candidate(conflicting))
+        assert rejected['geometry_rejected'] and 'disagrees' in rejected['reason']
+        missing=deepcopy(payload);missing['example']['local_geometry']=[]
+        rejected=validate_visual_candidate(_normalize_tutor_visual_candidate(missing))
+        assert rejected['geometry_rejected'] and 'unique mathematical owner' in rejected['reason']

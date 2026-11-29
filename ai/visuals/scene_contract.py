@@ -930,7 +930,15 @@ def lower_scene(svg, value, descriptors):
     # Read only an explicit numeric fraction on its structural owner; never
     # infer values from a question, subject noun, color, or nearby geometry.
     from fractions import Fraction
-    fraction_scopes={d['target_id']:d for d in specs if d.get('kind')=='fraction_bars'}
+    # Bar rows, rectangular grids and sectors describe the same part/whole
+    # relation. Index that relation independently of its constructor's shape.
+    # Keep duplicate declarations visible so ambiguity is never overwritten.
+    fraction_scopes={}
+    for descriptor in specs:
+        kind=descriptor.get('kind')
+        if kind not in {'fraction_bars','fraction_grid','fraction_circle'}:continue
+        parts=descriptor.get('bars',[]) if kind=='fraction_bars' else [descriptor]
+        fraction_scopes.setdefault(descriptor['target_id'],[]).extend(parts)
     for relation in labels:
         if relation['kind'] not in {'inside','outside','fixed'}:continue
         label=ids[relation['target_id']]
@@ -941,10 +949,10 @@ def lower_scene(svg, value, descriptors):
         cell_groups=[n for n in owner.iter() if tag(n)=='g' and len([c for c in n if tag(c)=='rect'])>=2
                      and all(tag(c) in {'rect','line','title','desc'} for c in n)]
         if not cell_groups:continue
-        owned=[fraction_scopes[n.get('id')] for n in owner.iter() if n.get('id') in fraction_scopes]
-        if len(owned)!=1 or len(owned[0].get('bars',[]))!=1:
+        owned=[part for n in owner.iter() for part in fraction_scopes.get(n.get('id'),[])]
+        if len(owned)!=1:
             raise ValueError('fraction-valued area has no unique mathematical owner')
-        numerator,denominator=map(int,values[0]);bar=owned[0]['bars'][0]
+        numerator,denominator=map(int,values[0]);bar=owned[0]
         try: agrees=Fraction(numerator,denominator)==Fraction(bar['numerator'],bar['denominator'])
         except (ValueError,TypeError,ZeroDivisionError): agrees=False
         if not agrees:raise ValueError('fraction label disagrees with its mathematical owner')

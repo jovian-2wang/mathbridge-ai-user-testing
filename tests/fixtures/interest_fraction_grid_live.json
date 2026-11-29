@@ -1,0 +1,111 @@
+{
+  "show_visual": true,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"cakeW=250;cakeH=70\"><rect x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#FFFDF5\"/><g data-label-kind=\"fixed\"><text x=\"360\" y=\"184\" data-label-kind=\"fixed\">Original problem: compare 3/5 and 2/3</text></g><g id=\"orig_cake_left\" data-scene-object=\"translate\"><g id=\"orig_grid_left\" data-countable-grid=\"true\"><rect id=\"ol1\" x=\"55\" y=\"215\" width=\"50\" height=\"70\" fill=\"#63C7B2\" stroke=\"#28666E\"/><rect id=\"ol2\" x=\"105\" y=\"215\" width=\"50\" height=\"70\" fill=\"#63C7B2\" stroke=\"#28666E\"/><rect id=\"ol3\" x=\"155\" y=\"215\" width=\"50\" height=\"70\" fill=\"#63C7B2\" stroke=\"#28666E\"/><rect id=\"ol4\" x=\"205\" y=\"215\" width=\"50\" height=\"70\" fill=\"#FFF0C2\" stroke=\"#28666E\"/><rect id=\"ol5\" x=\"255\" y=\"215\" width=\"50\" height=\"70\" fill=\"#FFF0C2\" stroke=\"#28666E\"/></g><path d=\"M50 215 Q55 205 65 215 Q75 205 85 215 Q95 205 105 215 Q115 205 125 215 Q135 205 145 215 Q155 205 165 215 Q175 205 185 215 Q195 205 205 215 Q215 205 225 215 Q235 205 245 215 Q255 205 265 215 Q275 205 285 215 Q295 205 310 215\" fill=\"none\" stroke=\"#E76F51\" stroke-width=\"7\"/><rect x=\"55\" y=\"215\" width=\"250\" height=\"70\" fill=\"none\" stroke=\"#6D4C41\" stroke-width=\"3\"/><text x=\"180\" y=\"310\" data-label-kind=\"outside\" data-label-owner=\"orig_cake_left\">3/5</text></g><g id=\"orig_cake_right\" data-scene-object=\"translate\"><g id=\"orig_grid_right\" data-countable-grid=\"true\"><rect id=\"or1\" x=\"365\" y=\"215\" width=\"83.333\" height=\"70\" fill=\"#63C7B2\" stroke=\"#28666E\"/><rect id=\"or2\" x=\"448.333\" y=\"215\" width=\"83.333\" height=\"70\" fill=\"#63C7B2\" stroke=\"#28666E\"/><rect id=\"or3\" x=\"531.666\" y=\"215\" width=\"83.334\" height=\"70\" fill=\"#FFF0C2\" stroke=\"#28666E\"/></g><path d=\"M360 215 Q365 205 375 215 Q385 205 395 215 Q405 205 415 215 Q425 205 435 215 Q445 205 455 215 Q465 205 475 215 Q485 205 495 215 Q505 205 515 215 Q525 205 535 215 Q545 205 555 215 Q565 205 575 215 Q585 205 595 215 Q605 205 615 215\" fill=\"none\" stroke=\"#E76F51\" stroke-width=\"7\"/><rect x=\"365\" y=\"215\" width=\"250\" height=\"70\" fill=\"none\" stroke=\"#6D4C41\" stroke-width=\"3\"/><text x=\"490\" y=\"310\" data-label-kind=\"outside\" data-label-owner=\"orig_cake_right\">2/3</text></g></svg>",
+  "scene_layout": {
+    "version": 2
+  },
+  "scene_subjects": [
+    {
+      "scope": "teaching_example",
+      "name": "two same-sized rectangular cakes for the simpler comparison",
+      "recognition": {
+        "similar_object": "rectangular dessert tray",
+        "structural_difference": "Each cake has a visible frosted top edge and a rectangular cut-partitioned surface."
+      },
+      "features": [
+        "rectangular cake silhouette",
+        "frosted top edge",
+        "equal-sized rectangular sections"
+      ]
+    },
+    {
+      "scope": "current_problem",
+      "name": "two same-sized rectangular cakes for the original comparison",
+      "recognition": {
+        "similar_object": "rectangular dessert tray",
+        "structural_difference": "Each cake has a visible frosted top edge and a different number of equal rectangular sections."
+      },
+      "features": [
+        "rectangular cake silhouette",
+        "frosted top edge",
+        "equal-sized rectangular sections"
+      ]
+    }
+  ],
+  "example": {
+    "scope": "teaching_example",
+    "text": {
+      "en": "Example: Each pair of cakes is the same size, so the shaded parts can be compared as parts of equal wholes. In the simpler pair, one cake is divided into 2 equal parts and the other into 4 equal parts. The same idea applies to the original pair: use equal-sized parts before deciding which shaded amount is greater.",
+      "es": "",
+      "zh": ""
+    },
+    "svg": "<g id=\"example_region\" data-scene-object=\"translate\"><g data-label-kind=\"fixed\"><text x=\"360\" y=\"24\" data-label-kind=\"fixed\">Example: compare 1/2 and 3/4</text></g><g id=\"ex_cake_left\" data-scene-object=\"translate\"><g id=\"ex_grid_left\" data-countable-grid=\"true\"><rect id=\"ex_l1\" x=\"55\" y=\"55\" width=\"125\" height=\"70\" fill=\"#F7C948\" stroke=\"#8A5A00\"/><rect id=\"ex_l2\" x=\"180\" y=\"55\" width=\"125\" height=\"70\" fill=\"#FFF4C2\" stroke=\"#8A5A00\"/></g><path d=\"M50 55 Q55 45 65 55 Q75 45 85 55 Q95 45 105 55 Q115 45 125 55 Q135 45 145 55 Q155 45 165 55 Q175 45 185 55 Q195 45 205 55 Q215 45 225 55 Q235 45 245 55 Q255 45 265 55 Q275 45 285 55 Q295 45 310 55\" fill=\"none\" stroke=\"#E76F51\" stroke-width=\"7\"/><rect x=\"55\" y=\"55\" width=\"250\" height=\"70\" fill=\"none\" stroke=\"#6D4C41\" stroke-width=\"3\"/><text x=\"180\" y=\"145\" data-label-kind=\"outside\" data-label-owner=\"ex_cake_left\">1/2</text></g><g id=\"ex_cake_right\" data-scene-object=\"translate\"><g id=\"ex_grid_right\" data-countable-grid=\"true\"><rect id=\"ex_r1\" x=\"365\" y=\"55\" width=\"62.5\" height=\"70\" fill=\"#F7C948\" stroke=\"#8A5A00\"/><rect id=\"ex_r2\" x=\"427.5\" y=\"55\" width=\"62.5\" height=\"70\" fill=\"#F7C948\" stroke=\"#8A5A00\"/><rect id=\"ex_r3\" x=\"490\" y=\"55\" width=\"62.5\" height=\"70\" fill=\"#F7C948\" stroke=\"#8A5A00\"/><rect id=\"ex_r4\" x=\"552.5\" y=\"55\" width=\"62.5\" height=\"70\" fill=\"#FFF4C2\" stroke=\"#8A5A00\"/></g><path d=\"M360 55 Q365 45 375 55 Q385 45 395 55 Q405 45 415 55 Q425 45 435 55 Q445 45 455 55 Q465 45 475 55 Q485 45 495 55 Q505 45 515 55 Q525 45 535 55 Q545 45 555 55 Q565 45 575 55 Q585 45 595 55 Q605 45 615 55\" fill=\"none\" stroke=\"#E76F51\" stroke-width=\"7\"/><rect x=\"365\" y=\"55\" width=\"250\" height=\"70\" fill=\"none\" stroke=\"#6D4C41\" stroke-width=\"3\"/><text x=\"490\" y=\"145\" data-label-kind=\"outside\" data-label-owner=\"ex_cake_right\">3/4</text></g></g>",
+    "local_geometry": [
+      {
+        "kind": "fraction_grid",
+        "target_id": "ex_grid_left",
+        "numerator": 1,
+        "denominator": 2,
+        "fill": "#F7C948",
+        "rows": 1,
+        "columns": 2,
+        "empty_fill": "#FFF4C2",
+        "cell_ids": [
+          "ex_l1",
+          "ex_l2"
+        ]
+      },
+      {
+        "kind": "fraction_grid",
+        "target_id": "ex_grid_right",
+        "numerator": 3,
+        "denominator": 4,
+        "fill": "#F7C948",
+        "rows": 1,
+        "columns": 4,
+        "empty_fill": "#FFF4C2",
+        "cell_ids": [
+          "ex_r1",
+          "ex_r2",
+          "ex_r3",
+          "ex_r4"
+        ]
+      }
+    ]
+  },
+  "local_geometry": [
+    {
+      "kind": "fraction_grid",
+      "target_id": "orig_grid_left",
+      "numerator": 3,
+      "denominator": 5,
+      "fill": "#63C7B2",
+      "rows": 1,
+      "columns": 5,
+      "empty_fill": "#FFF0C2",
+      "cell_ids": [
+        "ol1",
+        "ol2",
+        "ol3",
+        "ol4",
+        "ol5"
+      ]
+    },
+    {
+      "kind": "fraction_grid",
+      "target_id": "orig_grid_right",
+      "numerator": 2,
+      "denominator": 3,
+      "fill": "#63C7B2",
+      "rows": 1,
+      "columns": 3,
+      "empty_fill": "#FFF0C2",
+      "cell_ids": [
+        "or1",
+        "or2",
+        "or3"
+      ]
+    }
+  ],
+  "reference_transforms": null
+}
