@@ -365,11 +365,11 @@ def test_example_uses_same_constructor_and_final_cell_verification_as_original()
         bars.append({'numerator':numerator,'denominator':denominator,'fill':'#F6C85F'})
         fragment+=f'<g id="cake{index}" data-scene-object="translate"><g id="{key}">'
         for cell in range(denominator):
-            fragment+=f'<rect x="{60+cell*240/denominator}" y="{y}" width="{240/denominator}" height="40" fill="#F4F1DE"/>'
-        fragment+=f'</g><text x="60" y="{y+65}" data-label-kind="outside" data-label-owner="cake{index}">{numerator}/{denominator}</text></g>'
+            fragment+=f'<rect x="{60+cell*60}" y="{y}" width="60" height="40" data-math-x="60+{cell}*wholeW/{denominator}" data-math-width="wholeW/{denominator}" data-math-height="wholeH" fill="#F4F1DE"/>'
+        fragment+=f'</g><rect id="outline{index}" x="60" y="{y}" width="{60*denominator}" height="40" data-math-width="wholeW" data-math-height="wholeH" fill="none" stroke="#333333"/><text x="60" y="{y+65}" data-label-kind="outside" data-label-owner="cake{index}">{numerator}/{denominator}</text></g>'
     fragment+='</g>'
     payload={'show_visual':True,'scene_layout':{'version':2},'local_geometry':[],
-        'svg':'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360"><g id="original" data-scene-object="translate"><circle id="given" cx="500" cy="80" r="25"/></g></svg>',
+        'svg':'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" data-math-vars="wholeW=240;wholeH=40"><g id="original" data-scene-object="translate"><circle id="given" cx="500" cy="80" r="25"/></g></svg>',
         'example':{'scope':'teaching_example','text':{'en':'Equal whole fraction comparison'},'svg':fragment,
             'local_geometry':[{'kind':'fraction_bars','target_id':'pair','comparison_id':'pair',
                 'row_target_ids':rows,'frame_ids':None,'whole_gap':0,'bars':bars}]}}
@@ -383,6 +383,7 @@ def test_example_uses_same_constructor_and_final_cell_verification_as_original()
         assert sum(c.get('fill').lower()=='#f6c85f' for c in cells)==bar['numerator']
         assert abs(sum(float(c.get('width')) for c in cells)-240)<.001
     assert root.find('.//*[@id="given"]').get('cx')=='500'
+    assert all(float(root.find(f'.//*[@id="outline{i}"]').get('width'))==240 for i in range(2))
     payload['example']['local_geometry'][0]['row_target_ids'][0]='original'
     normalized=_normalize_tutor_visual_candidate(payload)
     assert not normalized['svg'] and 'own fragment' in normalized['reason']

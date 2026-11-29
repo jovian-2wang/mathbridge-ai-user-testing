@@ -79,6 +79,15 @@ not proximity, color or an assumed vertical layout.
 For fraction_bars, existing cells define the row's measured surface. Use
 frame_ids=null for populated rows. For empty cell groups, frame_ids names one
 authored rectangle per row in the same order, defining x/y/width/height.
+For an equal-whole comparison, declare ONE shared width and height in the
+root data-math-vars for that comparison. Bind each row's cell widths to that
+shared width divided by its denominator, and cell x positions to its own
+origin plus the same cell width times the cell index. Bind the physical whole
+boundary and its contours to those SAME dimensions using the existing
+data-math-* expressions. Do not independently estimate the width of each whole
+from its number of cells. Separate example/original comparisons have separate
+variable names, even when they share one canvas. The existing arithmetic
+evaluates these bindings before the fraction constructor reads its surface.
 Put each frame OUTSIDE its row_target_ids construction group but inside the
 same scene object. Keep silhouettes, decoration and labels outside that group;
 only its partition cells/fills are replaced. Use a separate group (possibly
