@@ -238,6 +238,17 @@ def lower_scene(svg, value, descriptors):
             if tag(n) in HIDDEN:return True
             n=parents.get(n)
         return False
+    # An authored fixed annotation panel may include a background/border.
+    # That panel owns the painted geometry; only its text owns a label. Do not
+    # feed the complete panel to the text-only annotation contract.
+    for group in list(root.iter()):
+        if tag(group)!='g' or excluded(group) or group.get('data-label-kind')!='fixed':continue
+        if not any(tag(n) in SHAPES for n in group.iter()):continue
+        if any(n.get('data-label-kind','fixed')!='fixed' for n in group.iter() if tag(n)=='text'):
+            raise ValueError('fixed annotation panel contains a mathematical label')
+        group.attrib.pop('data-label-kind')
+        group.attrib.pop('data-label-owner',None)
+        if not group.get('data-scene-object'):group.set('data-scene-object','fixed')
     # A text-only authored group is one annotation block. Keep its structural
     # identity instead of inventing an independent fixed object for each line.
     # Explicit scene containers retain the legacy disconnected-title contract;
@@ -432,6 +443,14 @@ def lower_scene(svg, value, descriptors):
                 if frame_ids is not None:
                     row['_frame_id']=frame_ids[i]
                     row['_read_ids']=[frame_ids[i]]
+                    row['_cell_ids']=[identity(n) for n in cells]
+                    # Mathematical completion owns the selected count; the
+                    # authored cells own the material's unselected paint.
+                    unselected={n.get('fill') for n in cells
+                                if n.get('fill','').lower()!=rows[i]['fill'].lower()}
+                    if len(unselected)==1:
+                        paint=next(iter(unselected))
+                        if paint and re.fullmatch(r'#[0-9a-fA-F]{6}',paint):row['_empty_fill']=paint
                 elif cells:
                     row['x']=min(float(n.get('x')) for n in cells)
                     row['y']=min(float(n.get('y')) for n in cells)

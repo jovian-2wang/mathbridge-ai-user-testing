@@ -82,8 +82,10 @@ def _visual_disclosure_relation_ids() -> str:
 
 
 _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor call:
-- For an instructional math reply, answer is an object with explanation, example,
-  and question. Each field is an object with en, es, zh string fields. Fill only
+- For an instructional math reply, answer and visual_output.matched_hint each
+  contain explanation and question. The ONE example is owned by
+  visual_output.example.text and inserted into both display paths locally.
+  Each prose field is an object with en, es, zh string fields. Fill only
   the requested response languages; leave other languages empty. Never put a
   whole bilingual reply in a single language field. The language mode selects
   which fields to fill; its whole-message English/Spanish/Chinese text template
@@ -91,7 +93,9 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
 - explanation: first teach the relevant mathematical definition, then the
   applicable formula or rule and what its symbols/units mean. Use short
   paragraphs (separate the formula with a blank line if useful), then connect
-  this meaning to the scene. Reading order alone is not a definition.
+  this meaning to the current scene. Reading order alone is not a definition.
+  Do not introduce another numbered example, story or analogy in explanation;
+  all example prose belongs to visual_output.example.text and its owned scene.
   When textbook reference DATA is supplied, select the reference that actually
   fits the current learning goal and use its definition, formula/rule, symbols
   and conditions in BOTH answer and visual_output.matched_hint. Do not replace
@@ -112,7 +116,7 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
   A general formula is instructional knowledge, not the student's computed
   answer; leave the requested calculation/decision for the student unless the
   authoritative task step asks them to derive that formula themselves.
-  example: illustrate that meaning, not merely repeat the group labels or order.
+  visual_output.example.text: illustrate that meaning, not merely repeat the group labels or order.
   Apply the concept to the chosen scene. A simpler example may use different
   values; identify it as an example. When showing a picture, depict BOTH this
   example and the original problem in separately titled regions of that SVG.
@@ -128,8 +132,9 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
   when the learner is confused; omit a definition only when understanding is
   supported by their work. Do not mechanically repeat a whole lesson.
 - visual_output.matched_hint uses the SAME object structure and response
-  languages. For the first explanation, include all three nonempty sections,
-  including a concrete example, in both answer and matched_hint. Bind the
+  languages. For the first explanation, supply nonempty explanation/question
+  and one concrete visual_output.example.text; the runtime assembles all three
+  displayed sections for both answer and matched_hint. Bind the
   diagram explanation and question to the actual SVG facts; a separately marked
   simpler example must illustrate the same concept and compatible scene/units.
   answer remains useful with a fallback image or no image.
@@ -314,7 +319,7 @@ Important completion rule:
   Do not automatically start another question or problem.
 
 Return ONLY valid JSON:
-{{"formula_reference_id":"none","formula_bindings":{{}},"answer": {{"explanation": {{"en": "", "es": "", "zh": ""}}, "example": {{"en": "", "es": "", "zh": ""}}, "question": {{"en": "", "es": "", "zh": ""}}}}, "teaching_approach_used": "brief abstract approach summary for instructional responses; otherwise empty string", "student_intent": "answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math", "subject_domain": "math | platform_help | non_math", "grade_scope": {{"request_type": "new_math_request | current_problem_followup | non_math | unclear", "scope_status": "within_scope | above_scope | unclear | not_applicable", "confidence": "high | medium | low", "estimated_min_grade": null, "reason": "short routing reason"}}, "visual_support_recommended": true, "visual_representation_hint": "none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_comparison | fraction_operation | coordinate_plane | geometry_schematic | freeform", "visual_semantics": {{"ordered_colors": ["semantic color of the first compared quantity", "semantic color of the second compared quantity"]}}, "visual_disclosure_policy": {{"student_action": "next learner action without its result", "protected_relations": ["IDs from the supplied disclosure relation list"], "answer_status": "withheld | revealed | not_applicable"}}, "visual_output": {{"show_visual": false, "svg": "", "caption": "", "matched_hint": {{"explanation": {{"en": "", "es": "", "zh": ""}}, "example": {{"en": "", "es": "", "zh": ""}}, "question": {{"en": "", "es": "", "zh": ""}}}}, "reason": "", "reveals_answer": false, "representation_type": "", "visual_variant_id": "", "visual_summary": "", "visible_relations": [], "alternatives": []}}, "selected_visual_id": "approved visual ID or empty", "selected_vocabulary_ids": ["approved vocabulary IDs only"], "possible_misconception_id": "approved misconception ID or empty", "curriculum_evidence_signal": "correct | incorrect | unknown", "course_action_evidence": []}}
+Use the response_format schema supplied with this same call. Its fields and ownership rules are authoritative.
 
 Visual-support recommendation:
 - ``visual_support_recommended`` is a PEDAGOGICAL recommendation, not a copy of
@@ -534,7 +539,7 @@ EVIDENCE:
 - This signal is never mastery or misconception confirmation.
 
 Return ONLY valid JSON:
-{{"formula_reference_id":"none","formula_bindings":{{}},"answer":{{"explanation": {{"en": "", "es": "", "zh": ""}}, "example": {{"en": "", "es": "", "zh": ""}}, "question": {{"en": "", "es": "", "zh": ""}}}},"teaching_approach_used":"brief abstract approach summary for instructional responses; otherwise empty string","student_intent":"answer_attempt | request_hint | visual_support | concept_question | answer_check_question | language_support | platform_help | general_conversation | off_topic_non_math","subject_domain":"math | platform_help | non_math","grade_scope":{{"request_type":"new_math_request | current_problem_followup | non_math | unclear","scope_status":"within_scope | above_scope | unclear | not_applicable","confidence":"high | medium | low","estimated_min_grade":null,"reason":"short routing reason"}},"visual_support_recommended":true,"visual_representation_hint":"none | division_reasoning | ratio_structure | equivalent_ratio_scale | unit_rate | fraction_bar | fraction_comparison | fraction_operation | coordinate_plane | geometry_schematic | freeform","visual_semantics":{{"ordered_colors":[]}},"visual_disclosure_policy":{{"student_action":"next learner action without its result","protected_relations":["IDs from the supplied disclosure relation list"],"answer_status":"withheld | revealed | not_applicable"}},"visual_output":{{"show_visual":false,"svg":"","caption":"","matched_hint":{{"explanation": {{"en": "", "es": "", "zh": ""}}, "example": {{"en": "", "es": "", "zh": ""}}, "question": {{"en": "", "es": "", "zh": ""}}}},"reason":"","reveals_answer":false,"representation_type":"","visual_variant_id":"","visual_summary":"","visible_relations":[],"alternatives":[]}},"selected_visual_id":"","selected_vocabulary_ids":[],"possible_misconception_id":"","curriculum_evidence_signal":"correct | incorrect | unknown"}}
+Use the response_format schema supplied with this same call. Its fields and ownership rules are authoritative.
 """
 
 
@@ -1088,8 +1093,9 @@ def _build_messages(
         )
     system += "\n\n" + _TEXTBOOK_REPLY_LAYOUT
     system += (
-        "\nThe response_format schema is the authoritative JSON layout. Keep explanation, "
-        "example and question nested inside answer and visual_output.matched_hint. "
+        "\nThe response_format schema is the authoritative JSON layout. Keep explanation "
+        "and question inside answer and visual_output.matched_hint; visual_output.example "
+        "is the sole source of example prose and its scene membership. "
         "Always include visual_output, even when no new drawing is needed. "
         "Use null for inapplicable optional fields (including unused formula symbol bindings), "
         "and [] for absent list evidence. Preserve the existing task's decisions; "
@@ -1376,6 +1382,9 @@ recognition={similar_object,structural_difference}, and features=[descriptions
 of its recognizable physical structure]. First identify a visually similar
 object and the physical construction that distinguishes this subject from it.
 Then depict that distinction in the SVG, beyond its title, color or emblem.
+Choose a view that exposes its physical construction; a flat front view that
+hides the distinguishing structure is insufficient. The structural_difference
+must describe a visible physical difference, not repeat shared characteristics.
 For a measured surface, keep this identifying structure visible around or
 in front of its mathematical subdivisions. This is
 the semantic choice, not a second inventory of geometry or coordinates.

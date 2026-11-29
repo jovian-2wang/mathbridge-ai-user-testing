@@ -1,0 +1,57 @@
+{
+  "show_visual": true,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"leftX=70;rightX=390;topY=100;cellW=75;cellH=75;gap=8\"><rect x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#fffaf0\"/><g id=\"heading\" data-label-kind=\"fixed\"><text x=\"360\" y=\"38\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"22\" font-weight=\"bold\" fill=\"#243447\">25 items altogether</text><text x=\"360\" y=\"64\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"16\" fill=\"#243447\">Ratio structure: 2 recipe units to 3 recipe units</text></g><g id=\"trayA\" data-scene-object=\"translate\"><rect x=\"55\" y=\"88\" width=\"230\" height=\"105\" rx=\"18\" fill=\"#f7c873\" stroke=\"#9a5b13\" stroke-width=\"4\"/><path d=\"M55 112 Q35 112 35 130 Q35 148 55 148\" fill=\"none\" stroke=\"#9a5b13\" stroke-width=\"4\"/><path d=\"M285 112 Q305 112 305 130 Q305 148 285 148\" fill=\"none\" stroke=\"#9a5b13\" stroke-width=\"4\"/><g id=\"rowA\" data-countable-row=\"true\"><rect id=\"a1\" x=\"70\" y=\"103\" width=\"100\" height=\"75\" rx=\"8\" fill=\"#e87979\" stroke=\"#7c2d2d\" stroke-width=\"3\"/><rect id=\"a2\" x=\"178\" y=\"103\" width=\"100\" height=\"75\" rx=\"8\" fill=\"#e87979\" stroke=\"#7c2d2d\" stroke-width=\"3\"/></g><text x=\"165\" y=\"220\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"18\" fill=\"#243447\" data-label-kind=\"outside\" data-label-owner=\"trayA\">2 ratio units</text></g><g id=\"trayB\" data-scene-object=\"translate\"><rect x=\"365\" y=\"88\" width=\"338\" height=\"105\" rx=\"18\" fill=\"#9ed8c1\" stroke=\"#28704f\" stroke-width=\"4\"/><path d=\"M365 112 Q345 112 345 130 Q345 148 365 148\" fill=\"none\" stroke=\"#28704f\" stroke-width=\"4\"/><path d=\"M703 112 Q723 112 723 130 Q723 148 703 148\" fill=\"none\" stroke=\"#28704f\" stroke-width=\"4\"/><g id=\"rowB\" data-countable-row=\"true\"><rect id=\"b1\" x=\"380\" y=\"103\" width=\"100\" height=\"75\" rx=\"8\" fill=\"#65a9e6\" stroke=\"#24527a\" stroke-width=\"3\"/><rect id=\"b2\" x=\"488\" y=\"103\" width=\"100\" height=\"75\" rx=\"8\" fill=\"#65a9e6\" stroke=\"#24527a\" stroke-width=\"3\"/><rect id=\"b3\" x=\"596\" y=\"103\" width=\"100\" height=\"75\" rx=\"8\" fill=\"#65a9e6\" stroke=\"#24527a\" stroke-width=\"3\"/></g><text x=\"534\" y=\"220\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"18\" fill=\"#243447\" data-label-kind=\"outside\" data-label-owner=\"trayB\">3 ratio units</text></g><g id=\"legend\" data-label-kind=\"fixed\"><rect x=\"150\" y=\"270\" width=\"420\" height=\"48\" rx=\"12\" fill=\"#ffffff\" stroke=\"#c9b79c\" stroke-width=\"2\"/><text x=\"360\" y=\"300\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"17\" fill=\"#243447\">Each compartment stands for the same unknown share of items.</text></g></svg>",
+  "scene_layout": {
+    "version": 2
+  },
+  "scene_subjects": [
+    {
+      "scope": "current_problem",
+      "name": "recipe trays",
+      "recognition": {
+        "similar_object": "plain rectangular boxes",
+        "structural_difference": "Each tray has raised sides and short handles, like a food-preparation tray."
+      },
+      "features": [
+        "rounded tray outline",
+        "side handles",
+        "equal compartments representing equal ratio units"
+      ]
+    }
+  ],
+  "example": {
+    "scope": "current_problem",
+    "text": {
+      "en": "The two trays show the ratio 2 recipe units to 3 recipe units. The 25 items are shared equally among all the ratio units; each tray's amount is then connected to its number of units.",
+      "es": "",
+      "zh": ""
+    }
+  },
+  "local_geometry": [
+    {
+      "kind": "ratio_tape",
+      "target_id": "ratio_structure",
+      "x": 70,
+      "y": 103,
+      "comparison_id": "recipe_ratio",
+      "unit_width": 100,
+      "height": 75,
+      "gap": 8,
+      "row_target_ids": [
+        "rowA",
+        "rowB"
+      ],
+      "rows": [
+        {
+          "count": 2,
+          "fill": "#e87979"
+        },
+        {
+          "count": 3,
+          "fill": "#65a9e6"
+        }
+      ]
+    }
+  ],
+  "reference_transforms": null
+}

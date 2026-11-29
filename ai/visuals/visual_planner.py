@@ -402,7 +402,7 @@ def _parse_json(raw_content: str) -> dict[str, Any]:
 
 
 def _repair_text_coordinate_words(svg: str) -> str:
-    """Normalize unambiguous number words in text and line coordinates.
+    """Normalize unambiguous number words in SVG scalar length attributes.
 
     No placement inference: valid SVG lengths, lists, and text content
     stay untouched. Unsupported or ambiguous phrases are left unchanged.
@@ -462,10 +462,10 @@ def _repair_text_coordinate_words(svg: str) -> str:
             if value is None:
                 return attr.group(0)
             return attr.group(1) + attr.group(2) + value + attr.group(2)
-        attributes = r"[xy]" if match.group(0).startswith('<text') else r"[xy][12]"
+        attributes = r"(?:[xy](?:[12])?|c[xy]|r[xy]?|width|height|d[xy])"
         return re.sub(r"(\s" + attributes + r"\s*=\s*)([\"'])([^\"']*)\2", repair_attribute, match.group(0))
 
-    return re.sub(r"<(?:text|line)\b[^>]*>", repair_tag, svg)
+    return re.sub(r"<(?:svg|text|line|rect|circle|ellipse|use)\b[^>]*>", repair_tag, svg)
 
 
 def _inline_local_svg_uses(svg: str) -> str:
@@ -1876,12 +1876,13 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_ow
                     unit=min(unit,h); h=unit
                 if unit<=0:
                     raise ValueError('insufficient_whole_width')
+                empty_fill=color({'fill':spec.get('_empty_fill','#FFFFFF')})
                 for row,(n,d,fill) in enumerate(values):
                     count=max(1,math.ceil(n/d)); yy=y+row*(h+gap)
                     bounds(x-2,yy-2,count*unit+(count-1)*whole_gap+4,h+4)
                     for i in range(count*d):
                         xx=x+(i//d)*(unit+whole_gap)+(i%d)*unit/d
-                        add('rect',x=xx,y=yy,width=unit/d,height=h,fill=fill if i<n else '#FFFFFF',stroke='#2D3748',stroke_width=2)
+                        add('rect',x=xx,y=yy,width=unit/d,height=h,fill=fill if i<n else empty_fill,stroke='#2D3748',stroke_width=2)
             elif kind == 'coordinate_points':
                 left,top,w,h,xmin,xmax,ymin,ymax=(number(spec,k) for k in ('left','top','width','height','xmin','xmax','ymin','ymax'))
                 bounds(left-8,top-8,w+16,h+16)

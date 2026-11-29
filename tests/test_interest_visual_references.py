@@ -226,5 +226,44 @@ def test_live_example_and_original_keep_their_nested_read_frames():
         row=root.find(f'.//*[@id="{key}_row_a"]')
         cells=row.findall('./{*}g/{*}rect')
         assert len(cells)==d
-        assert sum(c.get('fill')!='#FFFFFF' for c in cells)==n
+        assert sum(c.get('fill').lower()==payload['local_geometry'][0 if key=='current' else 1]['bars'][0]['fill'].lower() for c in cells)==n
         assert root.find(f'.//*[@id="{key}_cake_a"]/{{*}}path') is not None
+
+
+def test_fixed_annotation_panel_retains_its_paint_and_separates_text_ownership():
+    from ai.visuals.scene_contract import lower_scene
+    svg='''<svg><g id="panel" data-label-kind="fixed"><rect id="background" x="50" y="60" width="200" height="40" rx="8" fill="#fff"/>
+    <text id="note" x="150" y="85" text-anchor="middle">An explanatory note</text></g></svg>'''
+    lowered,scene,_=lower_scene(svg,{'version':2},[])
+    root=ET.fromstring(lowered)
+    assert root.find('.//*[@id="background"]').attrib==ET.fromstring(svg).find('.//*[@id="background"]').attrib
+    assert scene['objects'][0]['target_id']=='panel'
+    assert scene['objects'][0]['mobility']=='fixed'
+    assert len(scene['labels'])==1 and scene['labels'][0]['target_id']=='note'
+
+
+def test_measured_fraction_surface_does_not_expand_over_structural_bands():
+    from ai.hints.tutor_chain import _normalize_tutor_visual_candidate
+    payload=json.loads((Path(__file__).parent/'fixtures/interest_fraction_surface_live.json').read_text())
+    with patch('ai.visuals.visual_planner.record_svg_stages'), \
+            patch('langchain_openai.ChatOpenAI.invoke',side_effect=AssertionError('No extra call')):
+        result=validate_visual_candidate(_normalize_tutor_visual_candidate(payload))
+    assert result['needs_visual'],result
+    root=ET.fromstring(result['visual_data']['svg'])
+    for prefix,top in [('orig',198),('ex',48)]:
+        for name in ('one','two'):
+            frame=root.find(f'.//*[@id="{prefix}_frame_{name}"]')
+            cells=root.find(f'.//*[@id="{prefix}_row_{name}"]').findall('.//{*}rect')
+            assert float(frame.get('height'))==62
+            assert all(float(c.get('y'))==top+10 and float(c.get('height'))==52 for c in cells)
+            assert any(c.get('fill')=='#FFF1C9' for c in cells)
+            assert root.find(f'.//*[@id="{prefix}_cake_{name}"]/{{*}}rect[@height="10"]') is not None
+
+
+def test_scalar_number_notation_is_consistent_across_svg_shapes():
+    root=ET.fromstring(_clean_svg('<svg width="seven hundred twenty" height="360"><rect x="twenty" y="30" width="ninety" height="one hundred thirty"/><circle cx="one hundred" cy="twenty" r="eighteen"/><text x="10" y="thirty">ninety items</text></svg>'))
+    assert root.get('width')=='720'
+    assert root.find('{*}rect').get('width')=='90'
+    assert root.find('{*}rect').get('height')=='130'
+    assert root.find('{*}circle').get('r')=='18'
+    assert root.find('{*}text').text=='ninety items'

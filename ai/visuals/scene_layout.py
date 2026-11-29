@@ -470,6 +470,22 @@ def complete_scene_geometry(svg, descriptors, complete_local, diagnostics):
                     d.update({k:float(frame.get(k,'0')) for k in ('x','y','width','height')})
                     if not all(math.isfinite(d[k]) for k in ('x','y','width','height')) or min(d['width'],d['height'])<=0:
                         raise ValueError('invalid fraction frame')
+                    # Existing cells declare the measured surface within the
+                    # reference whole. The outer physical frame may also own
+                    # structural bands/edges, so it cannot enlarge that surface.
+                    # Empty construction groups read the frame itself.
+                    cells=[frame_nodes[k] for k in d.get('_cell_ids',[])]
+                    if cells and all(b['numerator']<=b['denominator'] for b in d['bars']):
+                        if any(_matrix(c,frame_parents)!=(1,0,0,1,0,0) for c in cells):
+                            raise ValueError('fraction cells require an untransformed surface')
+                        boxes=[tuple(float(c.get(k,'0')) for k in ('x','y','width','height')) for c in cells]
+                        if any(not all(math.isfinite(v) for v in b) or min(b[2:])<=0 for b in boxes):
+                            raise ValueError('invalid fraction cell surface')
+                        left=min(b[0] for b in boxes);top=min(b[1] for b in boxes)
+                        right=max(b[0]+b[2] for b in boxes);bottom=max(b[1]+b[3] for b in boxes)
+                        if left<d['x']-.01 or top<d['y']-.01 or right>d['x']+d['width']+.01 or bottom>d['y']+d['height']+.01:
+                            raise ValueError('fraction surface exceeds its reference frame')
+                        d.update(x=left,y=top,width=right-left,height=bottom-top)
                     d['row_gap']=0
                     d.pop('whole_shape',None)
             result,done=complete_local(result,task['descriptors'],diagnostics,infer_owners=False);actions.extend(done)
