@@ -499,8 +499,6 @@ def _clean_svg(svg: str) -> str:
         r"<foreignObject[\s\S]*?</foreignObject>",
         r'''\s+on[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)''',
         r"javascript:",
-        r"xlink:href\s*=",
-        r"href\s*=",
         r"<iframe[\s\S]*?</iframe>",
     ]
 
@@ -511,9 +509,24 @@ def _clean_svg(svg: str) -> str:
             svg,
             flags=re.IGNORECASE,
         )
-  
 
-    
+    # SVG <use> references share an authored object's silhouette. They are not
+    # external resources: removing just the attribute name corrupted otherwise
+    # valid XML and erased entire contextual drawings. Preserve local fragment
+    # references on <use>; remove every other link as a complete attribute.
+    def clean_references(match):
+        tag = match.group(0)
+        local_use = bool(re.match(r'<use\b', tag, re.IGNORECASE))
+        def reference(attr):
+            raw = attr.group(1)
+            value = raw[1:-1] if raw[:1] in {'"', "'"} else raw
+            if local_use and re.fullmatch(r'#[A-Za-z_][\w.:-]*', value):
+                return ' href="' + value + '"'
+            return ''
+        return re.sub(r'''\s+(?:xlink:)?href\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)''',
+                      reference, tag, flags=re.IGNORECASE)
+    svg = re.sub(r'<[A-Za-z_][^>]*>', clean_references, svg)
+
     # Authored arithmetic can make the root tag long; inspect the whole tag
     # so valid existing dimensions/namespaces are never duplicated.
     root_tag = re.search(r"<svg\b[^>]*>", svg, re.IGNORECASE).group(0)

@@ -1289,8 +1289,9 @@ def _build_messages(
             "method-variety advice above. If a reference base is supplied, preserve its core mathematical "
             "structure and make a useful similar variant responding to the learner. "
             "For a request for a similar picture, preserve the representation family. When the learner asks for a different drawing method or another way to understand the same problem, you may change the representation family while preserving the given mathematics, scale and equal-whole conditions. "
-            "Without a reference, choose a suitable first diagram. Use only the current problem "
-            "and supplied curriculum context for facts, labels and quantities. "
+            "Without a reference, choose a suitable first diagram. The current-problem scene uses only the current problem "
+            "and supplied curriculum context for facts, labels and quantities. A separately labeled teaching-example scene "
+            "may use the quantities in this response's example; never transfer those quantities into the current problem. "
             "Known quantities and given coordinates are inputs, not answers: always show them faithfully, including their shading and positions. Do not hide them to protect a comparison. Do not put the final derived answer, final comparison, or a protected "
             "relationship in the SVG or caption. Set reveals_answer=true if the "
             "candidate would expose an answer; list only supplied relation IDs "
@@ -1350,9 +1351,19 @@ course original through redraws unless the learner changes them. Draw those
 objects with their mathematical quantities; a renamed abstract shape is not
 the requested object. Identify a requested analogy as such.
 
-Use only the CURRENT supplied interests for optional contextualization. Prior
-pictures guide variety, not the learner's preferences. Choose a natural scene
-within those interests, with no fixed interest-to-object mapping or topic cycle.
+Choose the teaching scene before writing the example or drawing its objects.
+For an abstract problem with a compatible CURRENT saved interest, use that
+interest in the actual teaching scene, not just in a detached text anecdote.
+For an explicit task scenario, preserve it; a requested interest analogy is a
+separately identified example. With no supplied interest, keep a neutral scene.
+Prior pictures guide variety, not the learner's preferences. Choose a natural
+scene within those interests, with no fixed interest-to-object mapping or cycle.
+Once concrete objects are chosen for the example, their recognizable visible
+form is part of its meaning. A title, a noun beside a plain block, or a change
+of color does not depict that object. Draw its silhouette and structural
+features with SVG shapes; the reader should recognize it without its label.
+Use these same subjects consistently in answer.example, matched_hint.example,
+SVG and caption. Do not replace them with abstract tokens during visual composition.
 Adapt to the mathematical role of the diagram:
 - Discrete counts/ratios: recognizable independent units may change appearance
   and arrangement; preserve counts, group order and part-to-part/part-to-whole
@@ -1385,19 +1396,24 @@ Adapt to the mathematical role of the diagram:
   hint and matching legend; a themed title alone supplies no such meaning.
 - Other representations: preserve the quantities and relations encoded by their
   geometry; use an interest only where it naturally explains that encoding.
-These are mathematical constraints, not a sequence of diagram types. Optional
-interest-based decoration may be omitted if it obscures the mathematics;
-explicitly requested objects remain part of the task. Do not relabel a plain
-mathematical shape as a concrete object or invent a learner preference.
+These are mathematical constraints, not a sequence of diagram types. Omit
+incidental decoration when crowded, but preserve the chosen teaching subjects.
+When a mathematical unit stands for an unknown amount, do not draw one object
+per unit and imply that it is one actual item. Show the recognizable subject
+with the unit model and explain the unknown amount, or use contextual containers
+whose equal contents remain unknown. Do not relabel plain shapes as objects.
 
 Choose the scene ONCE in this same response. Use it consistently in SVG,
 caption and matched_hint, with actual object names, units and math meaning.
 matched_hint follows the structured definition/example/question format above;
-its explanation teaches the concept, not just the order of the groups. A
-separate example may have its own values, but the SVG and final question use
-CURRENT problem facts. A standard mathematical diagram should be described as
-such; explain the connection to the example without claiming its objects are
-visible. Keep answer representation-neutral for existing fallback/no-image
+its explanation teaches the concept, not just the order of the groups. Prefer
+an example that applies the CURRENT quantities to the chosen familiar objects,
+so one scene explains both. If a simpler example needs different values, keep
+its picture and the original problem in clearly separated, titled regions of
+the SAME SVG. Each region's quantities, objects, labels and geometry belong
+only to that region. The final question still asks about the CURRENT problem.
+Do not leave a concrete interest example unpictured while displaying an
+unrelated abstract model. Keep answer representation-neutral for fallback/no-image
 paths: answer must be fully usable if no SVG is displayed. State the givens
 and the next mathematical question in words. Put claims about visible shapes,
 shading, arrows, or "use/look at the diagram/model" only in matched_hint.
@@ -1424,6 +1440,10 @@ For discrete themed objects, use a recognizable silhouette and a few structural
 features attached to their owner. Keep the entire silhouette, strokes and
 appendages inside its reserved slot with visible clearance. Same-unit counting
 icons use a consistent scale; size/area comparisons must keep their math scale.
+Local <use href="#id"> references may repeat an authored SVG subject without
+redrawing it; only same-document references are allowed. Keep every instance's
+placement in its own group. Do not describe a compound subject with count_circles
+or ratio_tape: those constructors own circles or rectangular units, not icons.
 Reserve separate space for headings, objects and captions using complete labels
 in the selected languages; wrap words instead of shrinking them into the frame.
 Use concise dimension labels beside their own segment; put long explanations
