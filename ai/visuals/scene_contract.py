@@ -97,6 +97,14 @@ def bind_example_region(svg, example):
         return svg
     root=ET.fromstring(svg);region=ET.fromstring(example['svg'])
     if tag(root)!='svg' or tag(region)!='g':raise ValueError('example markup needs one SVG group')
+    if 'local_geometry' in example:
+        geometry=example['local_geometry'];region_ids={n.get('id') for n in region.iter() if n.get('id')}
+        if not isinstance(geometry,list):raise ValueError('example geometry must be a list')
+        for spec in geometry:
+            if not isinstance(spec,dict):raise ValueError('invalid example geometry owner')
+            targets=spec.get('row_target_ids') or [spec.get('target_id')]
+            if not isinstance(targets,list) or not targets or any(k not in region_ids for k in targets):
+                raise ValueError('example construction must belong to its own fragment')
     # A producer may include the complete example in the canvas as well as in
     # its owning field. Bind the identical authored subtree once. Never merge
     # by proximity, subject name, or a partial set of coincident coordinates.
@@ -910,6 +918,30 @@ def lower_scene(svg, value, descriptors):
             n.set('data-label-kind',kind);n.set('data-label-owner',owner_id);n.set('data-label-vertices','0')
         labels.append({'target_id':identity(n),'owner_id':owner_id,'kind':kind,'vertices':indexes})
         covered.update(texts)
+    # A fraction-valued label attached to a partitioned area must be covered
+    # by the same mathematical owner as that area, including example regions.
+    # SVG paint and a plausible caption are not substitutes for a relation.
+    # Read only an explicit numeric fraction on its structural owner; never
+    # infer values from a question, subject noun, color, or nearby geometry.
+    from fractions import Fraction
+    fraction_scopes={d['target_id']:d for d in specs if d.get('kind')=='fraction_bars'}
+    for relation in labels:
+        if relation['kind'] not in {'inside','outside','fixed'}:continue
+        label=ids[relation['target_id']]
+        values=re.findall(r'(?<![\w./])(\d+)\s*/\s*(\d+)(?![\w./])',''.join(label.itertext()))
+        if len(values)!=1:continue
+        owner=ids.get(relation['owner_id'])
+        if owner is None or tag(owner)!='g':continue
+        cell_groups=[n for n in owner.iter() if tag(n)=='g' and len([c for c in n if tag(c)=='rect'])>=2
+                     and all(tag(c) in {'rect','line','title','desc'} for c in n)]
+        if not cell_groups:continue
+        owned=[fraction_scopes[n.get('id')] for n in owner.iter() if n.get('id') in fraction_scopes]
+        if len(owned)!=1 or len(owned[0].get('bars',[]))!=1:
+            raise ValueError('fraction-valued area has no unique mathematical owner')
+        numerator,denominator=map(int,values[0]);bar=owned[0]['bars'][0]
+        try: agrees=Fraction(numerator,denominator)==Fraction(bar['numerator'],bar['denominator'])
+        except (ValueError,TypeError,ZeroDivisionError): agrees=False
+        if not agrees:raise ValueError('fraction label disagrees with its mathematical owner')
     # Constructors and the browser receive this same normalized graph. There is
     # no separately generated label inventory to disagree with the actual SVG.
     visible={'text','path','line','polyline','polygon','rect','circle','ellipse','image','use'}

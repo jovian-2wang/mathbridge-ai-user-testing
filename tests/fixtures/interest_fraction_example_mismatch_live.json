@@ -1,0 +1,39 @@
+{
+  "show_visual": true,
+  "scene_layout": {
+    "version": 2
+  },
+  "svg": "<ns0:svg xmlns:ns0=\"http://www.w3.org/2000/svg\" data-mathbridge-fraction-comparison=\"true\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"left=390;top=205;cellw=40;cellh=42\"><ns0:rect x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#fffaf0\" /><ns0:g data-scene-object=\"fixed\" id=\"scene-node-0\"><ns0:g data-label-kind=\"fixed\" id=\"scene-node-3\"><ns0:text x=\"390\" y=\"28\" data-label-kind=\"fixed\" stroke=\"none\">Original problem</ns0:text></ns0:g></ns0:g><ns0:g id=\"orig_cake_one\" data-scene-object=\"translate\"><ns0:g id=\"orig_cells_one\"><ns0:rect x=\"390.0\" y=\"55.0\" width=\"40.0\" height=\"42.0\" fill=\"#f6c85f\" stroke=\"#6b4f2a\" stroke-width=\"2\" id=\"or1c1\" /><ns0:rect x=\"430.0\" y=\"55.0\" width=\"40.0\" height=\"42.0\" fill=\"#f6c85f\" stroke=\"#6b4f2a\" stroke-width=\"2\" id=\"or1c2\" /><ns0:rect x=\"470.0\" y=\"55.0\" width=\"40.0\" height=\"42.0\" fill=\"#f6c85f\" stroke=\"#6b4f2a\" stroke-width=\"2\" id=\"or1c3\" /><ns0:rect x=\"510.0\" y=\"55.0\" width=\"40.0\" height=\"42.0\" fill=\"#f4f1de\" stroke=\"#6b4f2a\" stroke-width=\"2\" id=\"or1c4\" /><ns0:rect x=\"550.0\" y=\"55.0\" width=\"40.0\" height=\"42.0\" fill=\"#f4f1de\" stroke=\"#6b4f2a\" stroke-width=\"2\" id=\"or1c5\" /></ns0:g><ns0:path d=\"M390 55 Q407 45 424 55 T458 55 T492 55 T526 55 T560 55 T590 55\" fill=\"none\" stroke=\"#e76f51\" stroke-width=\"6\" /><ns0:rect x=\"390\" y=\"55\" width=\"200\" height=\"42\" rx=\"5\" fill=\"none\" stroke=\"#6b4f2a\" stroke-width=\"3\" /><ns0:text x=\"390\" y=\"116\" data-label-kind=\"outside\" data-label-owner=\"orig_cake_one\" stroke=\"none\" id=\"scene-node-4\">3/5 cake</ns0:text></ns0:g><ns0:g id=\"orig_cake_two\" data-scene-object=\"translate\"><ns0:g id=\"orig_cells_two\"><ns0:rect x=\"390.0\" y=\"170.0\" width=\"66.66666666666667\" height=\"42.0\" fill=\"#f6c85f\" stroke=\"#6b4f2a\" stroke-width=\"2\" id=\"or2c1\" /><ns0:rect x=\"456.6666666666667\" y=\"170.0\" width=\"66.66666666666667\" height=\"42.0\" fill=\"#f6c85f\" stroke=\"#6b4f2a\" stroke-width=\"2\" id=\"or2c2\" /><ns0:rect x=\"523.3333333333334\" y=\"170.0\" width=\"66.66666666666667\" height=\"42.0\" fill=\"#f4f1de\" stroke=\"#6b4f2a\" stroke-width=\"2\" id=\"or2c3\" /></ns0:g><ns0:path d=\"M390 170 Q407 160 424 170 T458 170 T492 170 T526 170 T560 170 T590 170\" fill=\"none\" stroke=\"#e76f51\" stroke-width=\"6\" /><ns0:rect x=\"390\" y=\"170\" width=\"200\" height=\"42\" rx=\"5\" fill=\"none\" stroke=\"#6b4f2a\" stroke-width=\"3\" /><ns0:text x=\"390\" y=\"231\" data-label-kind=\"outside\" data-label-owner=\"orig_cake_two\" stroke=\"none\" id=\"scene-node-5\">2/3 cake</ns0:text></ns0:g></ns0:svg>",
+  "example": {
+    "scope": "teaching_example",
+    "text": {
+      "en": "Two same-sized cakes show 1/2 and 3/4."
+    },
+    "svg": "<ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\" id=\"example_region\" data-scene-object=\"translate\" data-scene-role=\"teaching_example\"><ns0:g data-label-kind=\"fixed\" id=\"scene-node-6\"><ns0:text x=\"30\" y=\"28\" data-label-kind=\"fixed\" stroke=\"none\">Simpler cake example</ns0:text></ns0:g><ns0:g id=\"ex_cake_one\"><ns0:g id=\"ex_cells_one\"><ns0:rect id=\"ex1c1\" x=\"30\" y=\"55\" width=\"70\" height=\"42\" fill=\"#f6c85f\" stroke=\"#6b4f2a\" /><ns0:rect id=\"ex1c2\" x=\"100\" y=\"55\" width=\"70\" height=\"42\" fill=\"#f4f1de\" stroke=\"#6b4f2a\" /></ns0:g><ns0:path d=\"M30 55 Q47 45 64 55 T98 55 T132 55 T166 55\" fill=\"none\" stroke=\"#e76f51\" stroke-width=\"6\" /><ns0:rect x=\"30\" y=\"55\" width=\"140\" height=\"42\" rx=\"5\" fill=\"none\" stroke=\"#6b4f2a\" stroke-width=\"3\" /><ns0:text x=\"30\" y=\"116\" data-label-kind=\"outside\" data-label-owner=\"ex_cake_one\" stroke=\"none\" id=\"scene-node-7\">1/2 cake</ns0:text></ns0:g><ns0:g id=\"ex_cake_two\"><ns0:g id=\"ex_cells_two\"><ns0:rect id=\"ex2c1\" x=\"210\" y=\"55\" width=\"47\" height=\"42\" fill=\"#f6c85f\" stroke=\"#6b4f2a\" /><ns0:rect id=\"ex2c2\" x=\"257\" y=\"55\" width=\"47\" height=\"42\" fill=\"#f6c85f\" stroke=\"#6b4f2a\" /><ns0:rect id=\"ex2c3\" x=\"304\" y=\"55\" width=\"47\" height=\"42\" fill=\"#f4f1de\" stroke=\"#6b4f2a\" /><ns0:rect id=\"ex2c4\" x=\"351\" y=\"55\" width=\"47\" height=\"42\" fill=\"#f4f1de\" stroke=\"#6b4f2a\" /></ns0:g><ns0:path d=\"M210 55 Q227 45 244 55 T278 55 T312 55 T346 55 T380 55 T398 55\" fill=\"none\" stroke=\"#e76f51\" stroke-width=\"6\" /><ns0:rect x=\"210\" y=\"55\" width=\"188\" height=\"42\" rx=\"5\" fill=\"none\" stroke=\"#6b4f2a\" stroke-width=\"3\" /><ns0:text x=\"210\" y=\"116\" data-label-kind=\"outside\" data-label-owner=\"ex_cake_two\" stroke=\"none\" id=\"scene-node-8\">3/4 cake</ns0:text></ns0:g></ns0:g>"
+  },
+  "local_geometry": [
+    {
+      "kind": "fraction_bars",
+      "target_id": "orig_comparison",
+      "comparison_id": "orig_comparison",
+      "row_target_ids": [
+        "orig_cells_one",
+        "orig_cells_two"
+      ],
+      "frame_ids": null,
+      "whole_gap": 0,
+      "bars": [
+        {
+          "numerator": 3,
+          "denominator": 5,
+          "fill": "#f6c85f"
+        },
+        {
+          "numerator": 2,
+          "denominator": 3,
+          "fill": "#f6c85f"
+        }
+      ]
+    }
+  ]
+}

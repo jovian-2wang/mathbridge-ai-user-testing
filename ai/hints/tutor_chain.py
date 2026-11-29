@@ -1376,6 +1376,12 @@ and heading only in example.svg, never a second copy in visual_output.svg.
 The runtime appends that group unchanged into the original SVG: it does NOT
 move, resize or draw anything. Both fragments use the root's viewBox and math
 variables; IDs are unique across both and local_geometry describes both.
+The teaching example also owns example.local_geometry: use the SAME existing
+mathematical constructors for every measured/countable example object. The
+outer local_geometry owns only the original scene. A fragment is not exempt
+from mathematical construction just because it illustrates an example. For
+fraction comparisons declare every row and its numerator/denominator; author
+equal-sized whole surfaces and physical boundaries within each comparison.
 No duplicate scene-role attributes are needed; membership follows the field.
 Each subject records scope=current_problem|teaching_example, its concrete name,
 recognition={similar_object,structural_difference}, and features=[descriptions
@@ -1929,7 +1935,10 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
         "example": raw_candidate.get("example"),
         "local_geometry": _omit_null_geometry_fields(
             (raw_candidate.get("local_geometry") if isinstance(raw_candidate.get("local_geometry"),list) else [])
-            + (raw_candidate.get("reference_transforms") if isinstance(raw_candidate.get("reference_transforms"),list) else [])),
+            + (raw_candidate.get("reference_transforms") if isinstance(raw_candidate.get("reference_transforms"),list) else [])
+            + (raw_candidate['example'].get('local_geometry',[])
+               if isinstance(raw_candidate.get('example'),dict) and raw_candidate['example'].get('scope')=='teaching_example'
+               and isinstance(raw_candidate['example'].get('local_geometry',[]),list) else [])),
         "reason": str(raw_candidate.get("reason") or "").strip()[:300],
         "reveals_answer": (
             raw_candidate.get("reveals_answer") is True
@@ -2466,6 +2475,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         definitions['source_transform']['properties']['points']=array(obj({'start':names,'end':names,'fraction':number}))
         source_fields['reference_transforms']={**array(ref('source_transform')),'minItems':1}
         local_kinds.remove('source_transform')
+    local_geometry_schema=array({"anyOf": [ref(kind) for kind in local_kinds]})
     visual = obj({
         "show_visual": boolean,
         "scene_subjects": array(obj({
@@ -2477,12 +2487,13 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         "example": {"anyOf":[
             obj({"scope":{"type":"string","enum":["none","current_problem"]},"text":ref("localized")}),
             obj({"scope":{"type":"string","enum":["teaching_example"]},"text":ref("localized"),
-                 "svg":{"type":"string","minLength":1}}),
+                 "svg":{"type":"string","minLength":1},
+                 "local_geometry":local_geometry_schema}),
         ]},
         "matched_hint": ref("hint"),
         "scene_layout": scene_layout_schema(), "svg": string,
         **source_fields,
-        "local_geometry": array({"anyOf": [ref(kind) for kind in local_kinds]}),
+        "local_geometry": local_geometry_schema,
         **{name: string for name in ("caption", "reason", "representation_type",
                                      "visual_variant_id", "visual_summary")},
         "reveals_answer": boolean, "visible_relations": strings,

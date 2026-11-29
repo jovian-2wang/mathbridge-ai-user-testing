@@ -203,6 +203,10 @@ class GeometryOwnershipTests(unittest.TestCase):
         self.assertIn('row_target_ids',defs['fraction_bars']['required'])
         self.assertIn('row_target_ids',defs['ratio_tape']['required'])
         self.assertIn('delta',defs['axis_displacement']['required'])
+        visual=schema['properties']['visual_output']
+        example=visual['properties']['example']['anyOf'][1]
+        self.assertIn('local_geometry',example['required'])
+        self.assertEqual(example['properties']['local_geometry'],visual['properties']['local_geometry'])
         def validate_refs(node):
             if isinstance(node,dict):
                 if '$ref' in node:self.assertEqual(set(node),{'$ref'})

@@ -496,11 +496,36 @@ def complete_scene_geometry(svg, descriptors, complete_local, diagnostics):
                         d.update(x=left,y=top,width=right-left,height=bottom-top)
                     d['row_gap']=0
                     d.pop('whole_shape',None)
+                # Equal-whole comparisons cannot silently shrink only their
+                # mathematical cells while leaving the authored physical whole
+                # larger. The source owns these surfaces; contradictory extents
+                # are invalid input, not a request for a position/size patch.
+                comparison_surfaces={}
+                for d in task['descriptors']:
+                    if d.get('kind')!='fraction_bars' or not d.get('comparison_id') or not d.get('_cell_ids'):continue
+                    if any(b['numerator']>b['denominator'] for b in d['bars']):continue
+                    comparison_surfaces.setdefault(d['comparison_id'],[]).append((d['width'],d['height']))
+                for surfaces in comparison_surfaces.values():
+                    if any(not all(math.isclose(a,b,rel_tol=1e-6,abs_tol=.01) for a,b in zip(surfaces[0],s)) for s in surfaces[1:]):
+                        raise ValueError('fraction comparison has unequal authored whole surfaces')
             result,done=complete_local(result,task['descriptors'],diagnostics,infer_owners=False);actions.extend(done)
             if any(d.get('status') in {'invalid','skipped'} for d in diagnostics[offset:]):raise ValueError('mathematical owner could not be completed')
             result=retain_boundary_identity(before,result,task['descriptors'])
     if not any(t['kind']=='arithmetic' for t in tasks.values()):
         result,ds=apply_arithmetic(result,target_ids=set());diagnostics.extend(ds)
         if any(d.get('status')=='skipped' for d in ds):raise ValueError('mathematical constraints could not be evaluated')
+    # Validate the constructed mathematical surface, not only successful
+    # execution of a constructor. Example rows use this same owned path.
+    final_root=ET.fromstring(result);final_ids={n.get('id'):n for n in final_root.iter() if n.get('id')}
+    for d in descriptors:
+        if d.get('kind')!='fraction_bars' or len(d.get('bars',[]))!=1 or not d.get('_cell_ids'):continue
+        bar=d['bars'][0];numerator=bar['numerator'];denominator=bar['denominator']
+        if numerator>denominator:continue
+        cells=[n for n in final_ids[d['target_id']] if n.tag.rsplit('}',1)[-1]=='rect']
+        if len(cells)!=denominator or sum(n.get('fill','').lower()==bar['fill'].lower() for n in cells)!=numerator:
+            raise ValueError('constructed fraction cells disagree with their mathematical value')
+        dimensions=[(float(n.get('width')),float(n.get('height'))) for n in cells]
+        if any(not all(math.isclose(a,b,rel_tol=1e-6,abs_tol=.01) for a,b in zip(dimensions[0],s)) for s in dimensions[1:]):
+            raise ValueError('constructed fraction cells are not equal parts')
     diagnostics.append({'kind':'scene_dependency_order','status':'applied','order':order})
     return result,actions

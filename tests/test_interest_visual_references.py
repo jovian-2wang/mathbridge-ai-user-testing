@@ -332,3 +332,57 @@ def test_live_group_captions_keep_structural_membership_with_missing_names():
         relation=next(l for l in scene['labels'] if l['target_id']==label.get('id'))
         assert relation['owner_id']=='group_trays' and relation['kind']=='fixed'
     assert [n.get('x') for n in labels]==['135','360','585']
+
+
+def test_live_example_fraction_cannot_bypass_value_or_equal_whole_ownership():
+    from ai.hints.tutor_chain import _normalize_tutor_visual_candidate
+    payload=json.loads((Path(__file__).parent/'fixtures/interest_fraction_example_mismatch_live.json').read_text())
+    with patch('ai.visuals.visual_planner.record_svg_stages'), patch('langchain_openai.ChatOpenAI.invoke',side_effect=AssertionError('No extra call')):
+        result=validate_visual_candidate(_normalize_tutor_visual_candidate(payload))
+        assert not result['needs_visual']
+        assert 'no unique mathematical owner' in result['scene_layout_failure']
+        payload['example']['local_geometry']=[{'kind':'fraction_bars','target_id':'example_comparison',
+            'comparison_id':'example_comparison','row_target_ids':['ex_cells_one','ex_cells_two'],
+            'frame_ids':None,'whole_gap':0,'bars':[{'numerator':1,'denominator':2,'fill':'#f6c85f'},
+                {'numerator':3,'denominator':4,'fill':'#f6c85f'}]}]
+        result=validate_visual_candidate(_normalize_tutor_visual_candidate(payload))
+        assert not result['needs_visual']
+        assert 'unequal authored whole surfaces' in result['scene_layout_failure']
+        payload['example']['local_geometry'][0]['bars'][1]['numerator']=2
+        result=validate_visual_candidate(_normalize_tutor_visual_candidate(payload))
+        assert not result['needs_visual']
+        assert 'fraction label disagrees' in result['scene_layout_failure']
+
+
+def test_example_uses_same_constructor_and_final_cell_verification_as_original():
+    from ai.hints.tutor_chain import _normalize_tutor_visual_candidate
+    # Author equal reference wholes but wrong seed paint. The mathematical
+    # value owns reconstruction; the actual final cells must corroborate it.
+    fragment='<g id="example">'
+    bars=[];rows=[]
+    for index,(numerator,denominator) in enumerate([(1,2),(3,4)]):
+        key=f'row{index}';rows.append(key);y=140+index*90
+        bars.append({'numerator':numerator,'denominator':denominator,'fill':'#F6C85F'})
+        fragment+=f'<g id="cake{index}" data-scene-object="translate"><g id="{key}">'
+        for cell in range(denominator):
+            fragment+=f'<rect x="{60+cell*240/denominator}" y="{y}" width="{240/denominator}" height="40" fill="#F4F1DE"/>'
+        fragment+=f'</g><text x="60" y="{y+65}" data-label-kind="outside" data-label-owner="cake{index}">{numerator}/{denominator}</text></g>'
+    fragment+='</g>'
+    payload={'show_visual':True,'scene_layout':{'version':2},'local_geometry':[],
+        'svg':'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360"><g id="original" data-scene-object="translate"><circle id="given" cx="500" cy="80" r="25"/></g></svg>',
+        'example':{'scope':'teaching_example','text':{'en':'Equal whole fraction comparison'},'svg':fragment,
+            'local_geometry':[{'kind':'fraction_bars','target_id':'pair','comparison_id':'pair',
+                'row_target_ids':rows,'frame_ids':None,'whole_gap':0,'bars':bars}]}}
+    with patch('ai.visuals.visual_planner.record_svg_stages'), patch('langchain_openai.ChatOpenAI.invoke',side_effect=AssertionError('No extra call')):
+        result=validate_visual_candidate(_normalize_tutor_visual_candidate(payload))
+    assert result['needs_visual'],result
+    root=ET.fromstring(result['visual_data']['svg'])
+    for key,bar in zip(rows,bars):
+        cells=root.find(f'.//*[@id="{key}"]').findall('.//{*}rect')
+        assert len(cells)==bar['denominator']
+        assert sum(c.get('fill').lower()=='#f6c85f' for c in cells)==bar['numerator']
+        assert abs(sum(float(c.get('width')) for c in cells)-240)<.001
+    assert root.find('.//*[@id="given"]').get('cx')=='500'
+    payload['example']['local_geometry'][0]['row_target_ids'][0]='original'
+    normalized=_normalize_tutor_visual_candidate(payload)
+    assert not normalized['svg'] and 'own fragment' in normalized['reason']
