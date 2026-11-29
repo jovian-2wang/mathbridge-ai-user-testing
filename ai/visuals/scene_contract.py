@@ -238,6 +238,35 @@ def lower_scene(svg, value, descriptors):
             if tag(n) in HIDDEN:return True
             n=parents.get(n)
         return False
+    # A canvas-sized paint plane belongs to the root, even when an author
+    # wraps it with the heading. It is not the heading's collision domain.
+    # Unwrap only an initial background in a presentation-neutral root group:
+    # this preserves coordinates, inherited paint and exact paint order. A
+    # styled/transformed panel or any mathematical owner remains untouched.
+    view=root.get('viewBox','').split()
+    if len(view)==4:
+        view=list(map(float,view))
+        neutral={'id','data-label-kind','data-scene-object'}
+        for group in list(root):
+            if tag(group) in HIDDEN:continue
+            if tag(group)!='g' or set(group.attrib)-neutral:break
+            if group.get('data-label-kind')!='fixed' or group.get('data-scene-object') not in {None,'fixed'}:break
+            visible=[n for n in group if tag(n) not in HIDDEN]
+            if not visible:continue
+            background=visible[0]
+            if tag(background)!='rect' or background.get('transform') or background.get('fill') in {None,'none'}:break
+            if any(k.startswith('data-') for k in background.attrib):break
+            try:
+                bounds=[float(background.get('x',0)),float(background.get('y',0)),
+                        view[2] if background.get('width')=='100%' else float(background.get('width',0)),
+                        view[3] if background.get('height')=='100%' else float(background.get('height',0))]
+            except ValueError:break
+            if bounds!=view:break
+            referenced=background.get('id')
+            if referenced and (any(n.get('data-label-owner')==referenced or n.get('href')=='#'+referenced or n.get('{http://www.w3.org/1999/xlink}href')=='#'+referenced for n in root.iter()) or referenced in json.dumps(descriptors)):break
+            group.remove(background);root.insert(list(root).index(group),background)
+            parents[background]=root
+            break
     # An authored fixed annotation panel may include a background/border.
     # That panel owns the painted geometry; only its text owns a label. Do not
     # feed the complete panel to the text-only annotation contract.

@@ -1,0 +1,45 @@
+{
+  "show_visual": true,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"\"><defs><g id=\"muffinProto\"><path d=\"M-17 3 L-14 22 Q0 29 14 22 L17 3 Z\" fill=\"#D98B45\" stroke=\"#7A4827\" stroke-width=\"2\"/><path d=\"M-18 3 Q-14 -17 0 -19 Q14 -17 18 3 Q0 9 -18 3 Z\" fill=\"#F2B56B\" stroke=\"#7A4827\" stroke-width=\"2\"/><path d=\"M-10 7 L-8 22 M-3 8 L-2 25 M4 8 L5 25 M11 7 L10 22\" stroke=\"#9C5D32\" stroke-width=\"1.5\" fill=\"none\"/></g></defs><g data-label-kind=\"fixed\"><rect x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#FFF9EE\"/><text x=\"360\" y=\"28\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"20\" font-weight=\"bold\" fill=\"#4A3020\">12 muffins shared among 3 plates</text></g><g id=\"muffinCollection\" data-scene-object=\"translate\"><rect x=\"35\" y=\"58\" width=\"350\" height=\"245\" rx=\"24\" fill=\"#E8C28A\" stroke=\"#9A673B\" stroke-width=\"4\"/><path d=\"M35 78 Q210 105 385 78\" fill=\"none\" stroke=\"#B27B46\" stroke-width=\"4\"/><text x=\"210\" y=\"328\" text-anchor=\"middle\" data-label-kind=\"outside\" data-label-owner=\"muffinCollection\" font-family=\"Arial\" font-size=\"18\" fill=\"#4A3020\">12 muffins (the total)</text><g id=\"muffin01\"><use href=\"#muffinProto\" x=\"82\" y=\"112\"/></g><g id=\"muffin02\"><use href=\"#muffinProto\" x=\"160\" y=\"112\"/></g><g id=\"muffin03\"><use href=\"#muffinProto\" x=\"238\" y=\"112\"/></g><g id=\"muffin04\"><use href=\"#muffinProto\" x=\"316\" y=\"112\"/></g><g id=\"muffin05\"><use href=\"#muffinProto\" x=\"82\" y=\"180\"/></g><g id=\"muffin06\"><use href=\"#muffinProto\" x=\"160\" y=\"180\"/></g><g id=\"muffin07\"><use href=\"#muffinProto\" x=\"238\" y=\"180\"/></g><g id=\"muffin08\"><use href=\"#muffinProto\" x=\"316\" y=\"180\"/></g><g id=\"muffin09\"><use href=\"#muffinProto\" x=\"82\" y=\"248\"/></g><g id=\"muffin10\"><use href=\"#muffinProto\" x=\"160\" y=\"248\"/></g><g id=\"muffin11\"><use href=\"#muffinProto\" x=\"238\" y=\"248\"/></g><g id=\"muffin12\"><use href=\"#muffinProto\" x=\"316\" y=\"248\"/></g></g><g id=\"plateCollection\" data-scene-object=\"translate\"><g id=\"plate1\"><ellipse cx=\"485\" cy=\"112\" rx=\"58\" ry=\"22\" fill=\"#B9D8E8\" stroke=\"#416B7A\" stroke-width=\"4\"/><ellipse cx=\"485\" cy=\"108\" rx=\"38\" ry=\"12\" fill=\"#EAF7FC\" stroke=\"#416B7A\" stroke-width=\"2\"/><text x=\"485\" y=\"155\" text-anchor=\"middle\" data-label-kind=\"outside\" data-label-owner=\"plate1\" font-family=\"Arial\" font-size=\"16\" fill=\"#4A3020\">plate 1</text></g><g id=\"plate2\"><ellipse cx=\"590\" cy=\"112\" rx=\"58\" ry=\"22\" fill=\"#B9D8E8\" stroke=\"#416B7A\" stroke-width=\"4\"/><ellipse cx=\"590\" cy=\"108\" rx=\"38\" ry=\"12\" fill=\"#EAF7FC\" stroke=\"#416B7A\" stroke-width=\"2\"/><text x=\"590\" y=\"155\" text-anchor=\"middle\" data-label-kind=\"outside\" data-label-owner=\"plate2\" font-family=\"Arial\" font-size=\"16\" fill=\"#4A3020\">plate 2</text></g><g id=\"plate3\"><ellipse cx=\"665\" cy=\"220\" rx=\"48\" ry=\"20\" fill=\"#B9D8E8\" stroke=\"#416B7A\" stroke-width=\"4\"/><ellipse cx=\"665\" cy=\"216\" rx=\"31\" ry=\"10\" fill=\"#EAF7FC\" stroke=\"#416B7A\" stroke-width=\"2\"/><text x=\"665\" y=\"260\" text-anchor=\"middle\" data-label-kind=\"outside\" data-label-owner=\"plate3\" font-family=\"Arial\" font-size=\"16\" fill=\"#4A3020\">plate 3</text></g><text x=\"570\" y=\"305\" text-anchor=\"middle\" data-label-kind=\"outside\" data-label-owner=\"plateCollection\" font-family=\"Arial\" font-size=\"17\" fill=\"#4A3020\">3 equal groups</text></g></svg>",
+  "scene_layout": {
+    "version": 2
+  },
+  "scene_subjects": [
+    {
+      "scope": "current_problem",
+      "name": "muffins",
+      "recognition": {
+        "similar_object": "small cupcakes",
+        "structural_difference": "Each muffin has a rounded, domed top connected to a ridged paper wrapper."
+      },
+      "features": [
+        "rounded muffin tops",
+        "ridged paper wrappers",
+        "twelve separate muffins"
+      ]
+    },
+    {
+      "scope": "current_problem",
+      "name": "plates",
+      "recognition": {
+        "similar_object": "shallow bowls",
+        "structural_difference": "Each plate is a flat, round dish with a raised rim rather than deep sides."
+      },
+      "features": [
+        "three flat round plates",
+        "raised rims",
+        "empty spaces for equal sharing"
+      ]
+    }
+  ],
+  "example": {
+    "scope": "current_problem",
+    "text": {
+      "en": "The 12 muffins are the total, and the 3 plates are the equal groups. Division asks how many muffins would go on each plate when the total is shared equally.",
+      "es": "",
+      "zh": ""
+    }
+  },
+  "local_geometry": [],
+  "reference_transforms": null
+}

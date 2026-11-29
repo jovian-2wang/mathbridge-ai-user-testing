@@ -242,6 +242,32 @@ def test_fixed_annotation_panel_retains_its_paint_and_separates_text_ownership()
     assert len(scene['labels'])==1 and scene['labels'][0]['target_id']=='note'
 
 
+def test_canvas_plane_has_root_ownership_without_moving_authored_subjects():
+    payload=json.loads((Path(__file__).parent/'fixtures/interest_canvas_scope_live.json').read_text())
+    from ai.visuals.scene_contract import lower_scene
+    original=ET.fromstring(payload['svg'])
+    lowered,scene,_=lower_scene(payload['svg'],{'version':2},[])
+    root=ET.fromstring(lowered)
+    background=root.find('{*}rect')
+    assert background is not None and background.get('width')=='720'
+    assert not any(root.find(f'.//*[@id="{o["target_id"]}"]').findall('.//{*}rect[@width="720"]') for o in scene['objects'])
+    for name in ['muffinCollection','plateCollection']:
+        before=original.find(f'.//*[@id="{name}"]');after=root.find(f'.//*[@id="{name}"]')
+        shapes={'rect','ellipse','use','path'}
+        assert [n.attrib for n in before.iter() if n.tag.rsplit('}',1)[-1] in shapes]==[n.attrib for n in after.iter() if n.tag.rsplit('}',1)[-1] in shapes]
+    assert len(root.findall('.//{*}use'))==12
+    assert len(root.findall('.//{*}ellipse'))==6
+    # Geometry that merely resembles a canvas is not re-owned through a
+    # transform, inherited style, mathematical relationship, or foreground.
+    for attrs,prefix,rect_attrs in [('transform="translate(5 0)"','',''),('opacity="0.4"','',''),('', '<text x="10" y="10">Note</text>',''),('', '', 'data-math-width="w"')]:
+        svg=f'<svg viewBox="10 20 500 250"><g data-label-kind="fixed" {attrs}>{prefix}<rect x="10" y="20" width="500" height="250" fill="#fff" {rect_attrs}/><text x="30" y="50">Heading</text></g></svg>'
+        compiled,_,_=lower_scene(svg,{'version':2},[])
+        assert ET.fromstring(compiled).find('{*}rect') is None
+    shifted=payload['svg'].replace('0 0 720 360','10 20 720 360').replace('x="0" y="0" width="720"','x="10" y="20" width="720"')
+    compiled,_,_=lower_scene(shifted,{'version':2},[])
+    assert ET.fromstring(compiled).find('{*}rect').get('x')=='10'
+
+
 def test_measured_fraction_surface_does_not_expand_over_structural_bands():
     from ai.hints.tutor_chain import _normalize_tutor_visual_candidate
     payload=json.loads((Path(__file__).parent/'fixtures/interest_fraction_surface_live.json').read_text())

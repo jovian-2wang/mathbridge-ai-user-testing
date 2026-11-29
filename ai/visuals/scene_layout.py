@@ -29,7 +29,9 @@ separate fixed group. Nested geometry-only groups are allowed; scene objects
 must not nest. Layout may translate a whole object but never individual points.
 For a multi-line heading use one text-only <g data-label-kind="fixed"> block,
 so its lines retain their authored grouping. Separate headings use separate blocks.
-Only a whole-canvas background and defs may sit outside scene objects.
+Place a whole-canvas background directly under svg, before the scene objects;
+it is a paint plane, never the heading's geometry or a collision obstacle.
+Only that background and defs may sit outside scene objects.
 If distinct objects deliberately overlap, declare data-overlap-with="other_id".
 Declare EVERY text's role DIRECTLY on its <text>:
 data-label-kind="fixed|point|edge|angle|inside|outside|segment", data-label-owner="shape_id",
