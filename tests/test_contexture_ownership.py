@@ -134,6 +134,14 @@ class GeometryOwnershipTests(unittest.TestCase):
         payload['svg']=ET.tostring(malformed,encoding='unicode')
         self.assertFalse(self.render(payload)['needs_visual'])
 
+    def test_original_coordinate_normalization_precedes_scene_validation(self):
+        payload=copy.deepcopy(FIXTURES['C7_coordinate_words'])
+        root=self.root(payload)
+        total=next(n for n in root.findall('.//{*}text') if n.text=='Total beats in the problem: 20')
+        self.assertEqual(float(total.get('y')),70)
+        payload['svg']=payload['svg'].replace(' seventy','seventy-ish')
+        self.assertFalse(self.render(payload)['needs_visual'])
+
     def test_independently_named_foot_is_oriented_before_constraint_solving(self):
         root = self.root(FIXTURES['C4'])
         line = root.find('.//*[@id="height_guide"]')

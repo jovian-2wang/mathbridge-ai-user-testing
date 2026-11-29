@@ -1941,7 +1941,9 @@ def validate_visual_candidate(
     try:
         from ai.visuals.scene_contract import lower_scene, validate_coordinate_literals
         if payload.get('scene_layout') == {'version':2}:
-            validate_coordinate_literals(str(payload.get('svg') or ''))
+            # Validate the original coordinate vocabulary after the existing
+            # lossless normalization, before cleanup can discard invalid data.
+            validate_coordinate_literals(_repair_text_coordinate_words(str(payload.get('svg') or '')))
         svg, scene_value, descriptors = lower_scene(svg, payload.get('scene_layout'), descriptors)
         scene = prepare_scene(svg, scene_value, descriptors)
     except (ValueError, TypeError, KeyError, IndexError, ElementTree.ParseError) as exc:

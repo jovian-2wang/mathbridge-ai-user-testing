@@ -516,5 +516,42 @@
       "reference_transforms": null,
       "show_visual": true
     }
+  },
+  {
+    "case": "C7_coordinate_words",
+    "payload": {
+      "show_visual": true,
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"startX=150;unitW=70;rowH=55;gap=10\"><rect id=\"background\" x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#ffffff\"/><g id=\"heading\" data-scene-object=\"fixed\"><text x=\"40\" y=\"38\" font-family=\"Arial, sans-serif\" font-size=\"24\" font-weight=\"bold\" fill=\"#222\" stroke=\"none\" data-label-kind=\"fixed\">One complete drum-pattern group</text><text x=\"40\" y=\" seventy\" font-family=\"Arial, sans-serif\" font-size=\"18\" fill=\"#222\" stroke=\"none\" data-label-kind=\"fixed\">Total beats in the problem: 20</text></g><g id=\"ratioGroup\" data-scene-object=\"translate\"><g id=\"lowRow\"><rect id=\"low1\" x=\"150\" y=\"105\" width=\"70\" height=\"55\" rx=\"10\" fill=\"#4f81bd\" stroke=\"#1f4e79\" stroke-width=\"2\"/><rect id=\"low2\" x=\"230\" y=\"105\" width=\"70\" height=\"55\" rx=\"10\" fill=\"#4f81bd\" stroke=\"#1f4e79\" stroke-width=\"2\"/><rect id=\"low3\" x=\"310\" y=\"105\" width=\"70\" height=\"55\" rx=\"10\" fill=\"#4f81bd\" stroke=\"#1f4e79\" stroke-width=\"2\"/></g><g id=\"highRow\"><rect id=\"high1\" x=\"150\" y=\"170\" width=\"70\" height=\"55\" rx=\"10\" fill=\"#f4b183\" stroke=\"#9e480e\" stroke-width=\"2\"/><rect id=\"high2\" x=\"230\" y=\"170\" width=\"70\" height=\"55\" rx=\"10\" fill=\"#f4b183\" stroke=\"#9e480e\" stroke-width=\"2\"/></g><text x=\"405\" y=\"140\" font-family=\"Arial, sans-serif\" font-size=\"20\" fill=\"#1f4e79\" stroke=\"none\" data-label-kind=\"outside\" data-label-owner=\"lowRow\">3 low beats</text><text x=\"325\" y=\"205\" font-family=\"Arial, sans-serif\" font-size=\"20\" fill=\"#9e480e\" stroke=\"none\" data-label-kind=\"outside\" data-label-owner=\"highRow\">2 high beats</text><text x=\"150\" y=\"270\" font-family=\"Arial, sans-serif\" font-size=\"19\" fill=\"#222\" stroke=\"none\" data-label-kind=\"fixed\">One group = low beats plus high beats</text></g></svg>",
+      "scene_layout": {
+        "version": 2
+      },
+      "local_geometry": [
+        {
+          "kind": "ratio_tape",
+          "target_id": "ratioGroup",
+          "x": 150,
+          "y": 105,
+          "comparison_id": "drum_ratio",
+          "unit_width": 70,
+          "height": 55,
+          "gap": 10,
+          "row_target_ids": [
+            "lowRow",
+            "highRow"
+          ],
+          "rows": [
+            {
+              "count": 3,
+              "fill": "#4f81bd"
+            },
+            {
+              "count": 2,
+              "fill": "#f4b183"
+            }
+          ]
+        }
+      ],
+      "reference_transforms": null
+    }
   }
 ]
