@@ -353,9 +353,12 @@ class SceneContractTests(unittest.TestCase):
         self.assertEqual(root.find('.//*[@id="second"]').get('x2'),'430')
 
     def test_invalid_coordinate_is_rejected_without_guessing_a_number(self):
-        with patch('ai.visuals.visual_planner.record_svg_stages'):
-            result=validate_visual_candidate({'show_visual':True,'svg':drawing('<g id="heading" data-scene-object="fixed"><text x="100" y="forty">Title</text></g>'),'scene_layout':{'version':2}})
-        self.assertFalse(result['needs_visual']);self.assertIn('invalid numeric SVG coordinate',result['scene_layout_failure'])
+        # Unambiguous number words already belong to the original cleaner's
+        # coordinate vocabulary. Ambiguous and nonfinite values remain errors.
+        for raw in ['forty-ish','NaN','Infinity','1e999']:
+            with self.subTest(coordinate=raw), patch('ai.visuals.visual_planner.record_svg_stages'):
+                result=validate_visual_candidate({'show_visual':True,'svg':drawing('<g id="heading" data-scene-object="fixed"><text x="100" y="'+raw+'">Title</text></g>'),'scene_layout':{'version':2}})
+                self.assertFalse(result['needs_visual']);self.assertIn('invalid numeric SVG coordinate',result['scene_layout_failure'])
 
     def test_equivalent_straight_boundary_formats_preserve_vertex_identity(self):
         expected=[('{ax}','{ay}'),('{bx}','{by}'),('{cx}','{cy}')]
