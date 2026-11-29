@@ -1326,7 +1326,7 @@ def _build_messages(
             "because local validation may require a fallback. Do not promise a number "
             "line, fraction bar, circle, or other specific layout in the prose.\n"
             "The visual_output object must contain exactly these fields: "
-            "show_visual (boolean), scene_subjects (concrete objects with scope, name, group_id and features), scene_layout (inline ownership version), svg (string), caption (string), reason "
+            "show_visual (boolean), scene_subjects (planned concrete objects with scope, name and recognizable features), scene_layout (inline ownership version), svg (string), caption (string), reason "
             "(string), matched_hint (structured explanation/example/question object), reveals_answer (boolean), representation_type (string), "
             "visual_variant_id (string), "
             "visual_summary (string), visible_relations (array of supplied IDs), "
@@ -1354,11 +1354,13 @@ the requested object. Identify a requested analogy as such.
 Choose the teaching scene before writing the example or drawing its objects.
 Commit to it in visual_output.scene_subjects before emitting SVG or prose.
 Each subject records scope=current_problem|teaching_example, its concrete name,
-its SVG group_id, and features=[{id,description}] identifying visible parts of
-that object. Use specific physical subjects from the chosen interest, not vague
-categories such as "items", "portions", "units" or "spaces". Feature IDs must
-refer to actual non-text geometry inside that subject's group, including a
-locally referenced prototype. The features express recognizable structure,
+and features=[descriptions of its recognizable physical structure]. This is
+the semantic choice, not a second inventory of geometry or coordinates.
+The existing inline SVG ownership remains the only geometric identity source.
+Use specific physical subjects from the chosen interest, not vague
+categories such as "items", "portions", "units" or "spaces". Create actual
+non-text geometry for those features inside the subject's SVG group or locally
+referenced prototype. These features express recognizable structure,
 not just a colored mathematical token. They are authored freely, not selected
 from an icon library. Neutral mathematical diagrams use scene_subjects=[].
 For an abstract problem with a compatible CURRENT saved interest, use that
@@ -2399,8 +2401,8 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         "show_visual": boolean,
         "scene_subjects": array(obj({
             "scope": {"type": "string", "enum": ["current_problem", "teaching_example"]},
-            "name": string, "group_id": string,
-            "features": {**array(obj({"id": string, "description": string})), "minItems": 1},
+            "name": string,
+            "features": {**strings, "minItems": 1},
         })),
         "scene_layout": scene_layout_schema(), "svg": string,
         **source_fields,
