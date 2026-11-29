@@ -98,6 +98,16 @@ class GeometryOwnershipTests(unittest.TestCase):
         payload['local_geometry'][0]['row_target_ids'][1]='missing_row'
         self.assertFalse(self.render(payload)['needs_visual'])
 
+    def test_countable_marker_does_not_infer_a_second_writer_for_owned_rows(self):
+        result=self.render(FIXTURES['C2_grid_marker'])
+        self.assertTrue(result['needs_visual'],result)
+        root=ET.fromstring(result['visual_data']['svg'])
+        for name,count,fill in [('leftBar',5,'#55b7e8'),('rightBar',3,'#f39c6b')]:
+            cells=root.find('.//*[@id="'+name+'"]').findall('.//{*}rect')
+            self.assertEqual(len(cells),count)
+            self.assertAlmostEqual(sum(float(n.get('width')) for n in cells),300)
+            self.assertEqual(sum(n.get('fill')==fill for n in cells),3 if count==5 else 2)
+
     def test_ratio_parts_keep_horizontal_or_gapped_arrangement_and_identity(self):
         for name in ['C7', 'C10']:
             with self.subTest(case=name):
@@ -175,6 +185,29 @@ class GeometryOwnershipTests(unittest.TestCase):
             self.assertEqual(start[1],135);self.assertEqual(end[1],135)
             self.assertEqual(commands[1][1][0][1],105)
             self.assertEqual(guide.get('stroke-dasharray'),'8 6')
+            label=next(n for n in root.findall('.//{*}text') if n.text=='move up 6 floors')
+            anchor=root.find('.//*[@id="'+label.get('data-label-owner')+'"]')
+            self.assertAlmostEqual(float(anchor.get('cy')),112.5)
+            self.assertAlmostEqual(float(anchor.get('cx')),150+35*delta)
+
+    def test_numeric_marker_tip_is_the_attachment_without_mutating_shared_definition(self):
+        for tip in [(10,4),(18,7)]:
+            payload=copy.deepcopy(FIXTURES['C3_curve'])
+            root=ET.fromstring(payload['svg']);ns='{http://www.w3.org/2000/svg}'
+            defs=ET.SubElement(root,ns+'defs')
+            marker=ET.SubElement(defs,ns+'marker',{'id':'sharedArrow','refX':'8','refY':'4',
+                'markerWidth':'20','markerHeight':'14','orient':'auto'})
+            ET.SubElement(marker,ns+'path',{'d':f'M 0,0 L {tip[0]},{tip[1]} L 0,{2*tip[1]} Z','fill':'#2864bb'})
+            root.find('.//*[@id="movementGuide"]').set('marker-end','url(#sharedArrow)')
+            payload['svg']=ET.tostring(root,encoding='unicode')
+            payload['local_geometry'].append({'kind':'axis_displacement','target_id':'movementGuide',
+                'axis_id':'axis','start_id':'startPoint','delta':6})
+            result=self.root(payload)
+            owned_id=result.find('.//*[@id="movementGuide"]').get('marker-end')[5:-1]
+            owned=result.find('.//*[@id="'+owned_id+'"]')
+            self.assertEqual((float(owned.get('refX')),float(owned.get('refY'))),tip)
+            self.assertEqual(result.find('.//*[@id="sharedArrow"]').get('refX'),'8')
+            self.assertEqual(owned.find('.//{*}path').get('fill'),'#2864bb')
 
 
 class FollowupTests(unittest.TestCase):

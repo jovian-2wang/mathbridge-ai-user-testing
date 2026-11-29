@@ -36,6 +36,18 @@ def axis_path(node):
     return commands
 
 
+def axis_path_midpoint(node):
+    """A point on the authored guide, rather than the middle of its chord."""
+    commands=axis_path(node)
+    position=(len(commands)-1)/2
+    index=min(int(position),len(commands)-2)
+    points=[commands[index][1][-1],*commands[index+1][1]]
+    t=position-index
+    while len(points)>1:
+        points=[tuple((1-t)*a[k]+t*b[k] for k in (0,1)) for a,b in zip(points,points[1:])]
+    return points[0]
+
+
 def _inverse(m):
     a,b,c,d,e,f=m;det=a*d-b*c
     if abs(det)<1e-12:raise ValueError('singular label coordinate frame')
@@ -487,6 +499,33 @@ def lower_scene(svg, value, descriptors):
                     raise ValueError('conflicting numeric tick relation')
                 node.set(attr,value)
     axis_objects={object_of(axis) for axis in numeric_axes.values()}
+    # An arrow marker's attachment point is its tip. Keep this ownership local
+    # to the numeric guide: other uses of the authored marker remain untouched.
+    for guide in list(root.iter()):
+        if guide.get('data-axis-from') is None:continue
+        for attr in ('marker-start','marker-end'):
+            match=re.fullmatch(r'url\(#([^()]+)\)',guide.get(attr,''))
+            marker=ids.get(match.group(1)) if match else None
+            if marker is None or tag(marker)!='marker':continue
+            shapes=[n for n in marker.iter() if tag(n) in SHAPES]
+            if len(shapes)!=1 or tag(shapes[0]) not in {'polygon','path'}:continue
+            try:points=shape_vertices(shapes[0])
+            except ValueError:continue
+            if len(points)!=3:continue
+            marker_parents={n:p for p in marker.iter() for n in p}
+            m=_matrix(shapes[0],marker_parents)
+            points=[(m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]) for x,y in points]
+            tips=[p for i,p in enumerate(points) if abs(points[(i+1)%3][0]-points[(i+2)%3][0])<1e-9
+                  and abs(p[0]-points[(i+1)%3][0])>1e-9]
+            if len(tips)!=1:continue
+            tip=tips[0]
+            if all(abs(float(marker.get(key,'0'))-v)<1e-9 for key,v in zip(('refX','refY'),tip)):continue
+            owned=copy.deepcopy(marker);owned.attrib.pop('id',None)
+            # Child IDs belong to the original definition, not to this copy.
+            for child in owned.iter():child.attrib.pop('id',None)
+            for key,v in zip(('refX','refY'),tip):owned.set(key,f'{v:.12g}')
+            parents[marker].append(owned);parents[owned]=parents[marker]
+            guide.set(attr,'url(#'+identity(owned)+')')
     # A separate polygon arrowhead has the same endpoint ownership as an SVG
     # marker. Exact incidence identifies the shaft, without nearest-shape tests.
     for glyph in list(root.iter()):
@@ -637,7 +676,8 @@ def lower_scene(svg, value, descriptors):
             if owner.get('transform'):anchor.set('transform',owner.get('transform'))
             ends=([axis_path(owner)[0][1][0],axis_path(owner)[-1][1][-1]] if curve else
                   [(float(owner.get('x1',0)),float(owner.get('y1',0))),(float(owner.get('x2',0)),float(owner.get('y2',0)))])
-            for i,out in enumerate(('cx','cy')):anchor.set(out,str((ends[0][i]+ends[1][i])/2))
+            midpoint=axis_path_midpoint(owner) if curve else tuple((ends[0][i]+ends[1][i])/2 for i in (0,1))
+            for out,v in zip(('cx','cy'),midpoint):anchor.set(out,str(v))
             parent=parents[owner];parent.append(anchor);parents[anchor]=parent
             specs.append({'kind':'scene_midpoint','target_id':identity(anchor),'_read_ids':[owner_id]})
             kind='point';owner_id=identity(anchor);indexes=[0]
@@ -733,7 +773,11 @@ def complete_relation(svg,spec):
                 commands.append(f'{command[0]} {x:.12g} {y:.12g}')
             node.set('d',' '.join(commands))
         elif spec['kind']=='scene_midpoint':
-            x,y=local(tuple(sum(p[k] for p in points)/len(points) for k in (0,1)))
+            if tag(source)=='path':
+                x,y=axis_path_midpoint(source);m=_matrix(source,parents)
+                midpoint=(m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5])
+            else:midpoint=tuple(sum(p[k] for p in points)/len(points) for k in (0,1))
+            x,y=local(midpoint)
             node.set('cx',f'{x:.12g}');node.set('cy',f'{y:.12g}')
         else:
             a,b=points;dx,dy=b[0]-a[0],b[1]-a[1];length=math.hypot(dx,dy)

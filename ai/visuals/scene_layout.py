@@ -315,9 +315,19 @@ def complete_scene_geometry(svg, descriptors, complete_local, diagnostics):
                   for n in ids[d['target_id']].iter()}
     specs=[copy.deepcopy(d) for d in descriptors if d.get('kind') not in KINDS | {'source_transform'}]
     declared={d.get('target_id') for d in specs}
+    # Inline markers are defaults for otherwise unowned geometry. An explicit
+    # constructor may have been lowered into a private scope under the same
+    # labeled row, so comparing container IDs alone creates a second writer.
+    explicit_geometry={n for d in specs if d.get('_coordinate_role') in {'construct','construct_members'}
+                       for n in ids[d['target_id']].iter()
+                       if n.tag.rsplit('}',1)[-1] in {'rect','circle','line','path','polygon','polyline','ellipse'}}
     for n in root.iter():
         if n.get('data-countable-grid')=='true' and n.get('id') not in declared:
-            specs.append({'kind':'countable_grid','target_id':n.get('id')})
+            cells={c for c in n.iter() if c.tag.rsplit('}',1)[-1]=='rect'}
+            if cells and cells<=explicit_geometry:
+                diagnostics.append({'kind':'coordinate_provider','target_id':n.get('id'),
+                                    'status':'resolved','provider':'explicit_collection'})
+            else:specs.append({'kind':'countable_grid','target_id':n.get('id')})
         if n.get('data-layer-count') is not None and n.get('id') not in declared:
             specs.append({'kind':'prism_layers','target_id':n.get('id'),'count':int(n.get('data-layer-count')),'height':float(n.get('data-stack-height'))})
     cohorts={}
