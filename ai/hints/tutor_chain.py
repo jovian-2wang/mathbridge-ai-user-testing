@@ -1899,6 +1899,7 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
     if not isinstance(raw_candidate, dict):
         return None
     svg=str(raw_candidate.get('svg') or '').strip()[:120_000]
+    handoff_error = ''
     try:
         from ai.visuals.scene_contract import bind_example_region
         svg=bind_example_region(svg,raw_candidate.get('example'))
@@ -1906,7 +1907,8 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
         # Keep invalid fragments visible to the existing handoff diagnostic;
         # never silently drop a promised example from an otherwise valid image.
         svg=''
-        raw_candidate={**raw_candidate,'reason':'Example scene handoff: '+str(exc)}
+        handoff_error = 'Example scene handoff: '+str(exc)
+        raw_candidate={**raw_candidate,'reason':handoff_error}
     try:
         from ai.visuals.visual_planner import record_svg_stages
         record_svg_stages({
@@ -1928,6 +1930,7 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
             in {"true", "1", "yes"}
         ),
         "svg": svg,
+        "handoff_error": handoff_error,
         "caption": _format_visual_caption(raw_candidate.get("caption"), response_language),
         "matched_hint": _format_instruction_sections(raw_candidate.get("matched_hint"), response_language, formula, symbol_notes),
         "scene_layout": raw_candidate.get("scene_layout"),

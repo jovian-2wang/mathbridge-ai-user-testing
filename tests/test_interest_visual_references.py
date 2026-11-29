@@ -421,3 +421,18 @@ def test_fraction_grid_reconciles_rounding_within_owned_envelope_only():
     assert abs(sum(float(c.get('width')) for c in cells)-130)<1e-9
     assert sum(c.get('fill')=='#9ed8a5' for c in cells)==2
     assert not invalid['needs_visual']
+
+
+def test_broken_example_identity_is_rejected_not_treated_as_an_absent_drawing():
+    from ai.hints.tutor_chain import _normalize_tutor_visual_candidate
+    payload={'show_visual': True, 'svg':'<svg viewBox="0 0 720 360"/>',
+             'example':{'scope':'teaching_example',
+                        'svg':'<g id="example"><rect id="actual" width="100" height="50"/></g>',
+                        'local_geometry':[{'kind':'fraction_bars', 'row_target_ids':['missing']} ]}}
+    with patch('ai.visuals.visual_planner.record_svg_stages'), \
+            patch('langchain_openai.ChatOpenAI.invoke',side_effect=AssertionError('No extra call')):
+        candidate = _normalize_tutor_visual_candidate(payload)
+        result = validate_visual_candidate(candidate)
+    assert not result['needs_visual']
+    assert result['geometry_rejected'] and result['failure_kind']=='handoff'
+    assert 'own fragment' in result['reason']

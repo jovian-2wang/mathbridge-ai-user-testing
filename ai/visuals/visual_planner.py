@@ -2037,6 +2037,13 @@ def validate_visual_candidate(
     No quality/disclosure gate, broad scan, or extra model call runs here.
     Unsupported or insufficient geometry metadata preserves the original SVG.
     """
+    if payload.get('handoff_error'):
+        # A broken owned scene is a rejected candidate, not an absent request.
+        # Preserve the existing handoff failure route so a generic fallback
+        # cannot silently replace the promised example or its physical objects.
+        return {**_safe_no_visual(str(payload['handoff_error'])),
+                'geometry_rejected': True, 'failure_kind': 'handoff',
+                'scene_layout_failure': str(payload['handoff_error'])}
     try:
         normalized = _normalize_visual_payload(payload, hint_level)
     except Exception as exc:
