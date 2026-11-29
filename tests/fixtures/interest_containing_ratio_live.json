@@ -1,0 +1,72 @@
+{
+  "show_visual": true,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"left_x=100;right_x=100;unit=55;top_y=115;bottom_y=235\"><rect x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#fffaf0\"/><g data-scene-object=\"fixed\" id=\"heading\"><text x=\"360\" y=\"38\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"22\" font-weight=\"bold\" fill=\"#333\" data-label-kind=\"fixed\">Ratio of 2 to 3</text><text x=\"360\" y=\"65\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"16\" fill=\"#333\" data-label-kind=\"fixed\">25 items altogether</text></g><g data-scene-object=\"translate\" id=\"red_tray\"><rect x=\"80\" y=\"88\" width=\"560\" height=\"75\" rx=\"20\" fill=\"#f7c6c7\" stroke=\"#a94442\" stroke-width=\"4\"/><circle cx=\"70\" cy=\"125\" r=\"14\" fill=\"none\" stroke=\"#a94442\" stroke-width=\"4\"/><circle cx=\"650\" cy=\"125\" r=\"14\" fill=\"none\" stroke=\"#a94442\" stroke-width=\"4\"/><rect x=\"145\" y=\"105\" width=\"100\" height=\"40\" rx=\"8\" fill=\"#e85d5d\" stroke=\"#7f2f2f\" stroke-width=\"3\"/><rect x=\"260\" y=\"105\" width=\"100\" height=\"40\" rx=\"8\" fill=\"#e85d5d\" stroke=\"#7f2f2f\" stroke-width=\"3\"/><text x=\"92\" y=\"80\" font-family=\"Arial\" font-size=\"17\" font-weight=\"bold\" fill=\"#7f2f2f\" data-label-kind=\"outside\" data-label-owner=\"red_tray\">First part: 2 ratio units</text></g><g data-scene-object=\"translate\" id=\"blue_tray\"><rect x=\"80\" y=\"208\" width=\"560\" height=\"75\" rx=\"20\" fill=\"#c8dcfa\" stroke=\"#3567a8\" stroke-width=\"4\"/><circle cx=\"70\" cy=\"245\" r=\"14\" fill=\"none\" stroke=\"#3567a8\" stroke-width=\"4\"/><circle cx=\"650\" cy=\"245\" r=\"14\" fill=\"none\" stroke=\"#3567a8\" stroke-width=\"4\"/><rect x=\"145\" y=\"225\" width=\"100\" height=\"40\" rx=\"8\" fill=\"#4f8edb\" stroke=\"#234c82\" stroke-width=\"3\"/><rect x=\"260\" y=\"225\" width=\"100\" height=\"40\" rx=\"8\" fill=\"#4f8edb\" stroke=\"#234c82\" stroke-width=\"3\"/><rect x=\"375\" y=\"225\" width=\"100\" height=\"40\" rx=\"8\" fill=\"#4f8edb\" stroke=\"#234c82\" stroke-width=\"3\"/><text x=\"92\" y=\"200\" font-family=\"Arial\" font-size=\"17\" font-weight=\"bold\" fill=\"#234c82\" data-label-kind=\"outside\" data-label-owner=\"blue_tray\">Second part: 3 ratio units</text></g><text x=\"520\" y=\"178\" font-family=\"Arial\" font-size=\"15\" fill=\"#333\" data-label-kind=\"fixed\">Each section is one equal ratio unit.</text><text x=\"520\" y=\"195\" font-family=\"Arial\" font-size=\"15\" fill=\"#333\" data-label-kind=\"fixed\">The item amount per unit is still unknown.</text></svg>",
+  "scene_layout": {
+    "version": 2
+  },
+  "scene_subjects": [
+    {
+      "scope": "current_problem",
+      "name": "red snack tray",
+      "recognition": {
+        "similar_object": "a flat plate",
+        "structural_difference": "It has a raised rim and two side handles, making it a serving tray."
+      },
+      "features": [
+        "rounded rectangular tray outline",
+        "raised rim",
+        "small side handles",
+        "two equal ratio-unit sections"
+      ]
+    },
+    {
+      "scope": "current_problem",
+      "name": "blue snack tray",
+      "recognition": {
+        "similar_object": "a flat plate",
+        "structural_difference": "It has a raised rim and two side handles, making it a serving tray."
+      },
+      "features": [
+        "rounded rectangular tray outline",
+        "raised rim",
+        "small side handles",
+        "three equal ratio-unit sections"
+      ]
+    }
+  ],
+  "example": {
+    "scope": "current_problem",
+    "text": {
+      "en": "A ratio is a multiplicative comparison of two quantities in a stated order. The ratio 2:3 means 2 ratio units in the first part for every 3 equal ratio units in the second part. First find the total number of ratio units by adding the parts; then the amount in one ratio unit is the total number of items divided by that total. Here, T = 25 items, a = 2 ratio units, and b = 3 ratio units, so one ratio unit can be represented by u = T/(a + b). The picture shows the two parts as equal-sized ratio units, not as the final numbers of items. What is a + b, the total number of ratio units?",
+      "es": "",
+      "zh": ""
+    }
+  },
+  "local_geometry": [
+    {
+      "kind": "ratio_tape",
+      "target_id": "ratio_scene",
+      "x": 145,
+      "y": 105,
+      "comparison_id": "ratio_parts_1",
+      "unit_width": 100,
+      "height": 40,
+      "gap": 15,
+      "row_target_ids": [
+        "red_tray",
+        "blue_tray"
+      ],
+      "rows": [
+        {
+          "count": 2,
+          "fill": "#e85d5d"
+        },
+        {
+          "count": 3,
+          "fill": "#4f8edb"
+        }
+      ]
+    }
+  ],
+  "reference_transforms": null
+}

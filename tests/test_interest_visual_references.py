@@ -259,6 +259,18 @@ def test_measured_fraction_surface_does_not_expand_over_structural_bands():
             assert any(c.get('fill')=='#FFF1C9' for c in cells)
             assert root.find(f'.//*[@id="{prefix}_cake_{name}"]/{{*}}rect[@height="10"]') is not None
 
+    # The populated mathematical surface needs no redundant outer-frame name.
+    for descriptor in payload['local_geometry']:
+        descriptor['frame_ids']=['absent-'+str(i) for i in range(len(descriptor['bars']))]
+    with patch('ai.visuals.visual_planner.record_svg_stages'):
+        missing=validate_visual_candidate(_normalize_tutor_visual_candidate(payload))
+        for descriptor in payload['local_geometry']:descriptor['frame_ids']=None
+        omitted=validate_visual_candidate(_normalize_tutor_visual_candidate(payload))
+    assert missing['needs_visual'] and omitted['needs_visual']
+    for candidate in (missing,omitted):
+        cells=ET.fromstring(candidate['visual_data']['svg']).find('.//*[@id="orig_row_one"]').findall('.//{*}rect')
+        assert all(float(c.get('y'))==208 and float(c.get('height'))==52 for c in cells)
+
 
 def test_scalar_number_notation_is_consistent_across_svg_shapes():
     root=ET.fromstring(_clean_svg('<svg width="seven hundred twenty" height="360"><rect x="twenty" y="30" width="ninety" height="one hundred thirty"/><circle cx="one hundred" cy="twenty" r="eighteen"/><text x="10" y="thirty">ninety items</text></svg>'))
@@ -267,3 +279,30 @@ def test_scalar_number_notation_is_consistent_across_svg_shapes():
     assert root.find('{*}rect').get('height')=='130'
     assert root.find('{*}circle').get('r')=='18'
     assert root.find('{*}text').text=='ninety items'
+
+
+def test_live_complete_subject_exposes_only_its_declared_ratio_units():
+    payload=json.loads((Path(__file__).parent/'fixtures/interest_containing_ratio_live.json').read_text())
+    with patch('ai.visuals.visual_planner.record_svg_stages'):
+        result=validate_visual_candidate(payload)
+    assert result['needs_visual'],result
+    root=ET.fromstring(result['visual_data']['svg']);source=ET.fromstring(payload['svg'])
+    for name,count in [('red_tray',2),('blue_tray',3)]:
+        node=root.find(f'.//*[@id="{name}"]');original=source.find(f'.//*[@id="{name}"]')
+        assert node.find('{*}rect').attrib==original.find('{*}rect').attrib
+        assert len(node.findall('{*}circle'))==2
+        assert len(node.findall('./{*}g/{*}rect'))==count
+
+
+def test_live_group_captions_keep_structural_membership_with_missing_names():
+    payload=json.loads((Path(__file__).parent/'fixtures/interest_group_captions_live.json').read_text())
+    with patch('ai.visuals.visual_planner.record_svg_stages'):
+        result=validate_visual_candidate(payload)
+    assert result['needs_visual'],result
+    root=ET.fromstring(result['visual_data']['svg']);scene=json.loads(root.get('data-scene-layout'))
+    labels=[n for n in root.findall('.//{*}text') if ''.join(n.itertext()).startswith('Group ')]
+    assert len(labels)==3
+    for label in labels:
+        relation=next(l for l in scene['labels'] if l['target_id']==label.get('id'))
+        assert relation['owner_id']=='group_trays' and relation['kind']=='fixed'
+    assert [n.get('x') for n in labels]==['135','360','585']

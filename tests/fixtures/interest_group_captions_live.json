@@ -1,0 +1,32 @@
+{
+  "show_visual": true,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"\"><defs><g id=\"muffin_proto\"><path d=\"M8 20 Q8 7 20 5 Q32 7 32 20 Z\" fill=\"#D98B5F\" stroke=\"#7A432B\" stroke-width=\"2\"/><path d=\"M8 19 L32 19 L29 34 L11 34 Z\" fill=\"#F2B880\" stroke=\"#7A432B\" stroke-width=\"2\"/><path d=\"M12 21 L12 32 M17 21 L17 33 M23 21 L23 33 M28 21 L28 32\" stroke=\"#B96C46\" stroke-width=\"1\"/><circle cx=\"16\" cy=\"12\" r=\"1.5\" fill=\"#6E3927\"/><circle cx=\"24\" cy=\"10\" r=\"1.5\" fill=\"#6E3927\"/></g></defs><g id=\"heading\" data-scene-object=\"fixed\" data-label-kind=\"fixed\"><text x=\"24\" y=\"30\" font-family=\"Arial\" font-size=\"22\" font-weight=\"bold\" fill=\"#333\" data-label-kind=\"fixed\">12 muffins shared into 3 equal groups</text><text x=\"24\" y=\"54\" font-family=\"Arial\" font-size=\"15\" fill=\"#555\" data-label-kind=\"fixed\">The picture shows the quantities before the sharing is completed.</text></g><g id=\"muffin_collection\" data-scene-object=\"translate\"><text x=\"34\" y=\"88\" font-family=\"Arial\" font-size=\"17\" font-weight=\"bold\" fill=\"#333\" data-label-kind=\"outside\" data-label-owner=\"parent\">Whole: 12 muffins</text><use id=\"m1\" href=\"#muffin_proto\" x=\"42\" y=\"104\"/><use id=\"m2\" href=\"#muffin_proto\" x=\"112\" y=\"104\"/><use id=\"m3\" href=\"#muffin_proto\" x=\"182\" y=\"104\"/><use id=\"m4\" href=\"#muffin_proto\" x=\"252\" y=\"104\"/><use id=\"m5\" href=\"#muffin_proto\" x=\"322\" y=\"104\"/><use id=\"m6\" href=\"#muffin_proto\" x=\"392\" y=\"104\"/><use id=\"m7\" href=\"#muffin_proto\" x=\"462\" y=\"104\"/><use id=\"m8\" href=\"#muffin_proto\" x=\"532\" y=\"104\"/><use id=\"m9\" href=\"#muffin_proto\" x=\"42\" y=\"166\"/><use id=\"m10\" href=\"#muffin_proto\" x=\"112\" y=\"166\"/><use id=\"m11\" href=\"#muffin_proto\" x=\"182\" y=\"166\"/><use id=\"m12\" href=\"#muffin_proto\" x=\"252\" y=\"166\"/></g><g id=\"group_trays\" data-scene-object=\"translate\"><text x=\"34\" y=\"252\" font-family=\"Arial\" font-size=\"17\" font-weight=\"bold\" fill=\"#333\" data-label-kind=\"outside\" data-label-owner=\"parent\">3 equal groups</text><rect x=\"40\" y=\"270\" width=\"190\" height=\"55\" rx=\"12\" fill=\"#FFF4D6\" stroke=\"#C58A32\" stroke-width=\"3\"/><rect x=\"265\" y=\"270\" width=\"190\" height=\"55\" rx=\"12\" fill=\"#FFF4D6\" stroke=\"#C58A32\" stroke-width=\"3\"/><rect x=\"490\" y=\"270\" width=\"190\" height=\"55\" rx=\"12\" fill=\"#FFF4D6\" stroke=\"#C58A32\" stroke-width=\"3\"/><text x=\"135\" y=\"303\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"15\" fill=\"#6B4A1E\" data-label-kind=\"inside\" data-label-owner=\"group_tray_1\">Group 1</text><text x=\"360\" y=\"303\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"15\" fill=\"#6B4A1E\" data-label-kind=\"inside\" data-label-owner=\"group_tray_2\">Group 2</text><text x=\"585\" y=\"303\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"15\" fill=\"#6B4A1E\" data-label-kind=\"inside\" data-label-owner=\"group_tray_3\">Group 3</text></g></svg>",
+  "scene_layout": {
+    "version": 2
+  },
+  "scene_subjects": [
+    {
+      "scope": "current_problem",
+      "name": "muffins",
+      "recognition": {
+        "similar_object": "small cupcakes",
+        "structural_difference": "Each muffin has a rounded baked top connected to a ridged paper liner."
+      },
+      "features": [
+        "rounded domed top",
+        "scalloped paper liner",
+        "small baked dots on the top"
+      ]
+    }
+  ],
+  "example": {
+    "scope": "current_problem",
+    "text": {
+      "en": "Division means sharing one whole amount into equal groups. In this muffin scene, 12 muffins are the whole amount and 3 is the number of equal groups. The rule is W \u00f7 G = q, where W is the whole number of muffins, G is the number of equal groups, and q is the number of muffins in each group. The picture shows the 12 muffins and 3 groups before the sharing is completed.",
+      "es": "",
+      "zh": ""
+    }
+  },
+  "local_geometry": [],
+  "reference_transforms": null
+}

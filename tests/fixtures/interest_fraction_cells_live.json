@@ -1,0 +1,101 @@
+{
+  "show_visual": true,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"cakeW=250;cakeH=70;leftX=55;rightX=415;topY=225\"><g data-label-kind=\"fixed\"><text x=\"360\" y=\"195\" text-anchor=\"middle\" font-size=\"18\" font-family=\"Arial\" fill=\"#222\">Original problem: same-sized rectangular cakes</text></g><g id=\"orig_cake_a\" data-scene-object=\"translate\"><rect x=\"55\" y=\"225\" width=\"250\" height=\"22\" fill=\"#f6c28b\" stroke=\"#7b4b2a\" stroke-width=\"2\"/><rect x=\"55\" y=\"247\" width=\"250\" height=\"70\" fill=\"#fff1d6\" stroke=\"#7b4b2a\" stroke-width=\"2\"/><g id=\"orig_row_a\"><rect x=\"55\" y=\"247\" width=\"50\" height=\"70\" fill=\"#f28e8e\" stroke=\"#7b4b2a\" stroke-width=\"1\"/><rect x=\"105\" y=\"247\" width=\"50\" height=\"70\" fill=\"#f28e8e\" stroke=\"#7b4b2a\" stroke-width=\"1\"/><rect x=\"155\" y=\"247\" width=\"50\" height=\"70\" fill=\"#f28e8e\" stroke=\"#7b4b2a\" stroke-width=\"1\"/><rect x=\"205\" y=\"247\" width=\"50\" height=\"70\" fill=\"#fff1d6\" stroke=\"#7b4b2a\" stroke-width=\"1\"/><rect x=\"255\" y=\"247\" width=\"50\" height=\"70\" fill=\"#fff1d6\" stroke=\"#7b4b2a\" stroke-width=\"1\"/></g><text x=\"180\" y=\"345\" text-anchor=\"middle\" font-size=\"16\" font-family=\"Arial\" fill=\"#222\" data-label-kind=\"outside\" data-label-owner=\"orig_cake_a\">3/5 cake</text></g><g id=\"orig_cake_b\" data-scene-object=\"translate\"><rect x=\"415\" y=\"225\" width=\"250\" height=\"22\" fill=\"#f6c28b\" stroke=\"#7b4b2a\" stroke-width=\"2\"/><rect x=\"415\" y=\"247\" width=\"250\" height=\"70\" fill=\"#fff1d6\" stroke=\"#7b4b2a\" stroke-width=\"2\"/><g id=\"orig_row_b\"><rect x=\"415\" y=\"247\" width=\"83.333\" height=\"70\" fill=\"#f28e8e\" stroke=\"#7b4b2a\" stroke-width=\"1\"/><rect x=\"498.333\" y=\"247\" width=\"83.333\" height=\"70\" fill=\"#f28e8e\" stroke=\"#7b4b2a\" stroke-width=\"1\"/><rect x=\"581.666\" y=\"247\" width=\"83.334\" height=\"70\" fill=\"#fff1d6\" stroke=\"#7b4b2a\" stroke-width=\"1\"/></g><text x=\"540\" y=\"345\" text-anchor=\"middle\" font-size=\"16\" font-family=\"Arial\" fill=\"#222\" data-label-kind=\"outside\" data-label-owner=\"orig_cake_b\">2/3 cake</text></g></svg>",
+  "scene_layout": {
+    "version": 2
+  },
+  "scene_subjects": [
+    {
+      "scope": "teaching_example",
+      "name": "two rectangular cakes",
+      "recognition": {
+        "similar_object": "rectangular dessert bars",
+        "structural_difference": "Each cake has a visible frosting layer and cake base, with the cake surface divided into equal rectangular pieces."
+      },
+      "features": [
+        "rectangular cake base",
+        "frosting strip along the top edge",
+        "equal-sized surface pieces",
+        "two separate cakes for the two fractions"
+      ]
+    },
+    {
+      "scope": "current_problem",
+      "name": "two same-sized rectangular cakes",
+      "recognition": {
+        "similar_object": "rectangular dessert bars",
+        "structural_difference": "Each cake has a visible frosting layer and cake base, and each surface is partitioned into equal rectangular pieces."
+      },
+      "features": [
+        "same-sized rectangular cake surfaces",
+        "frosting strips along the top edges",
+        "equal-sized fraction pieces",
+        "one cake for 3/5 and one cake for 2/3"
+      ]
+    }
+  ],
+  "example": {
+    "scope": "teaching_example",
+    "text": {
+      "en": "For a simpler example, imagine two same-sized cakes: one shows 1/2 and the other shows 2/4. The denominator tells how many equal pieces make one cake, and the numerator tells how many pieces are shaded. To compare fractions, rewrite them with equal-sized pieces before comparing the shaded amounts.",
+      "es": "",
+      "zh": ""
+    },
+    "svg": "<g id=\"teaching_example_region\" data-scene-object=\"translate\"><g data-label-kind=\"fixed\"><text x=\"360\" y=\"25\" text-anchor=\"middle\" font-size=\"18\" font-family=\"Arial\" fill=\"#222\">Simpler cake example</text></g><g id=\"ex_cake_a\" data-scene-object=\"translate\"><rect x=\"55\" y=\"55\" width=\"250\" height=\"22\" fill=\"#f6c28b\" stroke=\"#7b4b2a\" stroke-width=\"2\"/><rect x=\"55\" y=\"77\" width=\"250\" height=\"70\" fill=\"#fff1d6\" stroke=\"#7b4b2a\" stroke-width=\"2\"/><g id=\"ex_row_a\"><rect x=\"55\" y=\"77\" width=\"125\" height=\"70\" fill=\"#f28e8e\" stroke=\"#7b4b2a\" stroke-width=\"1\"/><rect x=\"180\" y=\"77\" width=\"125\" height=\"70\" fill=\"#fff1d6\" stroke=\"#7b4b2a\" stroke-width=\"1\"/></g><text x=\"180\" y=\"170\" text-anchor=\"middle\" font-size=\"16\" font-family=\"Arial\" fill=\"#222\" data-label-kind=\"outside\" data-label-owner=\"ex_cake_a\">1/2 cake</text></g><g id=\"ex_cake_b\" data-scene-object=\"translate\"><rect x=\"415\" y=\"55\" width=\"250\" height=\"22\" fill=\"#f6c28b\" stroke=\"#7b4b2a\" stroke-width=\"2\"/><rect x=\"415\" y=\"77\" width=\"250\" height=\"70\" fill=\"#fff1d6\" stroke=\"#7b4b2a\" stroke-width=\"2\"/><g id=\"ex_row_b\"><rect x=\"415\" y=\"77\" width=\"125\" height=\"70\" fill=\"#f28e8e\" stroke=\"#7b4b2a\" stroke-width=\"1\"/><rect x=\"540\" y=\"77\" width=\"125\" height=\"70\" fill=\"#f28e8e\" stroke=\"#7b4b2a\" stroke-width=\"1\"/></g><text x=\"540\" y=\"170\" text-anchor=\"middle\" font-size=\"16\" font-family=\"Arial\" fill=\"#222\" data-label-kind=\"outside\" data-label-owner=\"ex_cake_b\">2/4 cake</text></g></g>"
+  },
+  "local_geometry": [
+    {
+      "kind": "fraction_bars",
+      "target_id": "example_fraction_pair",
+      "comparison_id": "cake_example",
+      "whole_gap": 20,
+      "row_target_ids": [
+        "ex_row_a",
+        "ex_row_b"
+      ],
+      "frame_ids": [
+        "ex_frame_a",
+        "ex_frame_b"
+      ],
+      "bars": [
+        {
+          "numerator": 1,
+          "denominator": 2,
+          "fill": "#f28e8e"
+        },
+        {
+          "numerator": 2,
+          "denominator": 4,
+          "fill": "#f28e8e"
+        }
+      ]
+    },
+    {
+      "kind": "fraction_bars",
+      "target_id": "original_fraction_pair",
+      "comparison_id": "cake_original",
+      "whole_gap": 20,
+      "row_target_ids": [
+        "orig_row_a",
+        "orig_row_b"
+      ],
+      "frame_ids": [
+        "orig_frame_a",
+        "orig_frame_b"
+      ],
+      "bars": [
+        {
+          "numerator": 3,
+          "denominator": 5,
+          "fill": "#f28e8e"
+        },
+        {
+          "numerator": 2,
+          "denominator": 3,
+          "fill": "#f28e8e"
+        }
+      ]
+    }
+  ],
+  "reference_transforms": null
+}

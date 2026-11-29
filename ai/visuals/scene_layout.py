@@ -41,6 +41,9 @@ For a label belonging to the enclosing subject/collection group, use
 data-label-owner="parent" on a direct child text with kind=outside (or inside
 for a group caption). This refers structurally to that actual parent, without
 inventing a second ID. Put the subject's geometry and its label in that group.
+An inside/outside caption's enclosing subject is its default owner if a named
+reference is absent. A label for an individual geometric point/edge/angle still
+needs that exact existing owner and cannot fall back to a container.
 For inside, name a closed domain: scene-object membership is not geometric interior.
 An inside relation naming an entire scene object is a container caption and
 retains its authored position; it does not mean inside any incidental shape.
@@ -71,14 +74,16 @@ and name the row group as outside owner. Never reference just the first cell
 for a whole-row quantity. Author only the cells/partitions the descriptor owns.
 One row may be placed beside another or below it; row IDs define membership,
 not proximity, color or an assumed vertical layout.
-For fraction_bars, frame_ids names one authored rectangle for each row in the
-same order. These read-only rectangles define the row's actual x/y/width/height.
+For fraction_bars, existing cells define the row's measured surface. Use
+frame_ids=null for populated rows. For empty cell groups, frame_ids names one
+authored rectangle per row in the same order, defining x/y/width/height.
 Put each frame OUTSIDE its row_target_ids construction group but inside the
 same scene object. Keep silhouettes, decoration and labels outside that group;
 only its partition cells/fills are replaced. Use a separate group (possibly
 empty) for those cells. Put decorative contours after the cells in SVG paint
-order. The frame is the sole size source: square frames stay square, rectangular
-frames stay rectangular. Do not emit competing width/height/whole_shape values.
+order. Authored geometry is the size source: existing cell surfaces retain their
+aspect ratio; empty groups use their frames. Do not emit competing
+width/height/whole_shape values.
 Use untransformed coordinates for these existing collection constructors.
 For ratio_tape, row.count counts equal RATIO UNITS, not the unknown actual
 quantity in a row. A total is distributed over the sum of these unit counts.
@@ -456,26 +461,27 @@ def complete_scene_geometry(svg, descriptors, complete_local, diagnostics):
                             if attr.startswith('data-math-') and attr[10:] in COORDINATE_ATTRIBUTES:del n.attrib[attr]
                 result=ET.tostring(seed_root,encoding='unicode')
             before=result;offset=len(diagnostics)
-            if any(d.get('_frame_id') for d in task['descriptors']):
+            if any(d.get('_frame_id') or d.get('_cell_ids') for d in task['descriptors']):
                 frame_root=ET.fromstring(result)
                 frame_nodes={n.get('id'):n for n in frame_root.iter() if n.get('id')}
                 for d in task['descriptors']:
-                    if not d.get('_frame_id'):continue
-                    frame=frame_nodes[d['_frame_id']]
+                    if not d.get('_frame_id') and not d.get('_cell_ids'):continue
+                    frame=frame_nodes.get(d.get('_frame_id'))
                     # The existing collection renderer works in canvas coordinates.
                     # Keep the original authored frame as its only size provider.
                     frame_parents={n:p for p in frame_root.iter() for n in p}
-                    if _matrix(frame,frame_parents)!=(1,0,0,1,0,0) or _matrix(frame_nodes[d['target_id']],frame_parents)!=(1,0,0,1,0,0):
+                    if (frame is not None and _matrix(frame,frame_parents)!=(1,0,0,1,0,0)) or _matrix(frame_nodes[d['target_id']],frame_parents)!=(1,0,0,1,0,0):
                         raise ValueError('fraction construction requires an untransformed authored frame')
-                    d.update({k:float(frame.get(k,'0')) for k in ('x','y','width','height')})
-                    if not all(math.isfinite(d[k]) for k in ('x','y','width','height')) or min(d['width'],d['height'])<=0:
-                        raise ValueError('invalid fraction frame')
+                    if frame is not None:
+                        d.update({k:float(frame.get(k,'0')) for k in ('x','y','width','height')})
+                        if not all(math.isfinite(d[k]) for k in ('x','y','width','height')) or min(d['width'],d['height'])<=0:
+                            raise ValueError('invalid fraction frame')
                     # Existing cells declare the measured surface within the
                     # reference whole. The outer physical frame may also own
                     # structural bands/edges, so it cannot enlarge that surface.
                     # Empty construction groups read the frame itself.
                     cells=[frame_nodes[k] for k in d.get('_cell_ids',[])]
-                    if cells and all(b['numerator']<=b['denominator'] for b in d['bars']):
+                    if cells and (frame is None or all(b['numerator']<=b['denominator'] for b in d['bars'])):
                         if any(_matrix(c,frame_parents)!=(1,0,0,1,0,0) for c in cells):
                             raise ValueError('fraction cells require an untransformed surface')
                         boxes=[tuple(float(c.get(k,'0')) for k in ('x','y','width','height')) for c in cells]
@@ -483,7 +489,7 @@ def complete_scene_geometry(svg, descriptors, complete_local, diagnostics):
                             raise ValueError('invalid fraction cell surface')
                         left=min(b[0] for b in boxes);top=min(b[1] for b in boxes)
                         right=max(b[0]+b[2] for b in boxes);bottom=max(b[1]+b[3] for b in boxes)
-                        if left<d['x']-.01 or top<d['y']-.01 or right>d['x']+d['width']+.01 or bottom>d['y']+d['height']+.01:
+                        if frame is not None and (left<d['x']-.01 or top<d['y']-.01 or right>d['x']+d['width']+.01 or bottom>d['y']+d['height']+.01):
                             raise ValueError('fraction surface exceeds its reference frame')
                         d.update(x=left,y=top,width=right-left,height=bottom-top)
                     d['row_gap']=0

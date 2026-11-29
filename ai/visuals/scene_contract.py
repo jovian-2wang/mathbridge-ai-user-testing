@@ -387,6 +387,8 @@ def lower_scene(svg, value, descriptors):
                 raise ValueError('each fraction row needs one authored frame')
             for owner,frame_id in zip(row_nodes,frame_ids):
                 frame=ids.get(frame_id)
+                if frame is None and any(tag(n)=='rect' for n in owner):
+                    continue  # The authored cell surface already owns its extent.
                 if frame is None or tag(frame)!='rect':
                     raise ValueError('fraction frame must identify an authored read-only rectangle')
                 if object_of(frame) is not object_of(owner):
@@ -413,6 +415,18 @@ def lower_scene(svg, value, descriptors):
                 raise ValueError('fraction geometry has no declared row')
         row_units=[[n for n in owner if tag(n)=='g' and any(tag(e) in SHAPES for e in n.iter())] for owner in row_nodes]
         for i,(owner,members,units) in enumerate(zip(row_nodes,grouped,row_units)):
+            if kind=='ratio_tape' and not units and members:
+                # A containing subject may own a frame/handles as well as its
+                # plain mathematical cells. The descriptor's unit dimensions
+                # and count identify an exact construction, not nearby shapes.
+                # Ambiguous or inconsistent collections remain invalid.
+                try:
+                    cells=[n for n in members if tag(n)=='rect'
+                           and math.isclose(float(n.get('width')),float(d['unit_width']),abs_tol=1e-6)
+                           and math.isclose(float(n.get('height')),float(d['height']),abs_tol=1e-6)]
+                except (TypeError,ValueError,KeyError):cells=[]
+                if len(cells)==rows[i].get('count'):
+                    members=cells
             if frame_ids is not None:
                 # Read-only frame ownership does not depend on whether it is
                 # authored beside the row group or as one of its children.
@@ -440,10 +454,13 @@ def lower_scene(svg, value, descriptors):
             if kind!='count_circles':
                 row[row_key]=[rows[i]]
                 cells=[n for n in members if tag(n)=='rect']
-                if frame_ids is not None:
-                    row['_frame_id']=frame_ids[i]
-                    row['_read_ids']=[frame_ids[i]]
+                if kind=='fraction_bars' and (frame_ids is not None or not {'width','height'}<=d.keys()):
+                    if frame_ids is not None and frame_ids[i] in ids:
+                        row['_frame_id']=frame_ids[i]
+                        row['_read_ids']=[frame_ids[i]]
                     row['_cell_ids']=[identity(n) for n in cells]
+                    if not cells and not row.get('_frame_id'):
+                        raise ValueError('empty fraction construction needs a reference frame')
                     # Mathematical completion owns the selected count; the
                     # authored cells own the material's unselected paint.
                     unselected={n.get('fill') for n in cells
@@ -739,6 +756,13 @@ def lower_scene(svg, value, descriptors):
         if any(tag(e) not in {'g','text','tspan','title','desc'} for e in n.iter()):raise ValueError('label group contains geometry')
         kind=n.get('data-label-kind','fixed')
         owner_id=n.get('data-label-owner')
+        if kind in {'inside','outside'} and owner_id not in ids:
+            # Caption membership has an existing structural default. A missing
+            # redundant name cannot detach it from the actual enclosing subject.
+            # Vertex/edge/angle references never use this default.
+            parent=parents.get(n)
+            if parent is not None and tag(parent)=='g' and any(tag(e) in SHAPES for e in parent.iter()):
+                owner_id='parent'
         if owner_id=='parent':
             owner=parents.get(n)
             if kind not in {'inside','outside'} or owner is None or tag(owner)!='g' or not any(tag(e) in SHAPES for e in owner.iter()):
