@@ -235,6 +235,24 @@ class GeometryOwnershipTests(unittest.TestCase):
 
 
 class FollowupTests(unittest.TestCase):
+    def test_original_task_identity_exists_before_generation_and_survives_paraphrase(self):
+        problem='A ratio is 4 to 3 with 35 objects in total. Find both quantities.'
+        wire=json.dumps({'free_turn':{'action':'help','parts':['Find the two amounts'],
+             'updates':[],'next_focus':{'kind':'step','part':1}},'answer':{'question':{'en':'How many units are there?'}},
+             'visual_output':{},'student_intent':'request_hint','subject_domain':'math'})
+        with patch('ai.hints.tutor_chain.ChatOpenAI') as model, patch('ai.hints.tutor_chain.textbook_hint_references',return_value=[]):
+            model.return_value.invoke.return_value=Mock(content=wire,response_metadata={})
+            payload,_=get_tutor_response_payload_with_context(problem,[],response_language='English',
+                current_problem_text=problem,support_request_context={'free_grading':{'opening':True}})
+            invocation=model.return_value.invoke.call_args
+        self.assertEqual([p['prompt'] for p in payload['free_grade_state']['parts']],[problem])
+        props=invocation.kwargs['response_format']['json_schema']['schema']['properties']['free_turn']['anyOf'][0]['properties']
+        self.assertEqual(props['updates']['items']['properties']['part']['enum'],[1])
+        self.assertEqual(props['updates']['maxItems'],1)
+        self.assertEqual(props['parts']['maxItems'],0)
+        state,_=free_attempt_state('1. Find the first quantity. 2. Find the second quantity.',{}, {},'',opening=True)
+        self.assertEqual(len(state['parts']),2)
+
     def test_scaffold_number_does_not_override_an_explicit_original_answer(self):
         problem='A ratio is 4 to 3 and the total is 35. Find both quantities.'
         previous={'problem':problem,'parts':[{'prompt':problem,'status':'missing','literal_task':False}],

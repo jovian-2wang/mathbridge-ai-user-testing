@@ -479,7 +479,7 @@ def free_attempt_state(problem, previous, report, student_text, *, opening=False
     if not parts:
         explicit = _numbered_free_parts(problem)
         parts = [{"prompt": p, "status": "missing", "literal_task": p == problem or p in explicit or p.endswith(("?", "？"))}
-                 for p in (explicit or _free_part_prompts(problem, report.get("parts")))]
+                 for p in (explicit or _free_part_prompts(problem, report.get("parts")) or [problem])]
     count = len(parts)
     focus = _free_focus(previous.get("focus"), count)
     reported_focus = report.get("next_focus")

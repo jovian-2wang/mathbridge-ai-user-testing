@@ -65,6 +65,12 @@ and name the row group as outside owner. Never reference just the first cell
 for a whole-row quantity. Author only the cells/partitions the descriptor owns.
 One row may be placed beside another or below it; row IDs define membership,
 not proximity, color or an assumed vertical layout.
+For ratio_tape, row.count counts equal RATIO UNITS, not the unknown actual
+quantity in a row. A total is distributed over the sum of these unit counts.
+Keep unit counts, amount per unit, and actual row amounts distinct in labels,
+captions and matched_hint. Until the scale is known, label counts as ratio
+units/parts; never call them that many actual items. Decorative interest icons
+do not change what one mathematical unit represents.
 triangle_marks construction=from_vertices DECORATES the final authored boundary;
 its arithmetic bindings run first. Other triangle constructions OWN the boundary
 coordinates. Their construction_frame=[x,y,width,height] explicitly reserves

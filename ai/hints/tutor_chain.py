@@ -1024,10 +1024,12 @@ def _build_messages(
         system += (
             "\nFREE PROBLEM GRADING. Return free_turn in the SAME JSON response. "
             "action is help (including not knowing), answer, revise, step, or clarify. "
-            "On first presentation or when no parts exist, supply parts: an ordered list of "
-            "verbatim spans from the ORIGINAL problem, one per required final answer. "
-            "Keep the entire question for each span, including qualifiers and units. "
-            "Never turn a teaching step into a required final answer. "
+            "The saved parts are the authoritative ORIGINAL task identities. Do not create, "
+            "split or renumber them. An unnumbered task is one part even if it asks for several "
+            "quantities: judge all requested quantities together in ONE update for that part. "
+            "Return parts=[] when saved parts exist. A part is correct only when all its required "
+            "quantities, units and explanations are supplied correctly. Never turn a teaching "
+            "step into a required final answer. "
             "For answer/revise, updates is an array of {part: 1-based original part number, "
             "quote: exact answer from THIS student message, verdict: correct/incorrect/uncertain}. "
             "For a numeric answer quote just its value, including its sign or fraction, never its part label. "
@@ -2259,7 +2261,7 @@ def _normalise_intent(value: Any, message: str) -> str:
     return "answer_check_question" if is_question_like(message) else "answer_attempt"
 
 
-def _tutor_response_format(textbook_references: list | None = None, *, formula_focus=False, formula_required=False, conditional_formula=False, reference_points=None) -> dict[str, Any]:
+def _tutor_response_format(textbook_references: list | None = None, *, formula_focus=False, formula_required=False, conditional_formula=False, reference_points=None, free_part_count=None) -> dict[str, Any]:
     """Strict wire contract for the existing single Tutor call.
 
     Schemas describe existing consumer fields, not lesson content or drawing
@@ -2375,13 +2377,16 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
                       if isinstance(reference, dict)
                       for key in reference.get("symbol_keys", []) if isinstance(key, str)})
     verdict = {"type": "string", "enum": ["correct", "incorrect", "uncertain"]}
+    part_id={"type":"integer","enum":list(range(1,free_part_count+1))} if free_part_count else integer
+    updates=array(obj({"part":part_id,"quote":string,"verdict":verdict}))
+    if free_part_count:updates['maxItems']=free_part_count
     free_turn = obj({
         "action": {"type": "string", "enum": ["help", "answer", "revise", "step", "clarify"]},
-        "parts": strings,
-        "updates": array(obj({"part": integer, "quote": string, "verdict": verdict})),
+        "parts": {**strings,'maxItems':0} if free_part_count else strings,
+        "updates": updates,
         "step_verdict": optional(verdict),
         "next_focus": optional(obj({"kind": {"type": "string", "enum": ["part", "step"]},
-                                    "part": integer, "asked_calculation": optional(string)})),
+                                    "part": part_id, "asked_calculation": optional(string)})),
     })
     schema = obj({
         # Decide the student's meaning before committing tokens to a solution
@@ -2505,7 +2510,8 @@ def _call_tutor(
         # model to omit the visual_output object entirely.
         source_points=(((support.get('free_mode_visual_reference') or {}).get('base') or {}).get('reference_points')
                        if support.get('course_reference_variant_enabled') else None)
-        response_format = _tutor_response_format(textbook_references, formula_focus=formula_focus, formula_required=formula_required, conditional_formula=conditional_formula,reference_points=source_points)
+        part_count=len(((support.get('free_grading') or {}).get('previous') or {}).get('parts') or [])
+        response_format = _tutor_response_format(textbook_references, formula_focus=formula_focus, formula_required=formula_required, conditional_formula=conditional_formula,reference_points=source_points,free_part_count=part_count)
         print("[TUTOR_OUTPUT_CONTRACT]", json.dumps({"version": "strict-envelope-v1", "strict": True}), flush=True)
         response = llm.invoke(tutor_messages, response_format=response_format)
         payload = _parse_json_response(response.content, response_language, textbook_references,
@@ -2842,6 +2848,14 @@ def get_tutor_response_payload_with_context(
         free_grading = None
     if textbook_problem_text is None:
         textbook_problem_text = source_task.get("task_summary") if has_task else current_problem_text
+    if isinstance(free_grading,dict) and textbook_problem_text:
+        # The original task owns its identifiers before generation. A model's
+        # paraphrase must never erase the task or invent a second part map.
+        previous=free_grading.get('previous') or {}
+        if previous.get('problem')!=textbook_problem_text or not previous.get('parts'):
+            seeded,_=free_attempt_state(textbook_problem_text,{}, {},raw_course_answer,opening=True)
+            free_grading={**free_grading,'previous':{**previous,**seeded}}
+            support_request_context['free_grading']=free_grading
     # Search the displayed problem and raw student turn, never the teaching instructions.
     lookup_texts = (str(textbook_problem_text or "").strip(), raw_course_answer.strip())
     textbook_query = "\n".join(dict.fromkeys(text for text in lookup_texts if text))
