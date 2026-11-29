@@ -452,6 +452,12 @@ def lower_scene(svg, value, descriptors):
                 raise ValueError('fraction geometry has no declared row')
         row_units=[[n for n in owner if tag(n)=='g' and any(tag(e) in SHAPES for e in n.iter())] for owner in row_nodes]
         for i,(owner,members,units) in enumerate(zip(row_nodes,grouped,row_units)):
+            if kind=='fraction_bars':
+                # The existing bar constructor owns rectangular partitions and
+                # their straight dividers, not every painted member of a
+                # containing subject. Keep other authored contours/decorations
+                # outside its write domain and at their original paint index.
+                members=[n for n in members if tag(n) in {'rect','line'}]
             if kind=='ratio_tape' and not units and members:
                 # A containing subject may own a frame/handles as well as its
                 # plain mathematical cells. The descriptor's unit dimensions
@@ -501,7 +507,7 @@ def lower_scene(svg, value, descriptors):
                     # Mathematical completion owns the selected count; the
                     # authored cells own the material's unselected paint.
                     unselected={n.get('fill') for n in cells
-                                if n.get('fill','').lower()!=rows[i]['fill'].lower()}
+                                if n.get('fill','').lower() not in {rows[i]['fill'].lower(),'none',''}}
                     if len(unselected)==1:
                         paint=next(iter(unselected))
                         if paint and re.fullmatch(r'#[0-9a-fA-F]{6}',paint):row['_empty_fill']=paint

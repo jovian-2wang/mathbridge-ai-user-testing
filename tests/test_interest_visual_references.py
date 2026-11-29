@@ -386,3 +386,21 @@ def test_example_uses_same_constructor_and_final_cell_verification_as_original()
     payload['example']['local_geometry'][0]['row_target_ids'][0]='original'
     normalized=_normalize_tutor_visual_candidate(payload)
     assert not normalized['svg'] and 'own fragment' in normalized['reason']
+
+
+def test_live_fraction_surface_preserves_subject_contours_and_completes_all_scopes():
+    from ai.hints.tutor_chain import _normalize_tutor_visual_candidate
+    payload=json.loads((Path(__file__).parent/'fixtures/interest_fraction_subject_surface_live.json').read_text())
+    normalized=_normalize_tutor_visual_candidate(payload);original=ET.fromstring(normalized['svg'])
+    with patch('ai.visuals.visual_planner.record_svg_stages'), patch('langchain_openai.ChatOpenAI.invoke',side_effect=AssertionError('No extra call')):
+        result=validate_visual_candidate(normalized)
+    assert result['needs_visual'],result
+    root=ET.fromstring(result['visual_data']['svg'])
+    for name,n,d in [('orig_row_a',3,5),('orig_row_b',2,3),('ex_row_a',1,2),('ex_row_b',1,4)]:
+        before=original.find(f'.//*[@id="{name}"]');after=root.find(f'.//*[@id="{name}"]')
+        assert after.find('{*}path').attrib==before.find('{*}path').attrib
+        assert after.find('{*}circle').attrib==before.find('{*}circle').attrib
+        cells=after.findall('.//{*}rect');fill='#4dabf7' if name.startswith('orig') else '#ef476f'
+        assert len(cells)==d and sum(c.get('fill').lower()==fill for c in cells)==n
+        assert all(c.get('fill').lower() in {fill,'#ffd166'} for c in cells)
+        assert abs(sum(float(c.get('width')) for c in cells)-72)<.001
