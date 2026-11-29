@@ -90,6 +90,14 @@ class GeometryOwnershipTests(unittest.TestCase):
             self.assertEqual(len(group.findall('.//{*}rect')), count)
             self.assertEqual(len(group.findall('.//{*}text')), 2)
 
+    def test_explicit_rows_do_not_require_a_redundant_aggregate_svg_owner(self):
+        payload=copy.deepcopy(FIXTURES['C2_explicit_rows'])
+        root=self.root(payload)
+        for name,count in [('barA',5),('barB',3)]:
+            self.assertEqual(len(root.find('.//*[@id="'+name+'"]').findall('.//{*}rect')),count)
+        payload['local_geometry'][0]['row_target_ids'][1]='missing_row'
+        self.assertFalse(self.render(payload)['needs_visual'])
+
     def test_ratio_parts_keep_horizontal_or_gapped_arrangement_and_identity(self):
         for name in ['C7', 'C10']:
             with self.subTest(case=name):
@@ -151,6 +159,22 @@ class GeometryOwnershipTests(unittest.TestCase):
             elif isinstance(node,list):
                 for child in node:validate_refs(child)
         validate_refs(schema)
+
+    def test_curved_displacement_consumes_the_same_numeric_relation(self):
+        from ai.visuals.scene_contract import axis_path
+        payload=copy.deepcopy(FIXTURES['C3_curve'])
+        self.assertFalse(self.render(payload)['needs_visual'])
+        for delta in [6,4,-1]:
+            supplied=copy.deepcopy(payload)
+            supplied['local_geometry'].append({'kind':'axis_displacement','target_id':'movementGuide',
+                'axis_id':'axis','start_id':'startPoint','delta':delta})
+            root=self.root(supplied);guide=root.find('.//*[@id="movementGuide"]')
+            commands=axis_path(guide);start=commands[0][1][0];end=commands[-1][1][-1]
+            self.assertAlmostEqual(start[0],150)
+            self.assertAlmostEqual(end[0],150+70*delta)
+            self.assertEqual(start[1],135);self.assertEqual(end[1],135)
+            self.assertEqual(commands[1][1][0][1],105)
+            self.assertEqual(guide.get('stroke-dasharray'),'8 6')
 
 
 class FollowupTests(unittest.TestCase):

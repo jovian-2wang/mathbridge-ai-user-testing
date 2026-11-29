@@ -19,6 +19,23 @@ def tag(node):
     return node.tag.rsplit('}', 1)[-1]
 
 
+def axis_path(node):
+    """An open authored Bezier guide, with endpoints separate from controls."""
+    raw=node.get('d','');pattern=r'[MLQC]|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?'
+    tokens=re.findall(pattern,raw)
+    if re.sub(pattern,'',raw).strip(' ,\t\r\n'):raise ValueError('axis guide needs an absolute open M/L/Q/C path')
+    commands=[];i=0
+    while i<len(tokens):
+        command=tokens[i];i+=1;count={'M':1,'L':1,'Q':2,'C':3}.get(command)
+        if count is None or i+2*count>len(tokens) or (command=='M')!= (not commands):
+            raise ValueError('invalid axis guide path')
+        points=[tuple(map(float,tokens[j:j+2])) for j in range(i,i+2*count,2)]
+        if not all(math.isfinite(v) for p in points for v in p):raise ValueError('nonfinite axis guide')
+        commands.append((command,points));i+=2*count
+    if len(commands)<2:raise ValueError('axis guide needs two endpoints')
+    return commands
+
+
 def _inverse(m):
     a,b,c,d,e,f=m;det=a*d-b*c
     if abs(det)<1e-12:raise ValueError('singular label coordinate frame')
@@ -245,16 +262,17 @@ def lower_scene(svg, value, descriptors):
         if kind not in {'fraction_bars','ratio_tape','count_circles'}:
             collections.append(d);continue
         target=ids.get(d.get('target_id'))
-        if target is None or tag(target)!='g':raise ValueError('collection needs a group owner')
         row_key='bars' if kind=='fraction_bars' else 'rows'
         rows=d.get(row_key) if kind!='count_circles' else [None]
         if not isinstance(rows,list) or not rows:raise ValueError('collection needs declared rows')
         row_ids=d.get('row_target_ids')
+        if row_ids is None and (target is None or tag(target)!='g'):
+            raise ValueError('collection needs a group owner')
         if row_ids is not None and (len(row_ids)!=len(rows) or len(set(row_ids))!=len(row_ids)):
             raise ValueError('each collection row needs one distinct owner')
         row_nodes=[ids.get(k) for k in row_ids] if row_ids is not None else [target]*len(rows)
         if any(n is None or tag(n)!='g' for n in row_nodes):raise ValueError('missing collection row owner')
-        candidates=[n for n in target if tag(n) in SHAPES]
+        candidates=[n for n in target if tag(n) in SHAPES] if target is not None else []
         grouped=[]
         if row_ids is not None:
             grouped=[[n for n in owner if tag(n) in SHAPES] for owner in row_nodes]
@@ -445,7 +463,8 @@ def lower_scene(svg, value, descriptors):
     for d in specs:
         if d.get('kind')!='axis_displacement':continue
         node=ids.get(d.get('target_id'))
-        if node is None or tag(node)!='line':raise ValueError('displacement needs its line identity')
+        if node is None or tag(node) not in {'line','path'}:raise ValueError('displacement needs its guide identity')
+        if tag(node)=='path':axis_path(node)
         for attr,key in [('data-axis-source','axis_id'),('data-axis-from','start_id'),('data-axis-delta','delta')]:
             value=str(d[key]);old=node.get(attr)
             if old is not None and (float(old)!=float(value) if key=='delta' else old!=value):
@@ -457,6 +476,16 @@ def lower_scene(svg, value, descriptors):
         limits=list(map(float,axis.get('data-axis-range').split()))
         if tag(axis)!='line' or len(limits)!=2 or not all(math.isfinite(v) for v in limits) or limits[1]<=limits[0]:
             raise ValueError('axis needs two increasing endpoint values')
+    for d in specs:
+        if d.get('kind')!='number_line_ticks' or d.get('target_id') not in numeric_axes:continue
+        for tick in d.get('ticks',[]):
+            node=ids.get(tick.get('tick_id'))
+            if node is None or tag(node)!='line':raise ValueError('numeric tick needs its line identity')
+            for attr,value in [('data-axis-source',d['target_id']),('data-axis-value',str(tick['value']))]:
+                old=node.get(attr)
+                if old is not None and (float(old)!=float(value) if attr=='data-axis-value' else old!=value):
+                    raise ValueError('conflicting numeric tick relation')
+                node.set(attr,value)
     axis_objects={object_of(axis) for axis in numeric_axes.values()}
     # A separate polygon arrowhead has the same endpoint ownership as an SVG
     # marker. Exact incidence identifies the shaft, without nearest-shape tests.
@@ -510,9 +539,9 @@ def lower_scene(svg, value, descriptors):
                 raise ValueError('numeric displacement needs its start on the same axis')
             reads.append(start)
         elif not math.isfinite(float(value)):raise ValueError('nonfinite axis value')
-        if tag(n) not in {'line','circle'} or (start and tag(n)!='line'):
+        if tag(n) not in {'line','circle','path'} or (start and tag(n) not in {'line','path'}) or (tag(n)=='path' and not start):
             raise ValueError('numeric relation needs a point, tick or displacement line')
-        for attr in ('x1','y1','x2','y2','cx','cy'):
+        for attr in ('x1','y1','x2','y2','cx','cy','d'):
             n.attrib.pop('data-math-'+attr,None)
         specs.append({'kind':'scene_axis_member','target_id':identity(n),'_read_ids':reads,
                       'value':None if value is None else float(value),
@@ -598,15 +627,17 @@ def lower_scene(svg, value, descriptors):
                 elif not candidates or len(indexes)!=3 or indexes[1] not in candidates:
                     raise ValueError('angle label disagrees with its declared measure')
         if kind=='segment':
-            if tag(owner)!='line' or indexes:
+            curve=tag(owner)=='path' and owner.get('data-axis-from') is not None
+            if (tag(owner)!='line' and not curve) or indexes:
                 raise ValueError('segment callout needs one line owner and no vertex indices')
             # A line annotation identifies the segment through its midpoint.
             # The browser's existing point-leader behavior makes that ownership
             # visible even when clearance requires the text to move far away.
             anchor=ET.Element(NS+'circle',{'r':'0','fill':'none','stroke':'none'})
             if owner.get('transform'):anchor.set('transform',owner.get('transform'))
-            for out,a,b in [('cx','x1','x2'),('cy','y1','y2')]:
-                anchor.set(out,str((float(owner.get(a,0))+float(owner.get(b,0)))/2))
+            ends=([axis_path(owner)[0][1][0],axis_path(owner)[-1][1][-1]] if curve else
+                  [(float(owner.get('x1',0)),float(owner.get('y1',0))),(float(owner.get('x2',0)),float(owner.get('y2',0)))])
+            for i,out in enumerate(('cx','cy')):anchor.set(out,str((ends[0][i]+ends[1][i])/2))
             parent=parents[owner];parent.append(anchor);parents[anchor]=parent
             specs.append({'kind':'scene_midpoint','target_id':identity(anchor),'_read_ids':[owner_id]})
             kind='point';owner_id=identity(anchor);indexes=[0]
@@ -733,7 +764,24 @@ def complete_relation(svg,spec):
                 distance=(v-lo)/(hi-lo)*length
                 result.append(local((a[0]+u[0]*distance+normal[0]*offset,a[1]+u[1]*distance+normal[1]*offset)))
             attrs=[('cx','cy')] if tag(node)=='circle' else [('x1','y1'),('x2','y2')]
-            for (xname,yname),(x,y) in zip(attrs,result):node.set(xname,f'{x:.12g}');node.set(yname,f'{y:.12g}')
+            if tag(node)=='path':
+                # Preserve the curve's perpendicular profile while projecting
+                # every control point through the same numeric axis relation.
+                span=sum((current[-1][k]-current[0][k])*u[k] for k in (0,1))
+                if abs(span)<=1e-9:raise ValueError('axis guide has no directed span')
+                m=_matrix(node,parents);commands=[]
+                for command,controls in axis_path(node):
+                    mapped=[]
+                    for x,y in controls:
+                        p=(m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5])
+                        fraction=sum((p[k]-current[0][k])*u[k] for k in (0,1))/span
+                        offset=sum((p[k]-a[k])*normal[k] for k in (0,1))
+                        distance=(values[0]+fraction*spec['delta']-lo)/(hi-lo)*length
+                        mapped.append(local(tuple(a[k]+u[k]*distance+normal[k]*offset for k in (0,1))))
+                    commands.append(command+' '+' '.join(f'{x:.12g},{y:.12g}' for x,y in mapped))
+                node.set('d',' '.join(commands))
+            else:
+                for (xname,yname),(x,y) in zip(attrs,result):node.set(xname,f'{x:.12g}');node.set(yname,f'{y:.12g}')
     elif spec['kind']=='scene_grid':
         boundary=ids[spec['_boundary_id']]
         # Read the authored envelope in its own group frame, retaining its paint.

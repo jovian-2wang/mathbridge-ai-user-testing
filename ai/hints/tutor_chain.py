@@ -1491,7 +1491,7 @@ partition. Do not introduce a second axis to explain points on one requested axi
         system += (
             "\nLOCAL GEOMETRY HANDOFF (same response, no extra candidates):\n"
             "Include local_geometry for supported known structures; use [] when no reliable descriptor applies. "
-            "Every descriptor MUST contain kind with exactly the schema name below and target_id. For geometry groups, target_id identifies one SVG group with only an id attribute and no ancestor transform; the label and number-line schemas below explicitly identify text or line elements instead. "
+            "Every descriptor MUST contain kind with exactly the schema name below and target_id. Geometry constructors identify their actual SVG geometry; compared collections declare each row's group in row_target_ids. Labels and numeric guides reference their actual SVG identities. The inline ownership contract below is the single authority for these scopes. "
             "All values must describe this actual SVG and the current problem; field names below are a schema, not fixed values. "
             "Draw a complete SVG, including each triangle boundary. For optional triangle_marks repair, "
             "target_id identifies that existing polygon or its dedicated group; vertices match its initial coordinates, while construction_frame reserves the result area independently. "
@@ -1553,10 +1553,7 @@ partition. Do not introduce a second axis to explain points on one requested axi
             "For fraction_bars: kind='fraction_bars', target_id, x, y, width, height, row_gap, whole_gap, bars:[{numerator,denominator,fill}]. "
             "For square-whole comparisons use fraction_bars with whole_shape='square'; do not draw independent unowned rectangles. Put every compared row in ONE descriptor whenever possible. When multiple fraction_bars or fraction_circle descriptors compare the same quantity unit, supply the same comparison_id on each; never reuse this ID for unrelated diagrams. width is the total available width, height is each row height. The local renderer uses a common whole length across rows, adds enough wholes and shades exactly the numerator. "
             "Use a positive whole_gap whenever a row needs multiple wholes. Put any one-whole caption under a SINGLE whole, never under the entire multi-whole row; use a row caption describing multiple wholes if it spans the row. Keep row labels outside the group at y + row_index*(height+row_gap). Do not hide given fractions to protect their comparison. "
-            "For number_line_ticks: kind='number_line_ticks', target_id identifies the axis SVG line, minimum and maximum bound its valued ticks (excluding any arrow overhang), "
-            "ticks:[{value,tick_id,label_id,connector_ids:[]}]. Each tick_id is a vertical line, label_id is its plain centered numeric text, "
-            "and connector_ids identifies only vertical correspondence lines belonging to that tick. Use explicit coordinates and unique IDs without transforms or CSS positioning. "
-            "Include one descriptor per row of a double number line with consistent corresponding values. This validates the shared affine scale; all tick and connector coordinates must already use that same origin and scale. It does not reposition any element. "
+            "Numeric axes use the inline data-axis-* ownership contract below. Every given displacement, including a curved or dashed movement guide, needs an axis_displacement relation in local_geometry. Its delta is GIVEN, so withholding the final answer does not permit truncating that change or omitting its numeric relation. Use that relation with the actual start point and shared scale. Do not emit legacy number_line_ticks metadata. "
             "No descriptor should contain unknown quantities or guessed facts. Never reconstruct arbitrary polygons. "
             "Sizes, positions, counts, colors and ranges are data, not a predefined lesson or object sequence. "
             "\nREFERENCE-BASED VISUAL GUIDANCE:\n"
@@ -2352,7 +2349,9 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         definitions[kind] = obj({"kind": {"type": "string", "enum": [kind]},
                                  "target_id": string, **properties})
     source_fields={}
-    local_kinds=[kind for kind in geometry if kind not in POSITION_KINDS]
+    # Numeric axis membership has one wire contract. Legacy tick descriptors
+    # remain readable by the runtime but are not a second generation option.
+    local_kinds=[kind for kind in geometry if kind not in POSITION_KINDS and kind!='number_line_ticks']
     if reference_points:
         # Source identifiers are catalog data, not topic IDs or diagram presets.
         names={'type':'string','enum':sorted(reference_points)}

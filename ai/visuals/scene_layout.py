@@ -58,8 +58,9 @@ scope contains geometry ONLY, not labels or unrelated guides. The runtime also
 accepts a containing scene object with one declared polygon boundary and isolates
 that geometry; other members retain their IDs and original positions.
 For fraction_bars and ratio_tape, row_target_ids lists the SVG group ID for EACH
-entry of bars/rows in the SAME order. Put each row's geometry in that group;
-the overall target_id contains all rows. Labels can remain in its scene object
+entry of bars/rows in the SAME order. Put each row's geometry in that group.
+The overall target_id identifies the collection relation; it need not name an
+extra SVG container when rows belong to separate scene objects. Labels remain in their scene object
 and name the row group as outside owner. Never reference just the first cell
 for a whole-row quantity. Author only the cells/partitions the descriptor owns.
 One row may be placed beside another or below it; row IDs define membership,
@@ -96,23 +97,24 @@ For a one-dimensional number line, put data-axis-range="minimum maximum" on the 
 Its actual two endpoints map to those values. Arrowheads are decorations; do
 not extend the mathematical line past that interval. Put data-axis-source="axis_id"
 and data-axis-value="number" on every tick LINE and plotted point CIRCLE.
-For a displacement LINE, use data-axis-source="axis_id", data-axis-from="origin_id"
+For every displacement guide (LINE or open absolute M/L/Q/C PATH), use data-axis-source="axis_id", data-axis-from="origin_id"
 and data-axis-delta="signed_change". The origin can be a valued point or tick,
 or a prior displacement whose END value is the next start. It already carries its value;
 the runtime derives both jump endpoints from that point and the shared scale.
 It preserves the authored perpendicular offset, colors and marker style.
 Also declare that displacement in local_geometry as kind=axis_displacement,
-target_id=its line ID, axis_id, start_id and delta (the GIVEN signed change).
+target_id=its guide ID, axis_id, start_id and delta (the GIVEN signed change).
 This is a typed relation, not a request to draw a second arrow. Keep a polygon
 arrowhead's tip exactly incident on its shaft endpoint, or use an SVG marker.
-Every displacement arrow in that axis object must carry its numeric relation;
+Every quantified displacement, including a dashed curve without an arrowhead,
+must carry its numeric relation;
 untyped arrows are rejected, since their length cannot be checked as a value.
 Withholding a result label must never shorten, detach or rescale a quantified
 operation. Preserve the given operation's geometry and leave its result text
 for the learner; an arrow icon detached from the scale is not a unit step.
 Do not independently bind these members' coordinates with data-math-* or repeat
-number_line_ticks descriptors. Use local_geometry=[] if no other constructor
-is needed. A tick label uses kind=point, owner=its tick ID, vertices="1".
+number_line_ticks descriptors. Keep the axis_displacement relation even when
+no other constructor is needed. A tick label uses kind=point, owner=its tick ID, vertices="1".
 Use actual ID attributes on every referenced shape. Do not print a hidden answer.
 Only the documented perpendicular constraint belongs in data-math-constraints.
 When a perpendicular construction represents two GIVEN lengths, include their
@@ -181,7 +183,10 @@ def _matrix(node, parents):
 
 def vertices(node, parents):
     tag = node.tag.rsplit('}', 1)[-1]
-    if tag in ('polygon', 'polyline', 'path'): pts = shape_vertices(node)
+    if tag=='path' and node.get('data-axis-from') is not None:
+        from ai.visuals.scene_contract import axis_path
+        commands=axis_path(node);pts=[commands[0][1][0],commands[-1][1][-1]]
+    elif tag in ('polygon', 'polyline', 'path'): pts = shape_vertices(node)
     elif tag == 'line': pts = [(float(node.get('x1', 0)),float(node.get('y1', 0))), (float(node.get('x2', 0)),float(node.get('y2', 0)))]
     elif tag in ('circle', 'ellipse'): pts = [(float(node.get('cx', 0)), float(node.get('cy', 0)))]
     elif tag == 'rect':
