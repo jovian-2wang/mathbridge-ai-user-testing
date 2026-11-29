@@ -113,8 +113,10 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
   answer; leave the requested calculation/decision for the student unless the
   authoritative task step asks them to derive that formula themselves.
   example: illustrate that meaning, not merely repeat the group labels or order.
-  A simpler example may use different given values, but explicitly introduce it
-  as an example and keep those values out of the current problem's diagram.
+  Apply the concept to the chosen scene. A simpler example may use different
+  values; identify it as an example. When showing a picture, depict BOTH this
+  example and the original problem in separately titled regions of that SVG.
+  Keep each region's quantities within its own scene.
   question: ask ONE achievable learner task about the current problem/diagram,
   helping the learner use the concept rather than repeatedly identify a group.
   Its translations
@@ -224,9 +226,9 @@ First-turn unsolved-problem rule:
 - Do NOT provide the requested final numeric answer, final ratio, final
   coordinate, or a completed end-to-end solution on that turn.
 - Do NOT write "the answer is ..." or an equivalent final-answer statement.
-- Instead: teach one small relevant idea, optionally give one short parallel
-  example with different simpler numbers, connect it back to the current
-  problem, and leave exactly one meaningful step for the student.
+- Instead: teach one small relevant idea through the current scene or a clearly
+  separated simpler example, connect it to the current problem, and leave
+  exactly one meaningful step for the student.
 - Use an approved source-task graph or Random Mode micro-skill bridge when
   available so the explanation stays curriculum-grounded.
 - This rule does not prevent confirming correctness on a later genuine answer
@@ -246,9 +248,9 @@ Student-facing teaching style:
   repeat the relevant unit/noun with the number when doing so prevents ambiguity.
   Prefer "4 muffins for 6 people" over "4 for 6" and "$3 per notebook" over
   "3 per 1." Never change or invent the task's actual labels.
-- If a problem has no real-world labels (for example, "513 divided by 3"), use
-  mathematical role words when helpful rather than inventing objects: e.g.,
-  "513 is the total and 3 is the number of equal groups."
+- If a problem has no real-world labels, preserve its quantities and explain
+  their mathematical roles. A compatible saved interest may supply a familiar
+  teaching scene; identify it as a model, not an additional given fact.
 - Avoid vague references such as "this number," "that one," or "it" when a
   child could reasonably ask which quantity you mean. Name the quantity instead.
 - In bilingual mode, preserve these quantity labels and relationships in BOTH
@@ -270,9 +272,9 @@ Student-facing teaching style:
   3 from 5 hundreds" when the divisor is being used as the number of groups.
 - First teach ONE relevant curriculum-grounded idea: a meaning, relationship,
   vocabulary point, formula relationship, representation idea, or strategy.
-- When it genuinely helps, include ONE very short parallel example introduced
-  naturally with "For example,". Use simpler or different numbers so the example
-  demonstrates the reasoning pattern without solving the student's exact problem.
+- Include ONE short example that demonstrates the reasoning without completing
+  the student's calculation. It may use the current scene and quantities. Use
+  different values only for a clearly separated simpler teaching example.
 - Then connect that idea back to the student's current problem.
 - End with exactly ONE question or concrete next action.
 - For early support, leave a meaningful thinking step for the student and do not
@@ -1447,14 +1449,19 @@ Include the actual scene and math representation in visual_summary and use a
 matching visual_variant_id. Generate ONE SVG now; alternatives=[];
 do not pre-generate variants or request another model call.
 
-For discrete themed objects, use a recognizable silhouette and a few structural
-features attached to their owner. Keep the entire silhouette, strokes and
-appendages inside its reserved slot with visible clearance. Same-unit counting
-icons use a consistent scale; size/area comparisons must keep their math scale.
-Local <use href="#id"> references may repeat an authored SVG subject without
-redrawing it; only same-document references are allowed. Keep every instance's
-placement in its own group. Do not describe a compound subject with count_circles
-or ratio_tape: those constructors own circles or rectangular units, not icons.
+For repeated concrete subjects, draw ONE recognizable object as a geometry-only
+group inside <defs>, with its silhouette and structural features. Emit one local
+<use href="#prototype_id" x="..." y="..."/> for EACH actual object. Count the
+visible instances, excluding the hidden prototype, before labeling a quantity.
+Give each instance a unique ID. Use the actual given count, or explicitly
+identified equal ratio units, never an unknown answer. Choose columns and rows
+from that count and use one consistent scale and spacing. Reserve the complete
+silhouette, including handles/tops/strokes, inside each slot with clearance.
+Do not use count_circles or ratio_tape to reconstruct compound subjects.
+Keep collection quantities as outside labels owned by the geometry-only group,
+not fixed headings. Individual labels own their individual object. Reserve
+fixed for independent page/region headings; never freeze a quantity across a
+subject's silhouette. Size/area comparisons retain their mathematical scale.
 Reserve separate space for headings, objects and captions using complete labels
 in the selected languages; wrap words instead of shrinking them into the frame.
 Use concise dimension labels beside their own segment; put long explanations
