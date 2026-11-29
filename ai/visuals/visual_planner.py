@@ -1549,25 +1549,31 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_ow
                     unit = spec.get('_shared_ratio_unit', u)
                     cells = list(target)
                     counts = [integer(row,'count',1,100) for row in rows]
-                    if len(cells) != sum(counts) or any(
+                    # A row can expose each equal unit or one continuous bar
+                    # spanning its declared number of units. Both share the
+                    # same mathematical unit; preserve the chosen depiction.
+                    aggregate = len(cells)==len(rows) and len(cells)!=sum(counts)
+                    if (len(cells) != sum(counts) and not aggregate) or any(
                         el.tag.rsplit('}',1)[-1] != 'rect' or len(el)
                         or any(k in el.attrib for k in ('transform','style','class','clip-path','mask','filter'))
                         for el in cells):
                         raise ValueError('shared_ratio_requires_owned_rectangles')
                     proposed = []; offset = 0
                     for row, count in enumerate(counts):
-                        row_cells = cells[offset:offset+count]; offset += count
+                        size=1 if aggregate else count
+                        row_cells = cells[offset:offset+size]; offset += size
+                        multiplicity=count if aggregate else 1
                         actual_unit = number(row_cells[0].attrib,'width')
-                        if not (math.isclose(actual_unit,u) or math.isclose(actual_unit,unit)):
+                        if not (math.isclose(actual_unit,u*multiplicity) or math.isclose(actual_unit,unit*multiplicity)):
                             raise ValueError('ratio_unit_metadata_mismatch')
                         row_x=number(row_cells[0].attrib,'x');row_y=number(row_cells[0].attrib,'y')
-                        cell_gap=(number(row_cells[1].attrib,'x')-row_x-actual_unit) if count>1 else 0
+                        cell_gap=(number(row_cells[1].attrib,'x')-row_x-actual_unit) if size>1 else 0
                         if cell_gap < -1e-6:raise ValueError('overlapping_ratio_units')
                         for i, el in enumerate(row_cells):
                             if not all(math.isclose(number(el.attrib,k),v) for k,v in
                                        (('x',row_x+i*(actual_unit+cell_gap)),('y',row_y),('width',actual_unit),('height',h))):
                                 raise ValueError('ambiguous_ratio_row_geometry')
-                            proposed.append((el,row_x+i*(unit+cell_gap),unit))
+                            proposed.append((el,row_x+i*(unit*multiplicity+cell_gap),unit*multiplicity))
                     changed=[]
                     for el,left,width in proposed:
                         if not math.isclose(number(el.attrib,'x'),left) or not math.isclose(number(el.attrib,'width'),width):

@@ -619,6 +619,34 @@ def lower_scene(svg, value, descriptors):
         if kind in {'point','edge','angle'}:owner_id=boundary_alias.get(owner_id,owner_id)
         owner=ids.get(owner_id)
         if owner is None:raise ValueError('label references a missing shape')
+        if kind=='segment' and tag(owner)=='g':
+            # A dimension is often authored as a line with two perpendicular
+            # end caps. Resolve that compound's unique measured segment by
+            # incidence, never by longest-line or nearest-label heuristics.
+            shapes=[e for e in owner.iter() if tag(e) in SHAPES]
+            lines=[e for e in shapes if tag(e)=='line']
+            candidates=[]
+            if len(lines)==len(shapes):
+                from ai.visuals.scene_layout import vertices
+                for line in lines:
+                    a,b=vertices(line,parents);u=(b[0]-a[0],b[1]-a[1]);length=math.hypot(*u)
+                    if length<=1e-9:continue
+                    caps=[cap for cap in lines if cap is not line]
+                    if not caps:candidates.append(line);continue
+                    if len(caps)!=2:continue
+                    incidence=[]
+                    for cap in caps:
+                        c,d=vertices(cap,parents);v=(d[0]-c[0],d[1]-c[1]);span=math.hypot(*v)
+                        if span<=1e-9 or abs(sum(u[k]*v[k] for k in (0,1)))>1e-9*length*span:break
+                        ends=[]
+                        for i,p in enumerate((a,b)):
+                            cross=(p[0]-c[0])*v[1]-(p[1]-c[1])*v[0]
+                            along=sum((p[k]-c[k])*v[k] for k in (0,1))
+                            if abs(cross)<=1e-9*span and -1e-9<=along<=span*span+1e-9:ends.append(i)
+                        incidence.append(ends)
+                    if sorted(incidence)==[[0],[1]]:candidates.append(line)
+            if len(candidates)!=1:raise ValueError('compound segment needs one unambiguous measured line')
+            owner=candidates[0];owner_id=identity(owner);n.set('data-label-owner',owner_id)
         if kind=='inside' and owner in object_nodes and owner_id not in boundary_alias:
             # Scene groups express membership, not a closed mathematical
             # domain. A caption inside that container retains its authored

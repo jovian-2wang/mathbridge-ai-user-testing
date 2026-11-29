@@ -118,6 +118,22 @@ class GeometryOwnershipTests(unittest.TestCase):
                     for attr in ['x','y','width','height','fill','rx','stroke']:
                         self.assertEqual(after.get(attr),cell.get(attr))
 
+    def test_dimension_group_label_reads_the_unique_incident_segment(self):
+        payload=copy.deepcopy(FIXTURES['C7_dimension_group'])
+        root=self.root(payload)
+        label=next(n for n in root.findall('.//{*}text') if n.text=='one repeat = 5 beats')
+        anchor=root.find('.//*[@id="'+label.get('data-label-owner')+'"]')
+        self.assertEqual((float(anchor.get('cx')),float(anchor.get('cy'))),(225,210))
+        for group,count in [('lowRow',3),('highRow',2)]:
+            cells=root.find('.//*[@id="'+group+'"]').findall('.//{*}rect')
+            self.assertEqual(len(cells),1)
+            self.assertAlmostEqual(float(cells[0].get('width')),count*42)
+        malformed=ET.fromstring(payload['svg'])
+        lines=malformed.find('.//*[@id="totalBand"]').findall('{*}line')
+        lines[-1].set('x1','400');lines[-1].set('x2','400')
+        payload['svg']=ET.tostring(malformed,encoding='unicode')
+        self.assertFalse(self.render(payload)['needs_visual'])
+
     def test_independently_named_foot_is_oriented_before_constraint_solving(self):
         root = self.root(FIXTURES['C4'])
         line = root.find('.//*[@id="height_guide"]')
