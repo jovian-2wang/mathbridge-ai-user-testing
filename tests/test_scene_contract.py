@@ -327,7 +327,7 @@ class SceneContractTests(unittest.TestCase):
 
     def test_disconnected_fixed_annotations_keep_positions_without_owning_the_gap(self):
         svg=drawing('<g id="titles" data-scene-object="fixed" transform="translate(10 20)" fill="#123456">'
-                    '<text id="leftTitle" x="90" y="30" data-label-owner="titles">Whole</text><text id="rightTitle" x="450" y="160">Detail</text></g>')
+                    '<g><text id="leftTitle" x="90" y="30" data-label-owner="titles">Whole</text></g><g><text id="rightTitle" x="450" y="160">Detail</text></g></g>')
         lowered,scene,specs=lower_scene(svg,{'version':2},[])
         root=ET.fromstring(lowered);self.assertEqual(len(scene['objects']),2)
         self.assertTrue(all(o['mobility']=='fixed' for o in scene['objects']))

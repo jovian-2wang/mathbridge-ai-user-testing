@@ -1394,7 +1394,12 @@ features with SVG shapes; the reader should recognize it without its label.
 Use these same subjects consistently in example.text, SVG and caption. Do not
 replace them with abstract tokens during visual composition. Structural details
 must distinguish the named object from similar everyday objects, not just
-decorate a generic rectangle. Keep those details outside mathematical cell
+decorate a generic rectangle. Depict how the object is physically made: its
+distinctive outline and connected parts, such as surfaces, edges, openings or
+layers when applicable. A flat card with a circle and short lines is not a
+general-purpose substitute for any named physical object. Use a small, clear
+illustration whose construction identifies the subject without reading its
+name. Keep those details outside mathematical cell
 construction groups, which replace only the partition geometry they own.
 Adapt to the mathematical role of the diagram:
 - Discrete counts/ratios: recognizable independent units may change appearance
@@ -1403,7 +1408,10 @@ Adapt to the mathematical role of the diagram:
 - Fractions: when the original or example names a physical whole, draw its
   recognizable physical contours as well as the fraction partitions. The
   mathematical frame alone is not that physical object. Keep those contours
-  outside the cells-only write scope, with equal reference wholes,
+  outside the cells-only write scope and visible after the opaque cells are
+  painted. The mathematical frame defines the measured surface; structural
+  surfaces and edges retain their own geometry. Paint foreground contours AFTER
+  the cell group, not underneath an opaque partition. Use equal reference wholes,
   equal partitions, exact shaded proportions and enough wholes for improper
   fractions. Never substitute numerator/denominator counts of unrelated objects
   for an area/length fraction. A continuous model must remain continuous.

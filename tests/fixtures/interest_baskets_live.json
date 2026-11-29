@@ -1,0 +1,42 @@
+{
+  "show_visual": true,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"basketW=62;basketH=42;handleH=18;gap=18\" data-math-constraints=\"[]\"><rect x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#fffaf0\"/><g id=\"heading\" data-scene-object=\"fixed\"><text x=\"360\" y=\" thirty\" data-label-kind=\"fixed\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"22\" fill=\"#263238\" stroke=\"none\">25 items split in a 2:3 ratio</text><text x=\"360\" y=\" sixty\" data-label-kind=\"fixed\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"15\" fill=\"#455a64\" stroke=\"none\">Each basket represents the same unknown number of items.</text></g><g id=\"ratioRows\"><g id=\"rowA\" data-scene-object=\"translate\"><text x=\"38\" y=\"126\" data-label-kind=\"outside\" data-label-owner=\"rowA\" font-family=\"Arial\" font-size=\"16\" fill=\"#7b1fa2\" stroke=\"none\">First part: 2 ratio parts</text><g id=\"basketA1\"><path d=\"M110 105 Q131 78 152 105\" fill=\"none\" stroke=\"#7b1fa2\" stroke-width=\"5\"/><rect x=\"100\" y=\"105\" width=\"62\" height=\"42\" rx=\"8\" fill=\"#ce93d8\" stroke=\"#7b1fa2\" stroke-width=\"2\"/><path d=\"M106 120 H156\" stroke=\"#7b1fa2\" stroke-width=\"2\"/></g><g id=\"basketA2\"><path d=\"M180 105 Q201 78 222 105\" fill=\"none\" stroke=\"#7b1fa2\" stroke-width=\"5\"/><rect x=\"170\" y=\"105\" width=\"62\" height=\"42\" rx=\"8\" fill=\"#ce93d8\" stroke=\"#7b1fa2\" stroke-width=\"2\"/><path d=\"M176 120 H226\" stroke=\"#7b1fa2\" stroke-width=\"2\"/></g></g><g id=\"rowB\" data-scene-object=\"translate\"><text x=\"38\" y=\"236\" data-label-kind=\"outside\" data-label-owner=\"rowB\" font-family=\"Arial\" font-size=\"16\" fill=\"#1565c0\" stroke=\"none\">Second part: 3 ratio parts</text><g id=\"basketB1\"><path d=\"M110 215 Q131 188 152 215\" fill=\"none\" stroke=\"#1565c0\" stroke-width=\"5\"/><rect x=\"100\" y=\"215\" width=\"62\" height=\"42\" rx=\"8\" fill=\"#90caf9\" stroke=\"#1565c0\" stroke-width=\"2\"/><path d=\"M106 230 H156\" stroke=\"#1565c0\" stroke-width=\"2\"/></g><g id=\"basketB2\"><path d=\"M180 215 Q201 188 222 215\" fill=\"none\" stroke=\"#1565c0\" stroke-width=\"5\"/><rect x=\"170\" y=\"215\" width=\"62\" height=\"42\" rx=\"8\" fill=\"#90caf9\" stroke=\"#1565c0\" stroke-width=\"2\"/><path d=\"M176 230 H226\" stroke=\"#1565c0\" stroke-width=\"2\"/></g><g id=\"basketB3\"><path d=\"M250 215 Q271 188 292 215\" fill=\"none\" stroke=\"#1565c0\" stroke-width=\"5\"/><rect x=\"240\" y=\"215\" width=\"62\" height=\"42\" rx=\"8\" fill=\"#90caf9\" stroke=\"#1565c0\" stroke-width=\"2\"/><path d=\"M246 230 H296\" stroke=\"#1565c0\" stroke-width=\"2\"/></g></g></g><g id=\"totalBox\" data-scene-object=\"translate\"><rect x=\"420\" y=\"125\" width=\"220\" height=\"100\" rx=\"15\" fill=\"#fff3cd\" stroke=\"#f9a825\" stroke-width=\"3\"/><text x=\"530\" y=\"165\" data-label-kind=\"inside\" data-label-owner=\"totalBox\" font-family=\"Arial\" font-size=\"20\" text-anchor=\"middle\" fill=\"#6d4c41\" stroke=\"none\">Total: 25 items</text><text x=\"530\" y=\"195\" data-label-kind=\"inside\" data-label-owner=\"totalBox\" font-family=\"Arial\" font-size=\"15\" text-anchor=\"middle\" fill=\"#6d4c41\" stroke=\"none\">equal items per basket</text></g></svg>",
+  "scene_layout": {
+    "version": 2
+  },
+  "example": {
+    "scope": "current_problem",
+    "text": {
+      "en": "In this picture, each basket stands for the same unknown number of items. The two groups show 2 ratio parts for the first kind of item and 3 ratio parts for the second kind of item. The total is 25 items, but the number of items in one basket still needs to be found.",
+      "es": "",
+      "zh": ""
+    }
+  },
+  "local_geometry": [
+    {
+      "kind": "ratio_tape",
+      "target_id": "ratioRows",
+      "x": 100,
+      "y": 105,
+      "comparison_id": "ratio_parts",
+      "unit_width": 62,
+      "height": 42,
+      "gap": 8,
+      "row_target_ids": [
+        "rowA",
+        "rowB"
+      ],
+      "rows": [
+        {
+          "count": 2,
+          "fill": "#ce93d8"
+        },
+        {
+          "count": 3,
+          "fill": "#90caf9"
+        }
+      ]
+    }
+  ],
+  "reference_transforms": null
+}

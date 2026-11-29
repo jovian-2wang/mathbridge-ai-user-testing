@@ -220,14 +220,28 @@ def lower_scene(svg, value, descriptors):
             if tag(n) in HIDDEN:return True
             n=parents.get(n)
         return False
+    # A text-only authored group is one annotation block. Keep its structural
+    # identity instead of inventing an independent fixed object for each line.
+    # Explicit scene containers retain the legacy disconnected-title contract;
+    # data-label-kind on a group explicitly declares a single text block.
+    for group in list(root.iter()):
+        if tag(group)!='g' or excluded(group) or group.get('data-scene-object') or group.get('data-label-kind'):continue
+        nodes=list(group.iter())
+        if any(tag(n) not in {'g','text','tspan','title','desc'} for n in nodes):continue
+        texts=[n for n in nodes if tag(n)=='text']
+        if texts and all(n.get('data-label-kind','fixed')=='fixed' for n in texts):
+            group.set('data-label-kind','fixed')
     # Disconnected, immovable annotations do not occupy the empty rectangle
     # between them. Preserve their common style/transform container, but expose
     # each text unit as a fixed object to the unchanged browser layout contract.
     annotation_containers=set()
     for group in list(root.iter()):
-        if tag(group)!='g' or group.get('data-scene-object')!='fixed':continue
+        if tag(group)!='g' or group.get('data-scene-object')!='fixed' or group.get('data-label-kind'):continue
         if any(tag(n) not in {'g','text','tspan','title','desc'} for n in group.iter()):continue
         units=[n for n in group if tag(n) in {'text','g'} and any(tag(e)=='text' for e in n.iter())]
+        if units and all(tag(n)=='text' and n.get('data-label-kind','fixed')=='fixed' for n in units):
+            group.set('data-label-kind','fixed')
+            continue
         if len(units)<2:continue
         annotation_containers.add(identity(group))
         group.attrib.pop('data-scene-object')
@@ -344,8 +358,8 @@ def lower_scene(svg, value, descriptors):
                 raise ValueError('each fraction row needs one authored frame')
             for owner,frame_id in zip(row_nodes,frame_ids):
                 frame=ids.get(frame_id)
-                if frame is None or tag(frame)!='rect' or frame in set(owner.iter()):
-                    raise ValueError('fraction frame must be a read-only rectangle outside its construction scope')
+                if frame is None or tag(frame)!='rect':
+                    raise ValueError('fraction frame must identify an authored read-only rectangle')
                 if object_of(frame) is not object_of(owner):
                     raise ValueError('fraction frame and construction must share their scene object')
         candidates=[n for n in target if tag(n) in SHAPES] if target is not None else []
@@ -368,7 +382,22 @@ def lower_scene(svg, value, descriptors):
                     (tag(n)=='line' and min(float(n.get('y1')),float(n.get('y2')))==y)])
             if set(n for group in grouped for n in group)!=set(candidates):
                 raise ValueError('fraction geometry has no declared row')
-        for i,(owner,members) in enumerate(zip(row_nodes,grouped)):
+        row_units=[[n for n in owner if tag(n)=='g' and any(tag(e) in SHAPES for e in n.iter())] for owner in row_nodes]
+        for i,(owner,members,units) in enumerate(zip(row_nodes,grouped,row_units)):
+            if frame_ids is not None:
+                # Read-only frame ownership does not depend on whether it is
+                # authored beside the row group or as one of its children.
+                members=[n for n in members if n.get('id') not in frame_ids]
+            if units:
+                # Existing compound units already own their drawing. A ratio
+                # count consumes those units; it cannot create a second tape
+                # because there are no direct plain-cell construction members.
+                if kind!='ratio_tape' or members or type(rows[i].get('count')) is not int or len(units)!=rows[i]['count']:
+                    raise ValueError('collection construction cannot overwrite or duplicate authored compound units')
+                collections.append({'kind':'ratio_tape','target_id':identity(owner),
+                    '_coordinate_role':'validate_collection','_unit_ids':[identity(n) for n in units],
+                    '_count':rows[i]['count']})
+                continue
             if any(tag(n) not in ({'circle'} if kind=='count_circles' else {'rect','line'}) for n in members):
                 raise ValueError('collection contains unrelated geometry')
             scope=ET.Element(NS+'g');scope_id=identity(scope)

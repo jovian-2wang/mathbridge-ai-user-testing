@@ -159,3 +159,55 @@ def test_fraction_completion_reads_the_authored_frame_and_retains_subject_contou
         assert all(float(c.get('width'))==width/5 and float(c.get('height'))==height for c in cells)
         assert ET.tostring(root.find('.//*[@id="contour"]'))==ET.tostring(ET.fromstring(svg).find('.//*[@id="contour"]'))
         assert float(root.find('.//*[@id="frame"]').get('width'))==width
+
+
+def test_live_nested_ratio_units_are_counted_without_adding_another_tape():
+    from copy import deepcopy
+    payload=json.loads((Path(__file__).parent/'fixtures/interest_baskets_live.json').read_text())
+    with patch('ai.visuals.visual_planner.record_svg_stages'), \
+            patch('langchain_openai.ChatOpenAI.invoke',side_effect=AssertionError('No extra call')):
+        result=validate_visual_candidate(payload)
+        invalid=deepcopy(payload);invalid['local_geometry'][0]['rows'][1]['count']=4
+        rejected=validate_visual_candidate(invalid)
+    assert result['needs_visual'],result
+    source=ET.fromstring(payload['svg']);root=ET.fromstring(result['visual_data']['svg'])
+    for group in ('rowA','rowB'):
+        old=source.find(f'.//*[@id="{group}"]');new=root.find(f'.//*[@id="{group}"]')
+        assert len(new.findall('.//{*}rect'))==len(old.findall('.//{*}rect'))
+        for before,after in zip(old.findall('.//{*}rect'),new.findall('.//{*}rect')):
+            assert before.attrib==after.attrib
+        assert not new.findall('{*}rect')
+    assert not rejected['needs_visual']
+
+
+def test_authored_multiline_heading_retains_one_annotation_owner():
+    from ai.visuals.scene_contract import lower_scene
+    svg='''<svg><g id="heading"><text x="24" y="30" font-size="22">Title</text>
+    <text x="24" y="55" font-size="16">Subtitle</text></g>
+    <g id="drawing" data-scene-object="translate"><circle cx="100" cy="150" r="20"/></g></svg>'''
+    lowered,scene,_=lower_scene(svg,{'version':2},[])
+    assert len(scene['objects'])==2
+    assert len(scene['labels'])==1
+    assert scene['labels'][0]['target_id']=='heading'
+    root=ET.fromstring(lowered)
+    assert [n.get('y') for n in root.find('.//*[@id="heading"]').iter() if n.tag.endswith('text')]==['30','55']
+    _,explicit,_=lower_scene(svg.replace('id="heading"','id="heading" data-scene-object="fixed"'),{'version':2},[])
+    assert len(explicit['objects'])==2 and len(explicit['labels'])==1
+
+
+def test_live_example_and_original_keep_their_nested_read_frames():
+    from ai.hints.tutor_chain import _normalize_tutor_visual_candidate
+    payload=json.loads((Path(__file__).parent/'fixtures/interest_cakes_live.json').read_text())
+    with patch('ai.visuals.visual_planner.record_svg_stages'), \
+            patch('langchain_openai.ChatOpenAI.invoke',side_effect=AssertionError('No extra call')):
+        result=validate_visual_candidate(_normalize_tutor_visual_candidate(payload))
+    assert result['needs_visual'],result
+    root=ET.fromstring(result['visual_data']['svg'])
+    for key,n,d in [('current',3,5),('example',1,2)]:
+        frame=root.find(f'.//*[@id="{key}_frame_a"]')
+        assert (float(frame.get('width')),float(frame.get('height')))==(260,90)
+        row=root.find(f'.//*[@id="{key}_row_a"]')
+        cells=row.findall('./{*}g/{*}rect')
+        assert len(cells)==d
+        assert sum(c.get('fill')!='#FFFFFF' for c in cells)==n
+        assert root.find(f'.//*[@id="{key}_cake_a"]/{{*}}path') is not None

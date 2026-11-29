@@ -27,6 +27,8 @@ headings/captions or a genuinely immovable frame, not the initial position of
 a shape whose final geometry depends on constraints. Put headings in a
 separate fixed group. Nested geometry-only groups are allowed; scene objects
 must not nest. Layout may translate a whole object but never individual points.
+For a multi-line heading use one text-only <g data-label-kind="fixed"> block,
+so its lines retain their authored grouping. Separate headings use separate blocks.
 Only a whole-canvas background and defs may sit outside scene objects.
 If distinct objects deliberately overlap, declare data-overlap-with="other_id".
 Declare EVERY text's role DIRECTLY on its <text>:
@@ -356,7 +358,10 @@ def complete_scene_geometry(svg, descriptors, complete_local, diagnostics):
         members=set(node.iter())|{ids[k] for k in d.get('_write_ids',[])};role=d.get('_coordinate_role')
         boundary=ids.get(d.get('_boundary_id'))
         read_ids=set(d.get('_read_ids',[]))
-        if d.get('kind')=='number_line_ticks':
+        if role=='validate_collection':
+            members=set();read_ids=set(d['_unit_ids'])
+            kind='validate_collection';task_key='collection:'+key
+        elif d.get('kind')=='number_line_ticks':
             members=set();read_ids={key}|{t['tick_id'] for t in d.get('ticks',[])}
             kind='validate_ticks';task_key='frame:'+key
         else:
@@ -426,6 +431,14 @@ def complete_scene_geometry(svg, descriptors, complete_local, diagnostics):
         if task['kind']=='arithmetic':
             result,ds=apply_arithmetic(result,target_ids={key});diagnostics.extend(ds)
             if any(d.get('status')=='skipped' for d in ds):raise ValueError('coordinate binding could not be evaluated')
+        elif task['kind']=='validate_collection':
+            actual=ET.fromstring(result);actual_ids={n.get('id'):n for n in actual.iter() if n.get('id')}
+            for d in task['descriptors']:
+                owner=actual_ids[d['target_id']]
+                units=[n for n in owner if n.get('id') in d['_unit_ids']]
+                if len(units)!=d['_count']:raise ValueError('authored collection count changed')
+                diagnostics.append({'kind':'ratio_tape','target_id':d['target_id'],
+                                    'status':'validated','reason':'authored_compound_units','count':len(units)})
         elif task['kind']=='validate_ticks':
             for d in task['descriptors']:diagnostics.append(validate_tick_frame(result,d))
         elif task['kind']=='relation':

@@ -1,0 +1,71 @@
+{
+  "show_visual": true,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"cakeW=260;cakeH=90\"><g id=\"current_problem_region\" data-scene-object=\"translate\"><text x=\"30\" y=\"205\" data-label-kind=\"fixed\">Original problem</text><g id=\"current_cake_a\" data-scene-object=\"translate\"><rect x=\"45\" y=\"225\" width=\"260\" height=\"90\" rx=\"12\" fill=\"#f7c98b\" stroke=\"#8b4a2b\" stroke-width=\"3\"/><path d=\"M45 235 Q80 215 115 235 T185 235 T255 235 T305 235\" fill=\"none\" stroke=\"#fff1c1\" stroke-width=\"8\"/><g id=\"current_row_a\"><rect id=\"current_frame_a\" x=\"45\" y=\"225\" width=\"260\" height=\"90\" fill=\"none\" stroke=\"#8b4a2b\" stroke-width=\"2\"/><rect x=\"45\" y=\"225\" width=\"52\" height=\"90\" fill=\"#ef767a\" stroke=\"#ffffff\" stroke-width=\"2\"/><rect x=\"97\" y=\"225\" width=\"52\" height=\"90\" fill=\"#ef767a\" stroke=\"#ffffff\" stroke-width=\"2\"/><rect x=\"149\" y=\"225\" width=\"52\" height=\"90\" fill=\"#ef767a\" stroke=\"#ffffff\" stroke-width=\"2\"/><rect x=\"201\" y=\"225\" width=\"52\" height=\"90\" fill=\"#f7c98b\" stroke=\"#ffffff\" stroke-width=\"2\"/><rect x=\"253\" y=\"225\" width=\"52\" height=\"90\" fill=\"#f7c98b\" stroke=\"#ffffff\" stroke-width=\"2\"/></g><text x=\"145\" y=\"345\" data-label-kind=\"outside\" data-label-owner=\"current_row_a\">3/5</text></g><g id=\"current_cake_b\" data-scene-object=\"translate\"><rect x=\"375\" y=\"225\" width=\"260\" height=\"90\" rx=\"12\" fill=\"#f7c98b\" stroke=\"#8b4a2b\" stroke-width=\"3\"/><path d=\"M375 235 Q410 215 445 235 T515 235 T585 235 T635 235\" fill=\"none\" stroke=\"#fff1c1\" stroke-width=\"8\"/><g id=\"current_row_b\"><rect id=\"current_frame_b\" x=\"375\" y=\"225\" width=\"260\" height=\"90\" fill=\"none\" stroke=\"#8b4a2b\" stroke-width=\"2\"/><rect x=\"375\" y=\"225\" width=\"86.6667\" height=\"90\" fill=\"#61a8d8\" stroke=\"#ffffff\" stroke-width=\"2\"/><rect x=\"461.6667\" y=\"225\" width=\"86.6667\" height=\"90\" fill=\"#61a8d8\" stroke=\"#ffffff\" stroke-width=\"2\"/><rect x=\"548.3333\" y=\"225\" width=\"86.6667\" height=\"90\" fill=\"#f7c98b\" stroke=\"#ffffff\" stroke-width=\"2\"/></g><text x=\"490\" y=\"345\" data-label-kind=\"outside\" data-label-owner=\"current_row_b\">2/3</text></g></g></svg>",
+  "scene_layout": {
+    "version": 2
+  },
+  "example": {
+    "scope": "teaching_example",
+    "text": {
+      "en": "For a simpler example, imagine two same-sized cakes showing 1/2 and 1/4. The cakes are split into equal pieces within each cake, so the picture lets you think about the amount of cake rather than just the digits.",
+      "es": "",
+      "zh": ""
+    },
+    "svg": "<g id=\"teaching_example_region\" data-scene-object=\"translate\"><text x=\"30\" y=\"28\" data-label-kind=\"fixed\">Simpler cake example</text><g id=\"example_cake_a\" data-scene-object=\"translate\"><rect x=\"45\" y=\"55\" width=\"260\" height=\"90\" rx=\"12\" fill=\"#f7c98b\" stroke=\"#8b4a2b\" stroke-width=\"3\"/><path d=\"M45 65 Q80 45 115 65 T185 65 T255 65 T305 65\" fill=\"none\" stroke=\"#fff1c1\" stroke-width=\"8\"/><g id=\"example_row_a\"><rect id=\"example_frame_a\" x=\"45\" y=\"55\" width=\"260\" height=\"90\" fill=\"none\" stroke=\"#8b4a2b\" stroke-width=\"2\"/><rect x=\"45\" y=\"55\" width=\"130\" height=\"90\" fill=\"#f28e8e\" stroke=\"#ffffff\" stroke-width=\"2\"/><rect x=\"175\" y=\"55\" width=\"130\" height=\"90\" fill=\"#f7c98b\" stroke=\"#ffffff\" stroke-width=\"2\"/></g><text x=\"125\" y=\"170\" data-label-kind=\"outside\" data-label-owner=\"example_row_a\">1/2</text></g><g id=\"example_cake_b\" data-scene-object=\"translate\"><rect x=\"375\" y=\"55\" width=\"260\" height=\"90\" rx=\"12\" fill=\"#f7c98b\" stroke=\"#8b4a2b\" stroke-width=\"3\"/><path d=\"M375 65 Q410 45 445 65 T515 65 T585 65 T635 65\" fill=\"none\" stroke=\"#fff1c1\" stroke-width=\"8\"/><g id=\"example_row_b\"><rect id=\"example_frame_b\" x=\"375\" y=\"55\" width=\"260\" height=\"90\" fill=\"none\" stroke=\"#8b4a2b\" stroke-width=\"2\"/><rect x=\"375\" y=\"55\" width=\"65\" height=\"90\" fill=\"#78b7e8\" stroke=\"#ffffff\" stroke-width=\"2\"/><rect x=\"440\" y=\"55\" width=\"65\" height=\"90\" fill=\"#f7c98b\" stroke=\"#ffffff\" stroke-width=\"2\"/><rect x=\"505\" y=\"55\" width=\"65\" height=\"90\" fill=\"#f7c98b\" stroke=\"#ffffff\" stroke-width=\"2\"/><rect x=\"570\" y=\"55\" width=\"65\" height=\"90\" fill=\"#f7c98b\" stroke=\"#ffffff\" stroke-width=\"2\"/></g><text x=\"485\" y=\"170\" data-label-kind=\"outside\" data-label-owner=\"example_row_b\">1/4</text></g></g>"
+  },
+  "local_geometry": [
+    {
+      "kind": "fraction_bars",
+      "target_id": "current_problem_region",
+      "comparison_id": "cake_comparison",
+      "whole_gap": 70,
+      "row_target_ids": [
+        "current_row_a",
+        "current_row_b"
+      ],
+      "frame_ids": [
+        "current_frame_a",
+        "current_frame_b"
+      ],
+      "bars": [
+        {
+          "numerator": 3,
+          "denominator": 5,
+          "fill": "#ef767a"
+        },
+        {
+          "numerator": 2,
+          "denominator": 3,
+          "fill": "#61a8d8"
+        }
+      ]
+    },
+    {
+      "kind": "fraction_bars",
+      "target_id": "teaching_example_region",
+      "comparison_id": "example_comparison",
+      "whole_gap": 70,
+      "row_target_ids": [
+        "example_row_a",
+        "example_row_b"
+      ],
+      "frame_ids": [
+        "example_frame_a",
+        "example_frame_b"
+      ],
+      "bars": [
+        {
+          "numerator": 1,
+          "denominator": 2,
+          "fill": "#f28e8e"
+        },
+        {
+          "numerator": 1,
+          "denominator": 4,
+          "fill": "#78b7e8"
+        }
+      ]
+    }
+  ],
+  "reference_transforms": null
+}
