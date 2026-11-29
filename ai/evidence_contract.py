@@ -471,7 +471,7 @@ def _labelled_submission(text, parts, report):
     return updates
 
 
-def free_attempt_state(problem, previous, report, student_text, *, opening=False, solved=False):
+def free_attempt_state(problem, previous, report, student_text, *, opening=False, solved=False, step_validation=None):
     """Merge evidence from this submission only. Earlier replies remain immutable."""
     previous = previous if isinstance(previous, dict) and previous.get("problem") == problem else {}
     report = report if isinstance(report, dict) else {}
@@ -515,6 +515,11 @@ def free_attempt_state(problem, previous, report, student_text, *, opening=False
         if not i:
             return state, "clarify"
         verdict = report.get("step_verdict")
+        # The local scaffold checker reads one numeric value. Its verdict owns
+        # a bare reply to that step, never a worked explanation or an explicit
+        # submission to the original question. Resolve scope before verdict.
+        if bare and isinstance(step_validation,dict) and step_validation.get('handled'):
+            verdict = 'correct' if step_validation.get('correct') else 'incorrect'
         state["step_status"] = verdict if verdict in ("correct", "incorrect") else "uncertain"
         pending = parts[i-1]["status"] != "correct"
         state["focus"] = {"kind": "part", "part": i} if pending else {}

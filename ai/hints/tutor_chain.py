@@ -2957,15 +2957,14 @@ def get_tutor_response_payload_with_context(
     elif isinstance(free_grading, dict) and textbook_problem_text and payload.get("subject_domain") == "math":
         report = payload.pop("free_turn", {}) or {}
         tutor_report = report
-        if (scaffold_validation or {}).get("handled") and free_grading.get("previous", {}).get("focus", {}).get("kind") == "step":
-            report = {**report, "action": "step", "step_verdict": "correct" if scaffold_validation["correct"] else "incorrect"}
-        elif instructional_support_requested or student_intent_override in _INSTRUCTIONAL_SUPPORT_INTENTS:
+        if instructional_support_requested or student_intent_override in _INSTRUCTIONAL_SUPPORT_INTENTS:
             report = {**report, "action": "help"}
         elif not report.get("action") and intent in _INSTRUCTIONAL_SUPPORT_INTENTS:
             report = {**report, "action": "help"}
         grade, outcome = free_attempt_state(
             textbook_problem_text, free_grading.get("previous"), report, raw_course_answer,
             opening=free_grading.get("opening", False), solved=free_grading.get("solved", False),
+            step_validation=scaffold_validation,
         )
         payload["free_grade_state"] = grade
         payload["free_grade_outcome"] = outcome
@@ -2992,6 +2991,9 @@ def get_tutor_response_payload_with_context(
         print("[FREE_PROBLEM_GRADE]", json.dumps({
             "outcome": outcome, "statuses": [p["status"] for p in grade["parts"]],
             "next_focus": grade["focus"],
+            "reported_action": tutor_report.get("action"),
+            "final_reference_grounded": bool(tutor_report.get("final_target_quote") and tutor_report["final_target_quote"] in raw_course_answer),
+            "local_scaffold_handled": bool((scaffold_validation or {}).get("handled")),
         }), flush=True)
 
     # Free problems use the same Tutor response, scoped to the displayed problem.

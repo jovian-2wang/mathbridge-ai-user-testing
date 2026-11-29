@@ -235,6 +235,30 @@ class GeometryOwnershipTests(unittest.TestCase):
 
 
 class FollowupTests(unittest.TestCase):
+    def test_scaffold_number_does_not_override_an_explicit_original_answer(self):
+        problem='A ratio is 4 to 3 and the total is 35. Find both quantities.'
+        previous={'problem':problem,'parts':[{'prompt':problem,'status':'missing','literal_task':False}],
+                  'focus':{'kind':'step','part':1}}
+        text='4 + 3 = 7 units. The first quantity is 20 and the second is 15.'
+        report={'action':'answer','final_target_quote':'The first quantity',
+                'updates':[{'part':1,'quote':'The first quantity is 20 and the second is 15.','verdict':'correct'}]}
+        local={'handled':True,'correct':False,'student_value':4,'expected_value':7}
+        wire=json.dumps({'free_turn':report,'answer':{'explanation':{'en':'Both quantities satisfy the original ratio and total.'}},
+                         'visual_output':{},'student_intent':'answer_attempt','subject_domain':'math'})
+        with patch('ai.hints.tutor_chain.ChatOpenAI') as model, patch('ai.hints.tutor_chain.textbook_hint_references',return_value=[]):
+            model.return_value.invoke.return_value=Mock(content=wire,response_metadata={})
+            payload,_=get_tutor_response_payload_with_context(text,[],response_language='English',
+                current_problem_text=problem,support_request_context={'free_grading':{'previous':previous}},
+                scaffold_validation=local)
+            model.return_value.invoke.assert_called_once()
+        self.assertEqual(payload['free_grade_outcome'],'complete')
+        self.assertTrue(payload['turn_complete'])
+        report={'action':'step','step_verdict':'correct'}
+        state,outcome=free_attempt_state(problem,previous,report,'4 plus 3 gives 7 units.',step_validation=local)
+        self.assertEqual(outcome,'step');self.assertEqual(state['step_status'],'correct')
+        state,outcome=free_attempt_state(problem,previous,report,'4',step_validation=local)
+        self.assertEqual(outcome,'step');self.assertEqual(state['step_status'],'incorrect')
+
     def test_correct_intermediate_step_keeps_next_teaching_and_then_completes(self):
         problem='A pattern has 4 low beats for every 3 high beats and 35 beats altogether. Find the low beats.'
         previous={'problem':problem,'parts':[{'prompt':problem,'status':'missing','literal_task':False}],
