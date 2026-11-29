@@ -43,3 +43,22 @@ def test_internal_references_preserve_identity_without_leaving_broken_attributes
     assert root.find('.//{*}image').get('href') is None
     assert root.find('.//{*}a').get('href') is None
     assert ET.tostring(ET.fromstring(_clean_svg(cleaned))) == ET.tostring(root)
+
+
+def test_subject_features_follow_local_prototype_identity_not_labels_or_other_objects():
+    import copy
+    payload = json.loads((Path(__file__).parent / 'fixtures/interest_muffin_live.json').read_text())
+    root = ET.fromstring(payload['svg'])
+    root.find('.//*[@id="m1"]/{*}path').set('id', 'subject-contour')
+    payload['svg'] = ET.tostring(root, encoding='unicode')
+    payload['scene_subjects'] = [{'scope': 'current_problem', 'name': 'authored subject',
+                                  'group_id': 'm2', 'features': [
+                                      {'id': 'subject-contour', 'description': 'recognizable contour'}]}]
+    with patch('ai.visuals.visual_planner.record_svg_stages'), contextlib.redirect_stdout(io.StringIO()):
+        assert validate_visual_candidate(payload)['needs_visual']
+        missing = copy.deepcopy(payload)
+        missing['scene_subjects'][0]['features'][0]['id'] = 'missing-feature'
+        assert not validate_visual_candidate(missing)['needs_visual']
+        unrelated = copy.deepcopy(payload)
+        unrelated['scene_subjects'][0]['group_id'] = 'heading'
+        assert not validate_visual_candidate(unrelated)['needs_visual']

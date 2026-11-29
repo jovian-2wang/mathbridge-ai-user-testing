@@ -1947,6 +1947,39 @@ def validate_visual_candidate(
         return normalized
 
     svg = str((normalized.get("visual_data") or {}).get("svg") or "")
+    # Bind concrete subject identity to its authored geometry before layout.
+    # This validates membership only; it does not invent icons, infer topics,
+    # move objects or claim to judge visual recognizability.
+    subjects = payload.get('scene_subjects')
+    if subjects:
+        try:
+            root = ElementTree.fromstring(svg)
+            nodes = {n.get('id'): n for n in root.iter() if n.get('id')}
+            drawable = {'path', 'line', 'rect', 'circle', 'ellipse', 'polygon', 'polyline'}
+            def members(node, seen):
+                if node in seen:
+                    return set()
+                seen = seen | {node}
+                result = {node}
+                for child in node:
+                    result.update(members(child, seen))
+                if node.tag.rsplit('}', 1)[-1] == 'use':
+                    target = nodes.get(node.get('href', '').removeprefix('#'))
+                    if target is not None:
+                        result.update(members(target, seen))
+                return result
+            for subject in subjects:
+                owner = nodes.get(subject['group_id'])
+                if owner is None or owner.tag.rsplit('}', 1)[-1] != 'g':
+                    raise ValueError('subject group is missing')
+                owned = members(owner, set())
+                for feature in subject['features']:
+                    part = nodes.get(feature['id'])
+                    if part not in owned or part.tag.rsplit('}', 1)[-1] not in drawable:
+                        raise ValueError('subject feature has no owned visible geometry')
+        except (ValueError, TypeError, KeyError, ElementTree.ParseError) as exc:
+            return {**_safe_no_visual('Scene subject ownership: ' + str(exc)),
+                    'geometry_rejected': True, 'failure_kind': 'handoff'}
     normalized_svg = svg
     diagnostics = []
     descriptors = payload.get("local_geometry") or []
