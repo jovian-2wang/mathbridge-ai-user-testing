@@ -405,3 +405,19 @@ def test_live_fraction_surface_preserves_subject_contours_and_completes_all_scop
         assert len(cells)==d and sum(c.get('fill').lower()==fill for c in cells)==n
         assert all(c.get('fill').lower() in {fill,'#ffd166'} for c in cells)
         assert abs(sum(float(c.get('width')) for c in cells)-72)<.001
+
+
+def test_fraction_grid_reconciles_rounding_within_owned_envelope_only():
+    svg='''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360"><g id="whole" data-scene-object="translate"><g id="cells" data-countable-grid="true"><rect x="560" y="70" width="43.333" height="58" fill="#9ed8a5"/><rect x="603.333" y="70" width="43.333" height="58" fill="#9ed8a5"/><rect x="646.666" y="70" width="43.334" height="58" fill="#fff4d6"/></g></g></svg>'''
+    payload={'show_visual':True,'svg':svg,'scene_layout':{'version':2},'local_geometry':[
+        {'kind':'fraction_grid','target_id':'cells','numerator':2,'denominator':3,'rows':1,'columns':3,
+         'fill':'#9ed8a5','empty_fill':'#fff4d6','cell_ids':[]}]}
+    with patch('ai.visuals.visual_planner.record_svg_stages'):
+        result=validate_visual_candidate(payload)
+        invalid=validate_visual_candidate({**payload,'svg':svg.replace('width="43.334"','width="43.8"')})
+    assert result['needs_visual'],result
+    cells=ET.fromstring(result['visual_data']['svg']).findall('.//{*}rect')
+    assert len({c.get('width') for c in cells})==1
+    assert abs(sum(float(c.get('width')) for c in cells)-130)<1e-9
+    assert sum(c.get('fill')=='#9ed8a5' for c in cells)==2
+    assert not invalid['needs_visual']

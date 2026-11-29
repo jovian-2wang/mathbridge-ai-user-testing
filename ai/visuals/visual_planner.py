@@ -1149,10 +1149,18 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_ow
                 # from a missing/wrong ID list or a wrong row/column count.
                 xs=sorted(set(b[0] for b in boxes)); ys=sorted(set(b[1] for b in boxes))
                 cw,ch=boxes[0][2:]
+                # Decimal SVG coordinates can round a repeating cell width and
+                # compensate in the final cell. Accept only subpixel numerical
+                # precision differences, then let this same owned constructor
+                # rebuild an exact lattice from the observed whole envelope.
+                exact_lattice=(all(math.isclose(b[2],cw) and math.isclose(b[3],ch) for b in boxes)
+                    and all(math.isclose(b-a,cw) for a,b in zip(xs,xs[1:]))
+                    and all(math.isclose(b-a,ch) for a,b in zip(ys,ys[1:])))
+                def lattice_close(a,b):return math.isclose(a,b,rel_tol=1e-4,abs_tol=1e-6) and abs(a-b)<=.01
                 if (len(boxes)!=len(xs)*len(ys) or len(set((b[0],b[1]) for b in boxes))!=len(boxes)
-                    or any(not math.isclose(b[2],cw) or not math.isclose(b[3],ch) for b in boxes)
-                    or any(not math.isclose(b-a,cw) for a,b in zip(xs,xs[1:]))
-                    or any(not math.isclose(b-a,ch) for a,b in zip(ys,ys[1:]))):
+                    or any(not lattice_close(b[2],cw) or not lattice_close(b[3],ch) for b in boxes)
+                    or any(not lattice_close(b-a,cw) for a,b in zip(xs,xs[1:]))
+                    or any(not lattice_close(b-a,ch) for a,b in zip(ys,ys[1:]))):
                     raise ValueError('ambiguous_grid_geometry')
                 cells_changed = False
                 if kind == 'fraction_grid':
@@ -1185,7 +1193,7 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_ow
                     paints = [grid_color(el.get('fill', 'black')) for el in cells]
                     # A correct bar and a correct multi-row grid may have the same
                     # area fraction. Keep the actual layout when all units agree.
-                    if (len(cells) != total or
+                    if (not exact_lattice or len(cells) != total or
                         paints.count(fill.lower()) != shaded or paints.count(empty.lower()) != total-shaded):
                         cw=(right-x)/columns; ch=(bottom-y)/rows
                         rebuilt=[]
