@@ -43,4 +43,3 @@ def test_internal_references_preserve_identity_without_leaving_broken_attributes
     assert root.find('.//{*}image').get('href') is None
     assert root.find('.//{*}a').get('href') is None
     assert ET.tostring(ET.fromstring(_clean_svg(cleaned))) == ET.tostring(root)
-
