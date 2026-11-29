@@ -468,6 +468,97 @@ def _repair_text_coordinate_words(svg: str) -> str:
     return re.sub(r"<(?:text|line)\b[^>]*>", repair_tag, svg)
 
 
+def _inline_local_svg_uses(svg: str) -> str:
+    """Resolve native SVG references for the existing explicit-shape layout.
+
+    This preserves each authored instance and its transform. It neither creates
+    missing instances nor infers a subject/count from a title or problem text.
+    """
+    if not re.search(r'<use\b', svg):
+        return svg
+    import copy
+    import math
+    try:
+        root = ElementTree.fromstring(svg)
+    except ElementTree.ParseError:
+        return svg  # Keep the existing parser's precise rejection diagnostic.
+    nodes = {n.get('id'): n for n in root.iter() if n.get('id')}
+    used_ids = set(nodes)
+    serial = 0
+    references = 0
+    namespace = '{http://www.w3.org/2000/svg}'
+    supported = {'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline', 'text'}
+    def visit(parent, ancestors):
+        nonlocal serial, references
+        for index, child in enumerate(list(parent)):
+            if child.tag.rsplit('}', 1)[-1] != 'use':
+                visit(child, ancestors)
+                continue
+            reference = child.get('href', '')
+            if not reference:
+                # An external href has already been removed by security cleanup.
+                parent.remove(child)
+                continue
+            key = reference.removeprefix('#')
+            references += 1
+            if references > 1024:
+                raise ValueError('local SVG reference expansion exceeds drawing limit')
+            source = nodes.get(key)
+            if not reference.startswith('#') or source is None or key in ancestors:
+                raise ValueError('invalid local SVG reference')
+            if source.tag.rsplit('}', 1)[-1] not in supported:
+                raise ValueError('unsupported local SVG reference viewport')
+            x, y = float(child.get('x', 0)), float(child.get('y', 0))
+            if not math.isfinite(x) or not math.isfinite(y) or any(child.get('data-math-'+a) for a in ('x','y')):
+                raise ValueError('unsupported local reference position')
+            clone = copy.deepcopy(source)
+            holder = ElementTree.Element(namespace+'g')
+            holder.append(clone)
+            visit(holder, ancestors | {key})
+            replacements = {}
+            for node in clone.iter():
+                old = node.get('id')
+                if old:
+                    serial += 1
+                    new = 'svg_local_' + str(serial)
+                    while new in used_ids:
+                        serial += 1
+                        new = 'svg_local_' + str(serial)
+                    used_ids.add(new)
+                    replacements[old] = new
+                    node.set('id', new)
+            for node in clone.iter():
+                for attr, value in list(node.attrib.items()):
+                    if attr == 'id':
+                        continue
+                    if value in replacements:
+                        node.set(attr, replacements[value])
+                    else:
+                        for old, new in replacements.items():
+                            value = value.replace('url(#'+old+')', 'url(#'+new+')')
+                            if attr.startswith('data-math-'):
+                                value = re.sub(r'(?<![\w.-])'+re.escape(old)+r'(?=\.)', new, value)
+                        node.set(attr, value)
+            attrs = {k:v for k,v in child.attrib.items() if k not in {'href','x','y','width','height','transform'}}
+            wrapper = ElementTree.Element(namespace+'g', attrs)
+            transform = child.get('transform', '')
+            if x or y:
+                transform = (transform + f' translate({x:.12g} {y:.12g})').strip()
+            if transform:
+                wrapper.set('transform', transform)
+            wrapper.append(clone)
+            wrapper.tail = child.tail
+            position = list(parent).index(child)
+            parent.remove(child)
+            parent.insert(position, wrapper)
+    try:
+        visit(root, set())
+    except (ValueError, TypeError, RecursionError):
+        return ''
+    ElementTree.register_namespace('', 'http://www.w3.org/2000/svg')
+    return ElementTree.tostring(root, encoding='unicode')
+
+
 def _clean_svg(svg: str) -> str:
     """
     Security cleanup and unambiguous text-coordinate syntax normalization.
@@ -578,7 +669,7 @@ def _clean_svg(svg: str) -> str:
             return tag
         return tag[:-1] + ' stroke="none">'
     svg = re.sub(r'<text\b[^>]*>', text_ink, svg, flags=re.IGNORECASE)
-    return _repair_text_coordinate_words(svg.strip())
+    return _inline_local_svg_uses(_repair_text_coordinate_words(svg.strip()))
 
 def _extract_svg_text_nodes(svg: str) -> list[dict]:
     nodes = []

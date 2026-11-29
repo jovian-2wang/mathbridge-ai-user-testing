@@ -1354,7 +1354,9 @@ objects with their mathematical quantities; a renamed abstract shape is not
 the requested object. Identify a requested analogy as such.
 
 Choose the teaching scene before writing the example or drawing its objects.
-Commit to it in visual_output.scene_subjects before emitting SVG or prose.
+Commit to it in visual_output.scene_subjects, then write matched_hint so its
+example subjects and quantities are fixed BEFORE emitting the SVG. Draw every
+scene described in that hint, including a separate example when present.
 Each subject records scope=current_problem|teaching_example, its concrete name,
 and features=[descriptions of its recognizable physical structure]. This is
 the semantic choice, not a second inventory of geometry or coordinates.
@@ -2411,10 +2413,12 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
             "name": string,
             "features": {**strings, "minItems": 1},
         })),
+        # The teaching example supplies the scene quantities before SVG is
+        # authored, so it cannot introduce an unpictured example afterward.
+        "matched_hint": ref("hint"),
         "scene_layout": scene_layout_schema(), "svg": string,
         **source_fields,
         "local_geometry": array({"anyOf": [ref(kind) for kind in local_kinds]}),
-        "matched_hint": ref("hint"),
         **{name: string for name in ("caption", "reason", "representation_type",
                                      "visual_variant_id", "visual_summary")},
         "reveals_answer": boolean, "visible_relations": strings,
