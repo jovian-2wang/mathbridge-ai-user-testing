@@ -1383,11 +1383,14 @@ from mathematical construction just because it illustrates an example. For
 fraction comparisons declare every row and its numerator/denominator; author
 equal-sized whole surfaces and physical boundaries within each comparison.
 No duplicate scene-role attributes are needed; membership follows the field.
-Each subject records scope=current_problem|teaching_example, its concrete name,
-recognition={activity,similar_object,structural_difference,structure_ids}, and
+Each subject records scope=current_problem|teaching_example, activity, its
+concrete name, recognition={similar_object,structural_difference,structure_ids}, and
 features=[descriptions of its recognizable physical structure]. Plan the
 physical subject BEFORE composing its mathematical subdivisions: activity says
-what a person actually does with it; similar_object names a DIFFERENT everyday
+what a person physically does in that interest, BEFORE selecting an object.
+Viewing, counting or comparing a mathematical picture is not that activity.
+Depict the functional parts used in the action and any interacting physical
+objects needed to make that action recognizable. Then similar_object names a DIFFERENT everyday
 object that could be confused with it; structural_difference identifies the
 functional connected parts that distinguish those uses. Fractions, partitions,
 shading, counts, words and colors cannot be that physical distinction.
@@ -2516,10 +2519,17 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         "show_visual": boolean,
         "scene_subjects": array(obj({
             "scope": {"type": "string", "enum": ["current_problem", "teaching_example"]},
+            "activity": {"type":"string", "description":
+                "Choose a concrete physical action in the saved interest before naming the subject. "
+                "Describe what someone does with real objects, not viewing/counting/comparing the math diagram."},
             "name": string,
-            "recognition": obj({"activity": string, "similar_object": string,
-                                "structural_difference": string,
-                                "structure_ids": {**strings, "minItems": 1}}),
+            "recognition": obj({"similar_object": string,
+                                "structural_difference": {"type":"string", "description":
+                                    "Describe the connected working parts or interacting objects that make the activity "
+                                    "recognizable without the title, cell lines or shading. A border with corner ornaments "
+                                    "does not explain a physical activity."},
+                                "structure_ids": {**strings, "minItems": 1, "description":
+                                    "SVG IDs of those functional parts and interacting objects, beyond the mathematical frame."}}),
             "features": {**strings, "minItems": 1},
         })),
         "example": {"anyOf":[
