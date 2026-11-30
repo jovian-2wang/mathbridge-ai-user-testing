@@ -61,6 +61,7 @@
         for(const l of ls) {
           const b=bounds(l.el),origin=center(b),font=parseFloat(getComputedStyle(l.el).fontSize)||16,m=mx(l.el),unit=font*Math.max(Math.hypot(m.a,m.b),Math.hypot(m.c,m.d));
           if(!b.w||!b.h)continue;
+          const otherLabelBounds=ls.filter(o=>o!==l).map(o=>bounds(o.el));
           const anchors=(l.anchor||[]).map(([x,y])=>({x,y})),original=(l.original_anchor||[]).map(([x,y])=>({x,y}));
           const ownerShapes=obs.filter(o=>o.e===l.owner||l.owner.contains(o.e));
           // An object's membership includes its labels; its mathematical
@@ -77,10 +78,17 @@
           if(l.kind==='outside') {
             const ob=ownerBounds(),pad=Math.max(3,unit*.35);
             valid=c=>!overlap(c,ob,pad-1e-4);
-            const xs=[origin.x,ob.x+ob.w/2],ys=[origin.y,ob.y+ob.h/2];
-            for(const x of xs)for(const y of [ob.y-b.h/2-pad,ob.y+ob.h+b.h/2+pad])options.push({x,y});
-            for(const y of ys)for(const x of [ob.x-b.w/2-pad,ob.x+ob.w+b.w/2+pad])options.push({x,y});
-            if(valid(b))options.push(origin);
+            // The semantic owner may sit inside a larger physical object.
+            // Solve clearance against actual obstacle frontiers, not just a
+            // fixed ring next to the owner (which can lie inside its casing).
+            // These are the same separating planes used for object placement.
+            const xs=new Set([origin.x,ob.x+ob.w/2]),ys=new Set([origin.y,ob.y+ob.h/2]);
+            const frontier=(r,g)=>{xs.add(r.x-b.w/2-g);xs.add(r.x+r.w+b.w/2+g);
+              ys.add(r.y-b.h/2-g);ys.add(r.y+r.h+b.h/2+g);};
+            frontier(ob,pad);
+            for(const o of obs)frontier(o.b,o.gap+1);
+            for(const r of otherLabelBounds)frontier(r,3);
+            for(const x of xs)for(const y of ys)options.push({x,y});
           }
           if(l.kind==='point')preferred=add(origin,sub(anchors[0],original[0]));
           if(l.kind==='edge') {
@@ -117,9 +125,9 @@
             const a=anchors[0],q={x:Math.max(c.x,Math.min(a.x,c.x+c.w)),y:Math.max(c.y,Math.min(a.y,c.y+c.h))};
             return [a,q];
           };
-          const clear=c=>valid(c)&&!ls.some(o=>o!==l&&overlap(c,bounds(o.el)))
+          const clear=c=>valid(c)&&!otherLabelBounds.some(r=>overlap(c,r))
             &&!leaders.some(([a,q])=>segmentHits(c,a,q))
-            &&!(leader(c)&&ls.some(o=>o!==l&&segmentHits(bounds(o.el),...leader(c))))&&!obs.some(o=>{
+            &&!(leader(c)&&otherLabelBounds.some(r=>segmentHits(r,...leader(c))))&&!obs.some(o=>{
             if(o.edges.some(([p,q])=>segmentHits({x:c.x-o.gap,y:c.y-o.gap,w:c.w+2*o.gap,h:c.h+2*o.gap},p,q)))return true;
             return !(['inside','angle'].includes(l.kind)&&inOwner(c))&&!(o.e===l.owner||l.owner.contains(o.e))&&[...corners(c),center(c)].some(p=>o.contains(p));
           });
