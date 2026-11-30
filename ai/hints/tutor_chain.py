@@ -2683,25 +2683,39 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
                              "maxItems": 3}}),
         "condition": obj({"kind": {**string, "enum": ["condition"]},
             "question": {**string, "minLength": 1}}),
+        "referent": obj({"kind": {**string, "enum": ["referent"]},
+            "question": {**string, "minLength": 1}}),
+        "conflict": obj({"kind": {**string, "enum": ["conflict"]},
+            "question": {**string, "minLength": 1}}),
     }
 
     def interpretation(route, clarification_kind=None):
+        unresolved_goal = clarification_kind in {"goal", "referent"}
+        established_goal = clarification_kind in {"condition", "conflict"}
         return obj({
             # Establish givens and evidence of intent before committing to a
             # topic. Missing-condition questions cannot precede goal selection.
             "known_facts": strings,
-            "goal_evidence": ({"type": "array", "items": {**string, "minLength": 1}, "minItems": 1} if clarification_kind == "condition"
-                              else {**strings, "maxItems": 0} if clarification_kind == "goal" else strings),
-            "topic": {**string, "enum": [""]} if clarification_kind == "goal" else string,
-            "goal": {**string, "enum": [""]} if clarification_kind == "goal" else {**string, "minLength": 1},
+            "goal_evidence": ({"type": "array", "items": {**string, "minLength": 1}, "minItems": 1} if established_goal
+                              else {**strings, "maxItems": 0} if unresolved_goal else strings),
+            "premise_check": obj({
+                "evidence": strings,
+                "reason": {**string, "minLength": 1},
+                "status": {**string, "enum": ["conflict" if clarification_kind == "conflict"
+                                               else "incomplete" if route == "clarify" else "ready"]},
+            }),
+            "topic": {**string, "enum": [""]} if unresolved_goal else string,
+            "goal": {**string, "enum": [""]} if unresolved_goal else {**string, "minLength": 1},
             "route": {"type": "string", "enum": [route]},
             "turn_role": {"type": "string", "enum": ["task_update", "solution_attempt", "support_request", "other"]},
             "visual_request": {"type": "string", "enum": ["request", "withdraw", "unchanged"]},
             "basis": string,
-            "missing_information": strings if clarification_kind == "condition" else {**strings, "maxItems": 0},
+            "missing_information": strings if clarification_kind in {"condition", "referent", "conflict"} else {**strings, "maxItems": 0},
             "assumption": {**string, "minLength": 1} if route == "provisional" else {**string, "enum": [""]},
-            "request": {**string, "enum": [""]} if clarification_kind == "goal" else {**string, "minLength": 1},
+            "request": {**string, "enum": [""]} if unresolved_goal else {**string, "minLength": 1},
             "clarification": clarification_schemas[clarification_kind] if clarification_kind else {"type": "null"},
+            "teaching_plan": {"type": "null"} if route == "clarify" else optional(obj({
+                key: string for key in ('learner_need', 'prior_approach', 'approach', 'next_step')})),
         })
 
     schema = obj({
@@ -2709,6 +2723,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         # or SVG. All fields still belong to the same existing Tutor call.
         "problem_understanding": {"anyOf": [interpretation("confirmed"), interpretation("provisional"),
                                   interpretation("clarify", "goal"), interpretation("clarify", "condition"),
+                                  interpretation("clarify", "referent"), interpretation("clarify", "conflict"),
                                   {"type": "null"}]},
         "formula_reference_id": string,
         "formula_bindings": obj({key: optional(ref("localized")) for key in symbols}),

@@ -1,0 +1,135 @@
+"""Conversation boundaries, complete support history and pre-tutoring checks."""
+import ast
+from pathlib import Path
+from types import SimpleNamespace
+import re
+
+import pytest
+
+from ai.hints.clarification import normalize_understanding, understanding_from_history
+from test_problem_understanding import call, response, understanding
+
+
+STUDENT = Path(__file__).resolve().parents[1] / 'ui/student.py'
+TREE = ast.parse(STUDENT.read_text())
+
+
+def routed_turn(relationship, *, previous='A current task', support=False, source=None):
+    # Execute the application's real routing block without starting Streamlit.
+    block = next(n for n in ast.walk(TREE) if isinstance(n, ast.If)
+                 and isinstance(n.test, ast.Name) and n.test.id == 'active_source_task'
+                 and any(isinstance(x, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'turn_type'
+                                                         for t in x.targets) for x in n.body))
+    context = dict(active_source_task=source, relationship_type=relationship,
+                   previous_problem_text=previous, is_support_only_turn=support,
+                   user_text='Can you explain that another way?',
+                   _looks_like_explicit_new_problem_prompt=lambda _: False,
+                   _is_new_problem_turn=lambda *_: True)
+    exec(compile(ast.Module(body=[block], type_ignores=[]), str(STUDENT), 'exec'), context)
+    return context['turn_type']
+
+
+@pytest.mark.parametrize('relationship', ['same_problem', 'related_extension'])
+@pytest.mark.parametrize('support', [False, True])
+def test_classified_continuations_override_question_and_similarity_heuristics(relationship, support):
+    assert routed_turn(relationship, support=support) == ('support' if support else 'response_to_current_problem')
+
+
+@pytest.mark.parametrize('relationship', ['related_new_problem', 'unrelated_new_problem'])
+def test_actual_new_instances_still_open_new_task_boundaries(relationship):
+    assert routed_turn(relationship) == 'new_problem'
+
+
+def test_source_task_support_retains_its_existing_boundary():
+    assert routed_turn('related_extension', source={'source_task_id': 'task'}) == 'source_task_turn'
+
+
+def test_latest_explanation_keeps_its_question_and_new_task_excludes_it():
+    last_reply = 'A longer conceptual explanation. ' * 70 + 'Which two quantities stay equal?'
+    history = [dict(role='user', content='Current task', turn_type='new_problem'),
+               dict(role='assistant', content=last_reply)]
+    funcs = [n for n in TREE.body if isinstance(n, ast.FunctionDef)
+             and n.name in {'_teaching_approach_history', '_normalize_for_problem_tracking'}]
+    context = {'re': re, 'st': SimpleNamespace(session_state={'chat_history': history})}
+    exec(compile(ast.Module(body=funcs, type_ignores=[]), str(STUDENT), 'exec'), context)
+    followup = context['_teaching_approach_history']()
+    assert followup['same_problem_tutor_replies'] == [last_reply]
+    fresh = context['_teaching_approach_history'](new_problem_turn=True)
+    assert fresh['same_problem_tutor_replies'] == []
+    assert len(fresh['previous_problem_replies_without_approach'][0]) <= 1200
+
+
+def test_absent_referent_requests_the_actual_missing_work_without_generic_goal_menu():
+    question = 'Please share the original problem and the answer or step you want me to check.'
+    state = understanding('clarify')
+    state.update(topic='', goal='', request='', goal_evidence=[],
+                 known_facts=['The learner asks why their work is wrong.'],
+                 premise_check={'status': 'incomplete', 'evidence': [], 'reason': 'No task or work was supplied.'},
+                 clarification={'kind': 'referent', 'question': question}, teaching_plan=None)
+    payload, _ = call(response(state))
+    assert payload['answer'] == question
+    assert payload['clarification']['kind'] == 'referent'
+    assert payload['clarification']['options'] == []
+    assert not payload['is_answer_attempt']
+    assert not payload['tutor_visual_output']['show_visual']
+    assert normalize_understanding(payload['problem_understanding']) == payload['problem_understanding']
+
+
+@pytest.mark.parametrize('facts,reason,question', [
+    (['There are 6 groups of 4.', 'There are 19 objects in total.'],
+     '6 × 4 = 24, which conflicts with the stated total 19.',
+     'Six groups of four contain 24 objects, not 19. Which given should be corrected?'),
+    (['The total is 11.', 'One nonnegative part is 14.'],
+     'A nonnegative part cannot exceed its total.',
+     'The part 14 exceeds the total 11. Which quantity should be corrected?'),
+])
+def test_premise_conflict_blocks_grading_and_image_even_if_model_drafted_them(facts, reason, question):
+    state = understanding('clarify')
+    state.update(known_facts=facts, goal_evidence=['Find the remaining amount.'],
+                 premise_check={'status': 'conflict', 'evidence': facts, 'reason': reason},
+                 clarification={'kind': 'conflict', 'question': question}, teaching_plan=None)
+    payload, _ = call(response(state,
+        free_turn={'action': 'answer', 'updates': [{'part': 1, 'quote': '0', 'verdict': 'correct'}]}),
+        {'free_grading': {'previous': {}}})
+    assert payload['answer'] == question
+    assert payload['answer_status'] == 'clarification_needed'
+    assert payload['tutor_visual_output'] == {'show_visual': False, 'svg': ''}
+    assert not payload['is_answer_attempt']
+    assert not payload['should_stop_hinting']
+    assert 'free_grade_state' not in payload
+
+
+def test_corrected_premises_resume_existing_flow_and_replace_conflict():
+    previous = understanding('clarify')
+    previous['premise_check'] = {'status': 'conflict', 'reason': 'Conflicting total.', 'evidence': ['19']}
+    state = understanding()
+    state.update(known_facts=['6 groups of 4', 'Corrected total 24'],
+                 turn_role='task_update', premise_check={'status': 'ready', 'evidence': ['24'], 'reason': '6 × 4 = 24.'})
+    payload, _ = call(response(state), {'previous_problem_understanding': previous})
+    assert payload['clarification'] is None
+    assert payload['problem_understanding']['premise_check']['status'] == 'ready'
+    assert payload['tutor_visual_output']['show_visual']
+    assert not payload['is_answer_attempt']
+
+
+@pytest.mark.parametrize('route', ['confirmed', 'provisional'])
+def test_unresolved_premises_cannot_reenter_ready_route(route):
+    state = understanding(route)
+    state.update(assumption='One interpretation', premise_check={'status': 'conflict', 'evidence': ['givens'], 'reason': 'Contradiction.'})
+    with pytest.raises(ValueError, match='Unresolved premises'):
+        normalize_understanding(state)
+
+
+def test_teaching_plan_persists_with_task_and_reaches_same_call():
+    prior = understanding()
+    prior['teaching_plan'] = dict(learner_need='Understand a comparison', prior_approach='',
+                                  approach='Subtract the magnitudes', next_step='Write the subtraction')
+    history = [dict(role='assistant', problem_understanding=prior, understanding_problem='task')]
+    saved = understanding_from_history(history, 'task')
+    current = understanding()
+    current['teaching_plan'] = dict(learner_need='Still confused', prior_approach='Subtract the magnitudes',
+                                    approach='Match equal portions and inspect what remains', next_step='Identify the matching portions')
+    payload, messages = call(response(current), {'previous_problem_understanding': saved, 'same_problem_followup': True})
+    assert prior['teaching_plan']['next_step'] in messages[0].content
+    assert payload['problem_understanding']['teaching_plan'] == current['teaching_plan']
+    assert understanding_from_history(history + [dict(role='user', turn_type='new_problem')], 'task') is None

@@ -19,6 +19,29 @@ or corrects it; keep unchanged givens and support requests, then reassess intent
 Short follow-ups on an established task can use that task's goal evidence. A
 conceptual explanation does not require made-up numeric measurements.
 
+CHECK THE PREMISES FOR THIS GOAL before selecting a route:
+Record premise_check using the actual task givens, not the learner's attempted
+answer or a Tutor example. Its evidence contains short source quotations and its
+reason is a concise, checkable consistency/feasibility result. Check that ALL
+givens can hold together, the named object can exist with those givens, and the
+requested operation is defined in the stated domain. Having enough numbers is
+not sufficient. A redundant condition may still contradict the others; never
+silently discard it because the requested calculation does not use it.
+Use status=conflict when an inconsistency or impossibility prevents treating
+the requested calculation as a valid task. State the concrete conflicting
+relationship, then ask which given should be corrected; never choose one for
+the learner or draw an impossible object as if it existed. A brief arithmetic
+witness explaining the conflict is allowed even on the first turn: it is not
+the protected solution. If the learner is explicitly ASKING whether conditions
+are possible or consistent, that is itself a valid goal: explain the result
+directly, acknowledge any earlier Tutor error, and do not demand a correction
+or ask them to repeat a comparison they already supplied.
+Use status=incomplete for unresolved intent, referents or necessary givens;
+status=ready only when the requested task can be addressed with the available
+evidence. Corrections replace the affected givens; recheck the whole updated
+task rather than keeping an old conflict. This is part of the SAME Tutor call,
+not a separate verifier, retry, topic rule or extra model request.
+
 Choose one route in the same Tutor call:
 - confirmed: the goal and necessary information are established; explain normally.
 - provisional: context favors one meaning without confirming it, and no necessary
@@ -34,8 +57,39 @@ Choose one route in the same Tutor call:
   goal_evidence quoting the learner/task, but a necessary given is missing.
   Ask ONE question about the next required fact. No hypothetical menu or blanks.
   Asking HOW to solve a specific calculation does not supply a missing given.
+- clarify, kind=referent: the learner has a purpose, but its object cannot be
+  resolved from the current task AND conversation (for example, the work to
+  inspect is absent). Ask directly for only that missing problem, expression,
+  step or learner work. Do not ask what they want to find when they already
+  asked to understand an error. Leave topic/goal/request empty; the runtime
+  composes the pending request from the givens and this targeted question.
+  Resolve pronouns from available context first; a short follow-up does NOT
+  make an established task absent. If two specific referents remain plausible,
+  ask which of those they mean, not for the entire problem again.
+- clarify, kind=conflict: the established task's premises cannot jointly hold.
+  premise_check.status=conflict. The question first explains the specific
+  conflict and then asks for its correction. Keep the goal and all supplied
+  givens visible, without accepting them as a feasible object. No options.
 For confirmed/provisional, missing_information must be empty. Only kind=condition
-lists necessary missing givens; kind=goal has no selected calculation to complete.
+lists necessary missing numeric givens; kind=referent lists the missing referent
+and kind=conflict lists the condition needing resolution. kind=goal has no
+selected calculation to complete.
+
+For a ready instructional turn, write teaching_plan before generating the
+explanation: learner_need, prior_approach, approach, next_step. Use short concrete
+descriptions, not hidden reasoning. Read the previous understanding's plan AND
+the latest COMPLETE Tutor reply, especially its final learner question. A why
+question needs the reason for that step. General confusion needs a smaller,
+more concrete conceptual bridge and an easier next action; changing a noun,
+repeating the formula or asking the same substitution is not an adaptation.
+An explicit request for another method needs a materially different valid way
+of understanding the same mathematics. Do not make the learner repeat the full
+task or diagnose their own difficulty before offering useful help. If a missing
+detail really prevents help, ask a focused diagnostic question about that step.
+Do not claim a specific misconception from 'I do not understand' alone.
+The explanation and matched_hint must enact this ONE plan and next_step, using
+the existing visual pipeline unchanged; a new picture alone is not a new
+explanation. The plan is null during clarification or a completion acknowledgment.
 
 CLARIFICATION CHOICES ARE MEANINGS, NOT DRAFT LABELS:
 For kind=goal, write context as a short localized statement of the learner's
@@ -62,7 +116,7 @@ alternatives=[]. The context and neutral question let the learner name their
 purpose. Do not fill the menu with arbitrary operations
 or compress extra intentions into a button. Choices are optional; the learner
 can always answer in their own words, reject every option, or change the task.
-Do not repeat the options in the answer. For kind=condition there are no
+Do not repeat the options in the answer. For kind=condition, referent or conflict there are no
 alternatives: ask directly for the missing given. Use the response language.
 
 During clarification, answer is only the question. Return
@@ -134,6 +188,23 @@ def normalize_understanding(value, response_language=None):
         if not isinstance(evidence, list) or any(not isinstance(item, str) for item in evidence):
             raise ValueError('Invalid goal evidence')
         result['goal_evidence'] = [item.strip() for item in evidence if item.strip()]
+    if 'premise_check' in value:
+        check = value['premise_check']
+        if (not isinstance(check, dict) or check.get('status') not in {'ready', 'incomplete', 'conflict'}
+                or not isinstance(check.get('reason'), str) or not check['reason'].strip()
+                or not isinstance(check.get('evidence'), list)
+                or any(not isinstance(item, str) for item in check['evidence'])):
+            raise ValueError('Invalid premise check')
+        result['premise_check'] = {**check, 'evidence': [item.strip() for item in check['evidence'] if item.strip()]}
+        if result['route'] != 'clarify' and check['status'] != 'ready':
+            raise ValueError('Unresolved premises cannot authorize tutoring or drawing')
+    if 'teaching_plan' in value:
+        plan = value['teaching_plan']
+        if plan is not None and (not isinstance(plan, dict) or any(
+                not isinstance(plan.get(key), str) for key in
+                ('learner_need', 'prior_approach', 'approach', 'next_step'))):
+            raise ValueError('Invalid teaching plan')
+        result['teaching_plan'] = plan
     if result['route'] != 'clarify' and result['missing_information']:
         raise ValueError('Cannot proceed with missing necessary information')
     if 'clarification' in value:
@@ -147,15 +218,19 @@ def normalize_understanding(value, response_language=None):
             result['clarification'] = normalize_clarification(
                 {'kind': 'goal', 'context': {}, 'alternatives': []}, response_language)
             kind = 'goal'
-        if kind == 'goal' and (result['topic'] or result['goal']):
+        if kind in {'goal', 'referent'} and (result['topic'] or result['goal']):
             raise ValueError('Unresolved intent cannot own an established goal')
-        if kind == 'goal':
+        if kind in {'goal', 'referent'}:
             # The unresolved slot, not a second model-authored request, owns the
             # handoff. This also clears stale conditions from saved responses.
             question = result['clarification']['question']
             result['request'] = ' '.join([*result['known_facts'], question])
             result['missing_information'] = [question]
             result['goal_evidence'] = []
+        if kind == 'conflict' and result.get('premise_check', {}).get('status') != 'conflict':
+            raise ValueError('Conflict clarification requires a premise conflict')
+        if result.get('premise_check', {}).get('status') == 'conflict' and kind != 'conflict':
+            raise ValueError('A premise conflict needs its specific clarification')
     if not result['request'] or (result['route'] == 'provisional' and not result['assumption']):
         raise ValueError('Incomplete problem understanding')
     return result
@@ -251,9 +326,9 @@ def normalize_clarification(value, response_language=None):
     # Keep the model's question, with free text, if its menu was malformed.
     # Never invent replacement choices or make a second generation call.
     result = {'question': question.strip(), 'options': options if len(options) >= 2 else []}
-    if value.get('kind') in {'goal', 'condition'}:
+    if value.get('kind') in {'goal', 'condition', 'referent', 'conflict'}:
         result['kind'] = value['kind']
-        if value['kind'] == 'condition':
+        if value['kind'] != 'goal':
             result['options'] = []
     return result
 

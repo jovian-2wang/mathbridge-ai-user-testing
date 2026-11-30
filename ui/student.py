@@ -4136,7 +4136,10 @@ def _teaching_approach_history(
         remaining = max_chars_per_group - used_chars[group]
         if remaining <= 0:
             return
-        reply = reply[:remaining]
+        # Keep the immediate explanation AND its final learner question.
+        # Older replies still share the bounded history budget.
+        if group != "same_problem_tutor_replies" or grouped[field]:
+            reply = reply[:remaining]
         grouped[field].append(reply)
         seen[group].add(key)
         used_chars[group] += len(reply)
@@ -5741,9 +5744,10 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
             # must not force an unrelated new problem back into the previous
             # problem as an answer attempt.
             turn_type = "new_problem"
-        elif relationship_type == "same_problem" and previous_problem_text:
+        elif relationship_type in {"same_problem", "related_extension"} and previous_problem_text:
             # The classified active problem owns natural follow-ups. Do not
-            # let a question-mark heuristic replace its visual provenance.
+            # let question-mark/similarity heuristics turn an extension into
+            # a new task and erase its understanding and progress.
             turn_type = "support" if is_support_only_turn else "response_to_current_problem"
         elif is_support_only_turn:
             turn_type = "support"
@@ -6182,8 +6186,8 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
             support_request_context.update({
                 "clarification_followup": None if is_new_problem_turn else clarification_followup,
                 "previous_problem_understanding": None if is_new_problem_turn else previous_understanding,
-                # Send every earlier same-problem Tutor reply explicitly,
-                # including the first response and turns without a Hint tag.
+                # Keep the latest reply complete, including its question,
+                # and earlier replies within the existing history budget.
                 "same_problem_followup": same_problem_followup,
                 "free_hint_guidance": not st.session_state.get("course_mode", False),
                 "free_mode_visual_svg_enabled": reference_free_mode,
