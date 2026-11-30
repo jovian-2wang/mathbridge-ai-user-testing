@@ -1567,6 +1567,12 @@ For paired quantity axes, derive every marker from its numeric value through
 data-axis-range/source/value; correspondence guides read those final markers.
 An unknown marker may use a known corresponding time coordinate, not a guessed
 distance answer or a separately estimated horizontal position.
+Before drawing a quantitative segment, decide which quantity its length
+represents and state this encoding in visual_summary. Comparable lengths use
+one scale; do not put unequal durations or distances on identical-length
+segments inside separate cards. If showing a constant-rate correspondence,
+use the known input coordinates for both axes and leave the unknown output
+label blank; the geometry still represents the relationship accurately.
 Use local_geometry only for an explicitly owned mathematical subgroup whose
 schema fits its role. Count-layout repair is NEVER for coordinate points,
 fraction partitions, sector wedges or measured geometry. Keep themed outlines,
@@ -2569,6 +2575,15 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         "reveals_answer": boolean, "visible_relations": strings,
         "alternatives": {"type": "array", "items": {"type": "null"}, "maxItems": 0},
     })
+    # Construction declarations define the numeric/ownership inputs of SVG,
+    # and captions consume the resulting scene. Do not make the model draw
+    # first and retrofit a mathematical explanation/constructor afterward.
+    visual_order = ['show_visual','context','scene_subjects','representation_type',
+                    'visual_summary','visible_relations','local_geometry',
+                    *source_fields,'scene_layout','svg','example','matched_hint',
+                    'caption','reason','visual_variant_id','reveals_answer','alternatives']
+    visual['properties'] = {key:visual['properties'][key] for key in visual_order}
+    visual['required'] = visual_order
     symbols = sorted({key for reference in textbook_references or []
                       if isinstance(reference, dict)
                       for key in reference.get("symbol_keys", []) if isinstance(key, str)})
