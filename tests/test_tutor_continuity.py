@@ -46,16 +46,23 @@ def test_source_task_support_retains_its_existing_boundary():
 
 def test_latest_explanation_keeps_its_question_and_new_task_excludes_it():
     last_reply = 'A longer conceptual explanation. ' * 70 + 'Which two quantities stay equal?'
+    old_plan = {'approach': 'Compare by subtracting', 'next_step': 'Find the difference'}
+    latest_plan = {'approach': 'Match equal portions', 'next_step': 'Identify the equal portions'}
     history = [dict(role='user', content='Current task', turn_type='new_problem'),
-               dict(role='assistant', content=last_reply)]
+               dict(role='assistant', content='Earlier difference method.',
+                    problem_understanding={'teaching_plan': old_plan}),
+               dict(role='assistant', content=last_reply,
+                    problem_understanding={'teaching_plan': latest_plan})]
     funcs = [n for n in TREE.body if isinstance(n, ast.FunctionDef)
              and n.name in {'_teaching_approach_history', '_normalize_for_problem_tracking'}]
     context = {'re': re, 'st': SimpleNamespace(session_state={'chat_history': history})}
     exec(compile(ast.Module(body=funcs, type_ignores=[]), str(STUDENT), 'exec'), context)
     followup = context['_teaching_approach_history']()
-    assert followup['same_problem_tutor_replies'] == [last_reply]
+    assert followup['same_problem_tutor_replies'] == [last_reply, 'Earlier difference method.']
+    assert followup['same_problem_teaching_plans'] == [latest_plan, old_plan]
     fresh = context['_teaching_approach_history'](new_problem_turn=True)
     assert fresh['same_problem_tutor_replies'] == []
+    assert fresh['same_problem_teaching_plans'] == []
     assert len(fresh['previous_problem_replies_without_approach'][0]) <= 1200
 
 

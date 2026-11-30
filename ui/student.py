@@ -4123,6 +4123,7 @@ def _teaching_approach_history(
         "same_problem_approaches": [],
         "previous_problem_approaches": [],
         "same_problem_tutor_replies": [],
+        "same_problem_teaching_plans": [],
         "previous_problem_replies_without_approach": [],
     }
     seen = {key: set() for key in grouped}
@@ -4138,11 +4139,13 @@ def _teaching_approach_history(
             return
         # Keep the immediate explanation AND its final learner question.
         # Older replies still share the bounded history budget.
-        if group != "same_problem_tutor_replies" or grouped[field]:
+        latest_same_problem = group == "same_problem_tutor_replies" and not grouped[field]
+        if not latest_same_problem:
             reply = reply[:remaining]
         grouped[field].append(reply)
         seen[group].add(key)
-        used_chars[group] += len(reply)
+        if not latest_same_problem:
+            used_chars[group] += len(reply)
 
     # The current user turn is routed before its turn_type is written back to
     # chat_history. When it is a new problem, the replies after the previous
@@ -4161,6 +4164,12 @@ def _teaching_approach_history(
             str(message.get("teaching_approach_used") or "").split()
         )
         if group == "same_problem_approaches":
+            plan = (message.get("problem_understanding") or {}).get("teaching_plan")
+            if isinstance(plan, dict):
+                used_plan = {key: plan[key] for key in ("approach", "next_step")
+                             if isinstance(plan.get(key), str) and plan[key].strip()}
+                if used_plan and used_plan not in grouped["same_problem_teaching_plans"]:
+                    grouped["same_problem_teaching_plans"].append(used_plan)
             if not grouped.get("previous_formula"):
                 # Old messages only have the display equation; resolve it against
                 # the local catalog just like a stored ID on the next Tutor call.
@@ -4172,8 +4181,9 @@ def _teaching_approach_history(
                 "same_problem_tutor_replies",
                 reply,
             )
-            # The full same-problem replies below carry their methods; do not
-            # send a second, duplicate summary for the same text.
+            # Keep the actual compact plans even when older prose is outside
+            # the reply budget. Do not re-infer forgotten methods from a later
+            # explanation that itself only mentions the most recent step.
             continue
         elif not approach:
             # Older turns may predate the abstract summary field. Pass their

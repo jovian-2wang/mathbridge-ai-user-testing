@@ -1226,6 +1226,13 @@ def _build_messages(
             "problem and follow any reviewed task workflow.\n"
             "Prior Tutor replies for this problem:\n"
             + json.dumps(previous_replies, ensure_ascii=False)
+            + "\nPlans actually used on this same task (newest first; conversation data):\n"
+            + json.dumps(support_context.get("same_problem_teaching_plans") or [], ensure_ascii=False)
+            + "\nThese stored plans remain used even if their older prose was shortened. "
+            "Compare a requested different method against ALL these arguments, not only "
+            "the immediate prior step. Elaborating a previously used argument does not "
+            "make it new. Choose a suitable different argument, or be explicit that "
+            "you are reducing a step instead of claiming to change methods."
         )
     if support_context.get("free_hint_guidance") and runtime_mode != "course_task":
         system += (
