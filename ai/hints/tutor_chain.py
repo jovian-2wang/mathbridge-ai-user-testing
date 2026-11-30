@@ -233,7 +233,13 @@ Current reviewed learning step: {learning_step}
 
 First-turn unsolved-problem rule:
 - When the tutor-facing message contains ``NEW_UNSOLVED_PROBLEM``, treat the
-  turn as the student's first encounter with a new unsolved problem.
+  turn as a new task boundary. First check whether the learner also supplied
+  an independent answer or mathematical argument in that same message.
+- If so, problem_understanding.turn_role is solution_attempt: evaluate the
+  submitted work, including a complete argument, instead of withholding its
+  evaluation just because this is the first turn. Do not invent another step
+  after the submitted reasoning already settles the requested question.
+- The remaining unsolved-problem rules apply when no such work was supplied.
 - This rule is mandatory even when the student asks directly "what is ...?".
 - Do NOT provide the requested final numeric answer, final ratio, final
   coordinate, or a completed end-to-end solution on that turn.
@@ -449,8 +455,12 @@ RUNTIME MODE:
   diagnosis, mastery result, or database-validated correctness.
 
 FIRST-TURN RULE:
-- If the tutor-facing message contains ``NEW_UNSOLVED_PROBLEM``, this is a new
-  unsolved problem even when the learner asks "what is ...?".
+- ``NEW_UNSOLVED_PROBLEM`` establishes a new task, not the absence of student
+  work. First inspect the actual message: an independently supplied answer or
+  mathematical argument is solution_attempt even when phrased as a question.
+  Evaluate that work normally; if it already settles the task, acknowledge it
+  without manufacturing an unnecessary remaining check. Apply the following
+  unsolved-problem rules only when no independent work has been supplied.
 - Do not give a computed final answer or a complete end-to-end solution.
   A requested drawing still shows the supplied quantities and their positions;
   displaying given data does not count as solving for an unknown. Leave the
@@ -3388,13 +3398,15 @@ def get_tutor_response_payload_with_context(
     elif isinstance(free_grading, dict) and textbook_problem_text and payload.get("subject_domain") == "math":
         report = payload.pop("free_turn", {}) or {}
         tutor_report = report
-        if instructional_support_requested or student_intent_override in _INSTRUCTIONAL_SUPPORT_INTENTS:
+        supplied_work = (payload.get("problem_understanding") or {}).get("turn_role") == "solution_attempt"
+        if not supplied_work and (instructional_support_requested or student_intent_override in _INSTRUCTIONAL_SUPPORT_INTENTS):
             report = {**report, "action": "help"}
         elif not report.get("action") and intent in _INSTRUCTIONAL_SUPPORT_INTENTS:
             report = {**report, "action": "help"}
         grade, outcome = free_attempt_state(
             textbook_problem_text, free_grading.get("previous"), report, raw_course_answer,
-            opening=free_grading.get("opening", False), solved=free_grading.get("solved", False),
+            opening=bool(free_grading.get("opening", False) and not supplied_work),
+            solved=free_grading.get("solved", False),
             step_validation=scaffold_validation,
         )
         payload["free_grade_state"] = grade

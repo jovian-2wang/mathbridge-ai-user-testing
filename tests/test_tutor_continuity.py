@@ -221,3 +221,18 @@ def test_request_refinement_moves_saved_and_inflight_question_ownership_together
     assert saved['free_grade_state']['problem'] == pending['free_grade_state']['problem'] == new
     assert pending['free_grade_state']['focus'] == {'part': 1, 'kind': 'step'}
     assert unrelated['free_grade_state']['problem'] == 'Another task'
+
+
+def test_first_turn_can_check_a_supplied_argument_without_forcing_an_extra_step():
+    task = 'Can the proposed conditions all hold? Check the supplied explanation.'
+    quote = 'The nonnegative part exceeds the whole, so those conditions cannot all hold.'
+    state = understanding()
+    state.update(turn_role='solution_attempt', teaching_plan=None)
+    payload, _ = call(response(state, student_intent='answer_check_question', free_turn={
+        'action': 'answer', 'updates': [{'part': 1, 'quote': quote, 'verdict': 'correct'}],
+        'next_focus': None,
+    }), {'free_grading': {'opening': True, 'previous': {}}},
+        current_problem_text=task, curriculum_answer_text=quote)
+    assert payload['free_grade_outcome'] == 'complete'
+    assert payload['is_correct_answer']
+    assert payload['free_grade_state']['focus'] == {}

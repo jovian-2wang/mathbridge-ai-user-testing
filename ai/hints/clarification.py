@@ -174,6 +174,13 @@ other is non-math/platform conversation. A requested given is task_update even
 when it is a bare number. If the reply also independently solves the task, use
 solution_attempt. This same decision controls grading; free_turn cannot recast
 a task_update as an answer or a calculation step.
+A request to CHECK supplied mathematical reasoning is solution_attempt even
+when it is phrased as a help question or appears on the first turn of a new
+task. Distinguish asking for a method from submitting an argument for review.
+Judge whether that argument already settles the stated goal; do not add checks
+that cannot change its conclusion. This role takes precedence over the generic
+first-turn unsolved-task marker, which establishes a boundary, not the absence
+of student work.
 
 Record visual_request as request, withdraw or unchanged according to THIS learner
 message. A clarification reply does not withdraw an earlier picture request.
