@@ -1558,6 +1558,11 @@ Reserve separate space for headings, objects and captions using complete labels
 in the selected languages; wrap words instead of shrinking them into the frame.
 Use concise dimension labels beside their own segment; put long explanations
 and their translations in caption/matched_hint instead of across geometry.
+When an existing physical edge carries a dimension, bind the label to that
+edge using its owner/vertices; do not draw a second line inside the object.
+If an external dimension guide is needed, derive its endpoints from that edge
+and keep the entire guide outside the solid's silhouette. A dimension guide is
+not a partition or layer boundary and must never look like an extra layer.
 Before writing the markup, identify the SINGLE measured surface for each given
 dimension. Bind its outline, subdivisions and dimension guides to that same
 source using data-math-*; a decorative border is a different surface and cannot
