@@ -88,7 +88,26 @@ selected calculation to complete.
 For a ready instructional turn, write teaching_plan before generating the
 explanation: learner_need, prior_approach, approach, next_step. Use short concrete
 descriptions, not hidden reasoning. Read the previous understanding's plan AND
-the latest COMPLETE Tutor reply, especially its final learner question. A why
+the latest COMPLETE Tutor reply, especially its final learner question.
+First write adaptation: mode, previous_step, mathematical_change. Mode is
+introduce, explain_reason, reduce_step, change_method, respond_to_attempt, or
+continue. previous_step records the action the learner was LAST asked to do,
+not a broad topic or an invented diagnosis; copy the previous plan's next_step
+when it matches the visible reply. mathematical_change states the observable
+difference between that earlier action/argument and this turn's action/argument.
+Do not decide that a response is different merely by giving its approach a new
+name. For reduce_step, choose ONE prerequisite the learner can do BEFORE the
+unanswered action, and ask that prerequisite without also asking the old action.
+For change_method, compare the mathematical argument with the approaches already
+shown. Viewing the same construction in reverse, changing narration, using the
+same whole/part relationship again, or adding a picture does not change the
+argument. Choose a valid different argument; if none fits, openly offer a smaller
+prerequisite using reduce_step instead of claiming an alternative method.
+The new next_step must enact the declared change. Teaching references constrain
+mathematical correctness; they do not require repeating their full definition,
+formula, or substitution on every follow-up. Keep the question in its dedicated
+student-turn section instead of repeating it in the concept and example too.
+A why
 question needs the reason for that step. General confusion needs a smaller,
 more concrete conceptual bridge and an easier next action; changing a noun,
 repeating the formula or asking the same substitution is not an adaptation.
@@ -222,6 +241,14 @@ def normalize_understanding(value, response_language=None):
                 not isinstance(plan.get(key), str) for key in
                 ('learner_need', 'prior_approach', 'approach', 'next_step'))):
             raise ValueError('Invalid teaching plan')
+        if plan is not None and 'adaptation' in plan:
+            adaptation = plan['adaptation']
+            if (not isinstance(adaptation, dict)
+                    or adaptation.get('mode') not in {'introduce', 'explain_reason', 'reduce_step',
+                                                       'change_method', 'respond_to_attempt', 'continue'}
+                    or any(not isinstance(adaptation.get(key), str)
+                           for key in ('previous_step', 'mathematical_change'))):
+                raise ValueError('Invalid teaching adaptation')
         result['teaching_plan'] = plan
     if result['route'] != 'clarify' and result['missing_information']:
         raise ValueError('Cannot proceed with missing necessary information')

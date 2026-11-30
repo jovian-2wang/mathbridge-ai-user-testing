@@ -2720,7 +2720,14 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
             "request": {**string, "enum": [""]} if unresolved_goal else {**string, "minLength": 1},
             "clarification": clarification_schemas[clarification_kind] if clarification_kind else {"type": "null"},
             "teaching_plan": {"type": "null"} if route == "clarify" else optional(obj({
-                key: string for key in ('learner_need', 'prior_approach', 'approach', 'next_step')})),
+                "adaptation": obj({
+                    "mode": {**string, "enum": ['introduce', 'explain_reason', 'reduce_step',
+                                                   'change_method', 'respond_to_attempt', 'continue']},
+                    "previous_step": string,
+                    "mathematical_change": {**string, "minLength": 1},
+                }),
+                **{key: string for key in ('learner_need', 'prior_approach', 'approach', 'next_step')},
+            })),
         })
 
     schema = obj({

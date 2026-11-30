@@ -152,7 +152,20 @@ def test_teaching_plan_persists_with_task_and_reaches_same_call():
     current = understanding()
     current['teaching_plan'] = dict(learner_need='Still confused', prior_approach='Subtract the magnitudes',
                                     approach='Match equal portions and inspect what remains', next_step='Identify the matching portions')
+    current['teaching_plan']['adaptation'] = {
+        'mode': 'change_method', 'previous_step': prior['teaching_plan']['next_step'],
+        'mathematical_change': 'Use a one-to-one correspondence instead of a numerical difference.',
+    }
     payload, messages = call(response(current), {'previous_problem_understanding': saved, 'same_problem_followup': True})
     assert prior['teaching_plan']['next_step'] in messages[0].content
     assert payload['problem_understanding']['teaching_plan'] == current['teaching_plan']
     assert understanding_from_history(history + [dict(role='user', turn_type='new_problem')], 'task') is None
+
+
+def test_incomplete_teaching_transition_is_not_silently_accepted():
+    state = understanding()
+    state['teaching_plan'] = dict(learner_need='Help', prior_approach='A prior argument',
+                                  approach='A new argument', next_step='A smaller action',
+                                  adaptation={'mode': 'reduce_step', 'previous_step': 'A larger action'})
+    with pytest.raises(ValueError, match='Invalid teaching adaptation'):
+        normalize_understanding(state)
