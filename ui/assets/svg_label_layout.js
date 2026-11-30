@@ -60,8 +60,8 @@
         // positions. This is never applied to measured/fraction geometry.
         if(group.el.getAttribute('data-scene-layout-mode')==='discrete_collection') {
           const frame=byId.get(group.el.getAttribute('data-scene-frame'));
-          const units=[...group.el.children].filter(e=>e.getAttribute('data-scene-unit')==='true');
-          if(!frame||!group.el.contains(frame)||!units.length||units.some(e=>e.contains(frame)))throw Error('invalid_collection_ownership');
+          const units=[...group.el.querySelectorAll('[data-scene-unit="true"]')];
+          if(!frame||!group.el.contains(frame)||!units.length||units.some(e=>e.contains(frame)||units.some(other=>other!==e&&e.contains(other))))throw Error('invalid_collection_ownership');
           if(labels.some(l=>units.some(u=>u.contains(l.el))&&['point','edge','angle'].includes(l.kind)))throw Error('measured_member_in_discrete_collection');
           const f=bounds(frame),boxes=units.map(bounds),w=Math.max(...boxes.map(b=>b.w)),h=Math.max(...boxes.map(b=>b.h)),gap=8;
           const candidates=[];

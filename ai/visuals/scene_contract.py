@@ -517,6 +517,29 @@ def lower_scene(svg, value, descriptors):
             if n in object_nodes:return n
             n=parents.get(n)
         return None
+    # A collection may transport its repeated complete glyphs inside a style
+    # group. Preserve that group's transform/style frame; membership does not
+    # require moving the glyphs to be direct children of the scene object.
+    # Recover omitted unit markers only for a single homogeneous leaf-glyph
+    # list, never by names, quantities, proximity or mathematical primitives.
+    for obj in object_nodes:
+        if obj.get('data-scene-layout-mode')!='discrete_collection':continue
+        if any(n.get('data-scene-unit')=='true' for n in obj.iter()):continue
+        wrappers=[n for n in obj if tag(n)=='g' and not n.get('data-label-kind')]
+        if len(wrappers)!=1:raise ValueError('collection needs explicit unit membership')
+        members=list(wrappers[0])
+        if len(members)<2 or any(tag(n)!='g' or not list(n) for n in members):
+            raise ValueError('collection needs explicit unit membership')
+        signatures=[]
+        for member in members:
+            nodes=list(member.iter())
+            if any(tag(n) not in SHAPES for n in list(member)) or any(
+                n.get('data-label-kind') or any(k.startswith('data-math-') for k in n.attrib)
+                for n in nodes):
+                raise ValueError('collection needs complete nonmeasured glyph membership')
+            signatures.append(tuple(tag(n) for n in list(member)))
+        if len(set(signatures))!=1:raise ValueError('collection glyph membership is ambiguous')
+        for member in members:member.set('data-scene-unit','true')
     # Preserve exact authored incidences of constrained mathematical points.
     # The constraint owns a junction, not one line's duplicate x/y variables.
     # This compiles existing connectivity; it never searches nearby positions,

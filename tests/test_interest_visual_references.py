@@ -8,6 +8,25 @@ from xml.etree import ElementTree as ET
 from ai.visuals.visual_planner import _clean_svg, validate_visual_candidate
 
 
+def test_repeated_leaf_glyphs_keep_their_style_frame_and_collection_membership():
+    from ai.hints.tutor_chain import _normalize_tutor_visual_candidate
+    payload=json.loads((Path(__file__).parent/'fixtures/interest_nested_collection_live.json').read_text())
+    with patch('ai.visuals.visual_planner.record_svg_stages'):
+        result=validate_visual_candidate(_normalize_tutor_visual_candidate(payload))
+    assert result['needs_visual'],result
+    root=ET.fromstring(result['visual_data']['svg'])
+    wrapper=root.find('.//*[@id="pages"]')
+    original=ET.fromstring(payload['svg']).find('.//*[@id="pages"]')
+    assert len(wrapper)==24 and wrapper.attrib==original.attrib
+    assert all(n.get('data-scene-unit')=='true' for n in wrapper)
+    assert [[child.attrib for child in n] for n in wrapper]==[[child.attrib for child in n] for n in original]
+    for bad_svg in [payload['svg'].replace('id="p01"','id="p01" data-label-kind="edge"'),
+                    payload['svg'].replace('x="48" y="72" width="24"','data-math-x="48" x="48" y="72" width="24"')]:
+        with patch('ai.visuals.visual_planner.record_svg_stages'):
+            bad=validate_visual_candidate(_normalize_tutor_visual_candidate({**payload,'svg':bad_svg}))
+        assert not bad['needs_visual']
+
+
 def test_live_expression_pairs_feed_one_prism_boundary_and_retain_label_incidence():
     from ai.hints.tutor_chain import _normalize_tutor_visual_candidate
     payload=json.loads((Path(__file__).parent/'fixtures/interest_prism_expression_pairs_live.json').read_text())
