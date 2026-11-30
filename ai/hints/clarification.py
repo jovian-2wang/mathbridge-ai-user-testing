@@ -110,6 +110,14 @@ The new next_step must enact the declared change. Teaching references constrain
 mathematical correctness; they do not require repeating their full definition,
 formula, or substitution on every follow-up. Keep the question in its dedicated
 student-turn section instead of repeating it in the concept and example too.
+For free tutoring, teaching_plan.next_focus is the owner of that next_step:
+use the saved original part ID and kind=step when the question addresses only
+one intermediate quantity or one of several requirements of that original part;
+kind=part asks for the remaining complete answer. Keep the original part map.
+Return this focus on task introductions and condition updates too, even though
+those turns are not graded. The runtime passes this same focus to the existing
+grading flow; free_turn must not choose a second, different focus. Use null
+outside the free-task flow, where the reviewed workflow owns progression.
 A why
 question needs the reason for that step. General confusion needs a smaller,
 more concrete conceptual bridge and an easier next action; changing a noun,
@@ -252,6 +260,13 @@ def normalize_understanding(value, response_language=None):
                     or any(not isinstance(adaptation.get(key), str)
                            for key in ('previous_step', 'mathematical_change'))):
                 raise ValueError('Invalid teaching adaptation')
+        if plan is not None and plan.get('next_focus') is not None:
+            focus = plan['next_focus']
+            if (not isinstance(focus, dict) or focus.get('kind') not in {'step', 'part'}
+                    or type(focus.get('part')) is not int or focus['part'] < 1
+                    or focus.get('asked_calculation') is not None
+                    and not isinstance(focus['asked_calculation'], str)):
+                raise ValueError('Invalid teaching focus')
         result['teaching_plan'] = plan
     if result['route'] != 'clarify' and result['missing_information']:
         raise ValueError('Cannot proceed with missing necessary information')

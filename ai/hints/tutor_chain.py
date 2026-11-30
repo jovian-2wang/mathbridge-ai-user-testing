@@ -1044,6 +1044,13 @@ def _build_messages(
             "The saved parts are the authoritative ORIGINAL task identities. Do not create, "
             "split or renumber them. An unnumbered task is one part even if it asks for several "
             "quantities: judge all requested quantities together in ONE update for that part. "
+            "If a response completes only one requested quantity of that unnumbered task, "
+            "it is a scoped intermediate step, not an uncertain whole-part answer: use "
+            "action=step and step_verdict for that quantity, even when explicitly named. "
+            "Acknowledge it and continue the remaining requested quantity without asking "
+            "which part was meant. Preserve earlier student work from this task's history; "
+            "the final quantity can complete the original task when that history and the "
+            "latest submission together satisfy all its requirements. "
             "Return parts=[] when saved parts exist. A part is correct only when all its required "
             "quantities, units and explanations are supplied correctly. Never turn a teaching "
             "step into a required final answer. "
@@ -2668,13 +2675,14 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
     part_id={"type":"integer","enum":list(range(1,free_part_count+1))} if free_part_count else integer
     updates=array(obj({"part":part_id,"quote":string,"verdict":verdict}))
     if free_part_count:updates['maxItems']=free_part_count
+    next_focus = obj({"kind": {"type": "string", "enum": ["part", "step"]},
+                      "part": part_id, "asked_calculation": optional(string)})
     free_turn = obj({
         "action": {"type": "string", "enum": ["help", "answer", "revise", "step", "clarify"]},
         "parts": {**strings,'maxItems':0} if free_part_count else strings,
         "updates": updates,
         "step_verdict": optional(verdict),
-        "next_focus": optional(obj({"kind": {"type": "string", "enum": ["part", "step"]},
-                                    "part": part_id, "asked_calculation": optional(string)})),
+        "next_focus": optional(next_focus),
     })
     clarification_schemas = {
         "goal": obj({"kind": {**string, "enum": ["goal"]},
@@ -2727,6 +2735,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
                     "mathematical_change": {**string, "minLength": 1},
                 }),
                 **{key: string for key in ('learner_need', 'prior_approach', 'approach', 'next_step')},
+                "next_focus": next_focus if free_part_count else optional(next_focus),
             })),
         })
 
@@ -3288,6 +3297,12 @@ def get_tutor_response_payload_with_context(
             "total": time.perf_counter() - started,
         }
         return payload, retrieval
+
+    plan = (payload.get("problem_understanding") or {}).get("teaching_plan") or {}
+    if isinstance(free_grading, dict) and isinstance(plan.get("next_focus"), dict):
+        # Explanation and the next answer's owner consume one teaching plan.
+        # The legacy grading envelope cannot independently discard that owner.
+        payload["free_turn"] = {**(payload.get("free_turn") or {}), "next_focus": plan["next_focus"]}
 
     if (payload.get("problem_understanding") or {}).get("turn_role") == "task_update":
         # A condition/intent update is conversation input, not mathematical

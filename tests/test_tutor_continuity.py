@@ -176,9 +176,12 @@ def test_task_update_keeps_next_question_without_accepting_model_verdicts():
     task = 'Find the total and then the mean of the given measurements.'
     state = understanding()
     state['turn_role'] = 'task_update'
+    state['teaching_plan'] = dict(learner_need='Find two related results', prior_approach='',
+        approach='Find the total first', next_step='Calculate the total',
+        next_focus={'part': 1, 'kind': 'step', 'asked_calculation': None})
     payload, _ = call(response(state, free_turn={
         'action': 'answer', 'updates': [{'part': 1, 'quote': '7', 'verdict': 'correct'}],
-        'next_focus': {'part': 1, 'kind': 'step', 'asked_calculation': None},
+        'next_focus': None,
     }), {'free_grading': {'opening': True, 'previous': {}}}, current_problem_text=task)
     saved = payload['free_grade_state']
     assert saved['focus'] == {'part': 1, 'kind': 'step'}
