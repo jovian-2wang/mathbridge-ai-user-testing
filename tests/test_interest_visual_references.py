@@ -8,6 +8,38 @@ from xml.etree import ElementTree as ET
 from ai.visuals.visual_planner import _clean_svg, validate_visual_candidate
 
 
+def test_complete_canvas_missing_only_root_close_preserves_authored_cakes():
+    from ai.visuals.visual_planner import normalize_svg_syntax
+    payload=json.loads((Path(__file__).parent/'fixtures/interest_complete_root_live.json').read_text())
+    with patch('ai.visuals.visual_planner.record_svg_stages'):
+        result=validate_visual_candidate(payload)
+    assert result['needs_visual'],result
+    root=ET.fromstring(result['visual_data']['svg'])
+    assert all(root.find('.//*[@id="'+key+'"]') is not None for key in ('cake1body','cake2body','cake1frosting','cake2frosting'))
+    assert normalize_svg_syntax('<svg><g>')=='<svg><g>'
+    assert normalize_svg_syntax('<svg><rect')=='<svg><rect'
+    assert normalize_svg_syntax('<svg></svg><svg>')=='<svg></svg><svg>'
+
+
+def test_empty_transport_fragment_recovers_explicit_subject_instances_only():
+    from ai.visuals.scene_contract import bind_example_region
+    payload=json.loads((Path(__file__).parent/'fixtures/interest_embedded_example_live.json').read_text())
+    bound=bind_example_region(payload['svg'],payload['example'],payload['scene_subjects'])
+    assert bind_example_region(bound,payload['example'],payload['scene_subjects'])==bound
+    root=ET.fromstring(bound)
+    for role,count in [('current_problem',15),('teaching_example',6)]:
+        region=root.find('.//*[@data-scene-role="'+role+'"]')
+        assert len(region.findall('.//{*}use'))==count
+    with patch('ai.visuals.visual_planner.record_svg_stages'):
+        result=validate_visual_candidate({**payload,'svg':bound})
+    assert result['needs_visual'],result
+    import pytest
+    conflict=json.loads(json.dumps(payload['scene_subjects']))
+    conflict[1]['recognition']['structure_ids'].append('bone_proto')
+    with pytest.raises(ValueError,match='conflicting scopes'):
+        bind_example_region(payload['svg'],payload['example'],conflict)
+
+
 def test_real_contextual_silhouette_survives_the_existing_render_chain():
     payload = json.loads((Path(__file__).parent / 'fixtures/interest_muffin_live.json').read_text())
     with patch('ai.visuals.visual_planner.record_svg_stages'), \

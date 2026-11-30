@@ -124,7 +124,7 @@ def transform_template(raw):
     return ' '.join(commands)
 
 
-def bind_example_region(svg, example):
+def bind_example_region(svg, example, subjects=None):
     """Join authored fragments in their existing shared canvas coordinates.
 
     The response field owns its example markup. No coordinates, objects,
@@ -135,6 +135,47 @@ def bind_example_region(svg, example):
     from ai.visuals.visual_planner import normalize_svg_syntax
     root=ET.fromstring(normalize_svg_syntax(svg));region=ET.fromstring(normalize_svg_syntax(example['svg']))
     if tag(root)!='svg' or tag(region)!='g':raise ValueError('example markup needs one SVG group')
+    # Empty transport fragments can accompany a fully authored canvas. Recover
+    # only explicit subject ownership, including instances of named prototypes;
+    # never infer a region from wording, quantities or spatial proximity.
+    if not list(region) and subjects:
+        if {n.get('data-scene-role') for n in root.iter()} >= {'current_problem','teaching_example'}:
+            validate_example_scene(svg,example)
+            return svg
+        parents={n:p for p in root.iter() for n in p}
+        ids={n.get('id'):n for n in root.iter() if n.get('id')}
+        scopes={};claimed={}
+        def hidden(n):
+            return tag(n) in HIDDEN or (n in parents and hidden(parents[n]))
+        def object_root(n):
+            owner=None
+            while n is not root:
+                if n.get('data-scene-object'):owner=n
+                n=parents[n]
+            return owner
+        for subject in subjects:
+            scope=subject.get('scope');keys=subject.get('recognition',{}).get('structure_ids',[])
+            if scope not in {'current_problem','teaching_example'}:continue
+            for key in keys:
+                target=ids.get(key)
+                if target is None:raise ValueError('pictured subject identity is missing')
+                instances=[n for n in root.iter() if n.get('href')=='#'+key or n.get('{http://www.w3.org/1999/xlink}href')=='#'+key] if hidden(target) else [target]
+                if not instances:raise ValueError('subject prototype has no pictured instance')
+                for instance in instances:
+                    owner=object_root(instance)
+                    if owner is None or parents[owner] is not root:
+                        raise ValueError('subject needs one explicit canvas object')
+                    if owner in claimed and claimed[owner]!=scope:raise ValueError('subject object has conflicting scopes')
+                    claimed[owner]=scope;scopes.setdefault(scope,set()).add(owner)
+        if not all(scopes.get(k) for k in ('current_problem','teaching_example')):
+            raise ValueError('empty example fragment has no complete subject ownership')
+        for scope,members in scopes.items():
+            wrapper=ET.Element(NS+'g',{'data-scene-role':scope})
+            for n in list(root):
+                if n in members:root.remove(n);wrapper.append(n)
+            root.append(wrapper)
+        ET.register_namespace('', 'http://www.w3.org/2000/svg')
+        return ET.tostring(root,encoding='unicode')
     if 'local_geometry' in example:
         geometry=example['local_geometry'];region_ids={n.get('id') for n in region.iter() if n.get('id')}
         if not isinstance(geometry,list):raise ValueError('example geometry must be a list')
@@ -842,6 +883,25 @@ def lower_scene(svg, value, descriptors):
         specs.append({'kind':'scene_axis_member','target_id':identity(n),'_read_ids':reads,
                       'value':None if value is None else float(value),
                       'delta':None if start is None else float(n.get('data-axis-delta'))})
+    # A dimension guide is a derived segment of a physical edge, not another
+    # independently positioned line. Its enclosure supplies final clearance.
+    for n in list(root.iter()):
+        source=n.get('data-dimension-source')
+        if not source:continue
+        enclosure=n.get('data-dimension-enclosure',source)
+        indexes=list(map(int,n.get('data-dimension-vertices','').split()))
+        if tag(n)!='line' or source not in ids or enclosure not in ids or len(indexes)!=2 or indexes[0]==indexes[1]:
+            raise ValueError('dimension guide needs an edge and its physical enclosure')
+        body=ids[enclosure]
+        if n in body.iter() or any(object_of(ids[k]) is not object_of(n) for k in (source,enclosure)):
+            raise ValueError('dimension guide must be separate from its owned physical body')
+        gap=float(n.get('data-dimension-gap','12'))
+        if not math.isfinite(gap) or gap<=0:raise ValueError('dimension clearance must be positive')
+        reads=[source,enclosure]+[identity(c) for c in body.iter() if tag(c) in SHAPES]
+        reads += [d['target_id'] for d in specs if ids.get(d.get('target_id')) in set(body.iter())]
+        for attr in ('x1','y1','x2','y2'):n.attrib.pop('data-math-'+attr,None)
+        specs.append({'kind':'scene_dimension','target_id':identity(n),'_read_ids':list(dict.fromkeys(reads)),
+                      'enclosure':enclosure,'vertices':indexes,'gap':gap})
     # Named point annotations export semantic vertex identities. Equations
     # such as a symbol = measure (or ?) can refer to that same identity rather
     # than introducing an independently guessed angle index.
@@ -1167,6 +1227,32 @@ def complete_relation(svg,spec):
                 node.set('d',' '.join(commands))
             else:
                 for (xname,yname),(x,y) in zip(attrs,result):node.set(xname,f'{x:.12g}');node.set(yname,f'{y:.12g}')
+    elif spec['kind']=='scene_dimension':
+        source=ids[spec['_read_ids'][0]];points=vertices(source,parents)
+        indexes=spec['vertices']
+        if any(i<0 or i>=len(points) for i in indexes):raise ValueError('dimension edge vertex is missing')
+        a,b=[points[i] for i in indexes];length=math.dist(a,b)
+        if length<=1e-9:raise ValueError('dimension edge has zero length')
+        normal=(-(b[1]-a[1])/length,(b[0]-a[0])/length);envelope=[]
+        for shape in ids[spec['enclosure']].iter():
+            if tag(shape) not in SHAPES:continue
+            if tag(shape) in {'circle','ellipse'}:
+                cx,cy=float(shape.get('cx','0')),float(shape.get('cy','0'))
+                rx=float(shape.get('r',shape.get('rx','0')));ry=float(shape.get('r',shape.get('ry','0')))
+                m=_matrix(shape,parents)
+                envelope.extend((m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]) for x,y in [(cx-rx,cy-ry),(cx+rx,cy-ry),(cx+rx,cy+ry),(cx-rx,cy+ry)])
+            else:envelope.extend(vertices(shape,parents))
+        if not envelope:raise ValueError('dimension enclosure is empty')
+        projections=[sum((p[k]-a[k])*normal[k] for k in (0,1)) for p in envelope]
+        # The nearer side of the body's projection is the exterior side of
+        # this edge. The same translation applies to both endpoints, preserving
+        # the physical edge's exact length and direction in world coordinates.
+        offsets=[min(projections)-spec['gap'],max(projections)+spec['gap']]
+        offset=min(offsets,key=abs);inverse=_inverse(_matrix(node,parents))
+        for i,p in enumerate((a,b),1):
+            x,y=[p[k]+offset*normal[k] for k in (0,1)]
+            node.set('x'+str(i),f'{inverse[0]*x+inverse[2]*y+inverse[4]:.12g}')
+            node.set('y'+str(i),f'{inverse[1]*x+inverse[3]*y+inverse[5]:.12g}')
     elif spec['kind']=='scene_grid':
         boundary=ids[spec['_boundary_id']]
         # Read the authored envelope in its own group frame, retaining its paint.

@@ -387,7 +387,7 @@ def complete_scene_geometry(svg, descriptors, complete_local, diagnostics):
             members=set();read_ids={key}|{t['tick_id'] for t in d.get('ticks',[])}
             kind='validate_ticks';task_key='frame:'+key
         else:
-            kind='relation' if d.get('kind') in {'scene_grid','scene_right_angle','scene_axis_member','scene_midpoint','scene_boundary_trace','scene_endpoint_glyph'} else 'local'
+            kind='relation' if d.get('kind') in {'scene_grid','scene_right_angle','scene_axis_member','scene_midpoint','scene_boundary_trace','scene_endpoint_glyph','scene_dimension'} else 'local'
             if role in {'decorate','augment'}:
                 members.discard(boundary);read_ids.add(d['_boundary_id'])
             elif role=='construct' and boundary is not None:

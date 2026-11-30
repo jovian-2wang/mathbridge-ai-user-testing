@@ -282,6 +282,26 @@ class SceneContractTests(unittest.TestCase):
                     f'data-axis-calibration="{source}" data-axis-pairs="{pairs}"/></g>')
                 with self.assertRaises(ValueError):lower_scene(svg,{'version':2},[])
 
+    def test_dimension_guide_consumes_final_edge_and_complete_solid(self):
+        for rotation in (0,27,90):
+            with self.subTest(rotation=rotation):
+                svg=drawing('<g id="object" data-scene-object="fixed">'
+                    '<g id="body"><polygon id="top" points="170,90 430,90 500,130 240,130"/></g>'
+                    f'<line id="guide" x1="505" y1="130" x2="575" y2="90" transform="rotate({rotation} 300 170)" '
+                    'data-dimension-source="top" data-dimension-vertices="1 2" '
+                    'data-dimension-enclosure="body" data-dimension-gap="15"/>'
+                    '<text x="555" y="100" data-label-kind="segment" data-label-owner="guide">depth</text></g>')
+                root,_=self.render(svg,[{'kind':'prism_layers','target_id':'body','count':2,'height':160}])
+                parents={n:p for p in root.iter() for n in p}
+                source=vertices(root.find('.//*[@id="top"]'),parents);guide=vertices(root.find('.//*[@id="guide"]'),parents)
+                a,b=source[1:3];p,q=guide
+                for k in (0,1):self.assertAlmostEqual(q[k]-p[k],b[k]-a[k],places=6)
+                u=((b[0]-a[0])/math.dist(a,b),(b[1]-a[1])/math.dist(a,b));normal=(-u[1],u[0])
+                distances=[sum((v[k]-p[k])*normal[k] for k in (0,1))
+                           for shape in root.find('.//*[@id="body"]').iter()
+                           if shape.tag.endswith(('polygon','line')) for v in vertices(shape,parents)]
+                self.assertTrue(min(distances)>=15-1e-6 or max(distances)<=-15+1e-6)
+
     def test_axis_unknown_relation_is_not_guessed_from_caption(self):
         svg=drawing('<g id="object" data-scene-object="fixed"><line id="axis" x1="80" y1="240" x2="580" y2="240" data-axis-range="-5 5"/>'
                     '<line id="jump" x1="100" y1="140" x2="355" y2="140" data-axis-source="axis" data-axis-from="missing" data-axis-delta="5"/></g>')

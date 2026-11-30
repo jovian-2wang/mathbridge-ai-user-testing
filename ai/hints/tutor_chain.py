@@ -1563,6 +1563,14 @@ edge using its owner/vertices; do not draw a second line inside the object.
 If an external dimension guide is needed, derive its endpoints from that edge
 and keep the entire guide outside the solid's silhouette. A dimension guide is
 not a partition or layer boundary and must never look like an extra layer.
+Declare an external dimension LINE with data-dimension-source="physical_edge_id",
+data-dimension-vertices="i j", data-dimension-enclosure="physical_body_group_id"
+and data-dimension-gap="positive clearance". The runtime constructs a parallel,
+equal-length segment outside the FINAL physical body; its literal x/y values
+are seeds only. The body group excludes dimension guides and labels. Bind any
+end caps to the final guide with data-math-*; labels use kind=segment with the
+guide as owner. For an actual LINE edge its vertex indices are 0 and 1. For a
+polygon use the actual adjacent vertices; do not mirror a receding depth edge.
 Before writing the markup, identify the SINGLE measured surface for each given
 dimension. Bind its outline, subdivisions and dimension guides to that same
 source using data-math-*; a decorative border is a different surface and cannot
@@ -1977,7 +1985,7 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
     handoff_error = ''
     try:
         from ai.visuals.scene_contract import bind_example_region
-        svg=bind_example_region(svg,raw_candidate.get('example'))
+        svg=bind_example_region(svg,raw_candidate.get('example'),raw_candidate.get('scene_subjects'))
     except Exception as exc:
         # Keep invalid fragments visible to the existing handoff diagnostic;
         # never silently drop a promised example from an otherwise valid image.

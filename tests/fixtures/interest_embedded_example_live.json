@@ -1,0 +1,67 @@
+{
+  "show_visual": true,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\"><rect x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#fffaf0\"/><defs><g id=\"bone_proto\"><circle cx=\"4\" cy=\"3\" r=\"3\" fill=\"#f2b84b\"/><circle cx=\"20\" cy=\"3\" r=\"3\" fill=\"#f2b84b\"/><circle cx=\"4\" cy=\"9\" r=\"3\" fill=\"#f2b84b\"/><circle cx=\"20\" cy=\"9\" r=\"3\" fill=\"#f2b84b\"/><rect x=\"5\" y=\"2\" width=\"14\" height=\"8\" rx=\"3\" fill=\"#f2b84b\"/></g><g id=\"ex_bone_proto\"><circle cx=\"4\" cy=\"3\" r=\"3\" fill=\"#7db7e8\"/><circle cx=\"20\" cy=\"3\" r=\"3\" fill=\"#7db7e8\"/><circle cx=\"4\" cy=\"9\" r=\"3\" fill=\"#7db7e8\"/><circle cx=\"20\" cy=\"9\" r=\"3\" fill=\"#7db7e8\"/><rect x=\"5\" y=\"2\" width=\"14\" height=\"8\" rx=\"3\" fill=\"#7db7e8\"/></g></defs><g data-label-kind=\"fixed\"><text x=\"20\" y=\"25\" font-family=\"Arial\" font-size=\"18\" font-weight=\"bold\" fill=\"#333\">Current problem: 15 treats shared into 5 groups</text></g><g id=\"current_treats\" data-scene-object=\"translate\"><text x=\"25\" y=\"52\" data-label-kind=\"outside\" data-label-owner=\"current_treats\" font-family=\"Arial\" font-size=\"14\" fill=\"#333\">15 items total</text><use id=\"t1\" href=\"#bone_proto\" x=\"0\" y=\"0\" transform=\"translate(35 70)\" data-math-transform=\"translate(35 70)\"/><use id=\"t2\" href=\"#bone_proto\" x=\"0\" y=\"0\" transform=\"translate(70 70)\" data-math-transform=\"translate(70 70)\"/><use id=\"t3\" href=\"#bone_proto\" x=\"0\" y=\"0\" transform=\"translate(105 70)\" data-math-transform=\"translate(105 70)\"/><use id=\"t4\" href=\"#bone_proto\" x=\"0\" y=\"0\" transform=\"translate(140 70)\" data-math-transform=\"translate(140 70)\"/><use id=\"t5\" href=\"#bone_proto\" x=\"0\" y=\"0\" transform=\"translate(35 100)\" data-math-transform=\"translate(35 100)\"/><use id=\"t6\" href=\"#bone_proto\" x=\"0\" y=\"0\" transform=\"translate(70 100)\" data-math-transform=\"translate(70 100)\"/><use id=\"t7\" href=\"#bone_proto\" x=\"0\" y=\"0\" transform=\"translate(105 100)\" data-math-transform=\"translate(105 100)\"/><use id=\"t8\" href=\"#bone_proto\" x=\"0\" y=\"0\" transform=\"translate(140 100)\" data-math-transform=\"translate(140 100)\"/><use id=\"t9\" href=\"#bone_proto\" x=\"0\" y=\"0\" transform=\"translate(35 130)\" data-math-transform=\"translate(35 130)\"/><use id=\"t10\" href=\"#bone_proto\" x=\"0\" y=\"0\" transform=\"translate(70 130)\" data-math-transform=\"translate(70 130)\"/><use id=\"t11\" href=\"#bone_proto\" x=\"0\" y=\"0\" transform=\"translate(105 130)\" data-math-transform=\"translate(105 130)\"/><use id=\"t12\" href=\"#bone_proto\" x=\"0\" y=\"0\" transform=\"translate(140 130)\" data-math-transform=\"translate(140 130)\"/><use id=\"t13\" href=\"#bone_proto\" x=\"0\" y=\"0\" transform=\"translate(35 160)\" data-math-transform=\"translate(35 160)\"/><use id=\"t14\" href=\"#bone_proto\" x=\"0\" y=\"0\" transform=\"translate(70 160)\" data-math-transform=\"translate(70 160)\"/><use id=\"t15\" href=\"#bone_proto\" x=\"0\" y=\"0\" transform=\"translate(105 160)\" data-math-transform=\"translate(105 160)\"/></g><g id=\"bowl1\" data-scene-object=\"translate\"><path d=\"M210 75 Q245 75 280 75 L270 105 Q245 125 220 105 Z\" fill=\"#d98c8c\" stroke=\"#7a3f3f\" stroke-width=\"2\"/><text x=\"238\" y=\"145\" data-label-kind=\"outside\" data-label-owner=\"bowl1\" font-family=\"Arial\" font-size=\"13\" fill=\"#333\">Group 1</text></g><g id=\"bowl2\" data-scene-object=\"translate\"><path d=\"M300 75 Q335 75 370 75 L360 105 Q335 125 310 105 Z\" fill=\"#d98c8c\" stroke=\"#7a3f3f\" stroke-width=\"2\"/><text x=\"328\" y=\"145\" data-label-kind=\"outside\" data-label-owner=\"bowl2\" font-family=\"Arial\" font-size=\"13\" fill=\"#333\">Group 2</text></g><g id=\"bowl3\" data-scene-object=\"translate\"><path d=\"M390 75 Q425 75 460 75 L450 105 Q425 125 400 105 Z\" fill=\"#d98c8c\" stroke=\"#7a3f3f\" stroke-width=\"2\"/><text x=\"418\" y=\"145\" data-label-kind=\"outside\" data-label-owner=\"bowl3\" font-family=\"Arial\" font-size=\"13\" fill=\"#333\">Group 3</text></g><g id=\"bowl4\" data-scene-object=\"translate\"><path d=\"M480 75 Q515 75 550 75 L540 105 Q515 125 490 105 Z\" fill=\"#d98c8c\" stroke=\"#7a3f3f\" stroke-width=\"2\"/><text x=\"508\" y=\"145\" data-label-kind=\"outside\" data-label-owner=\"bowl4\" font-family=\"Arial\" font-size=\"13\" fill=\"#333\">Group 4</text></g><g id=\"bowl5\" data-scene-object=\"translate\"><path d=\"M570 75 Q605 75 640 75 L630 105 Q605 125 580 105 Z\" fill=\"#d98c8c\" stroke=\"#7a3f3f\" stroke-width=\"2\"/><text x=\"598\" y=\"145\" data-label-kind=\"outside\" data-label-owner=\"bowl5\" font-family=\"Arial\" font-size=\"13\" fill=\"#333\">Group 5</text></g><g data-label-kind=\"fixed\"><text x=\"20\" y=\"205\" font-family=\"Arial\" font-size=\"17\" font-weight=\"bold\" fill=\"#333\">Short example: 6 treats shared into 2 groups</text></g><g id=\"example_treats\" data-scene-object=\"translate\"><text x=\"25\" y=\"230\" data-label-kind=\"outside\" data-label-owner=\"example_treats\" font-family=\"Arial\" font-size=\"13\" fill=\"#333\">6 items total</text><use id=\"e1\" href=\"#ex_bone_proto\" x=\"0\" y=\"0\" transform=\"translate(35 245)\" data-math-transform=\"translate(35 245)\"/><use id=\"e2\" href=\"#ex_bone_proto\" x=\"0\" y=\"0\" transform=\"translate(70 245)\" data-math-transform=\"translate(70 245)\"/><use id=\"e3\" href=\"#ex_bone_proto\" x=\"0\" y=\"0\" transform=\"translate(105 245)\" data-math-transform=\"translate(105 245)\"/><use id=\"e4\" href=\"#ex_bone_proto\" x=\"0\" y=\"0\" transform=\"translate(35 275)\" data-math-transform=\"translate(35 275)\"/><use id=\"e5\" href=\"#ex_bone_proto\" x=\"0\" y=\"0\" transform=\"translate(70 275)\" data-math-transform=\"translate(70 275)\"/><use id=\"e6\" href=\"#ex_bone_proto\" x=\"0\" y=\"0\" transform=\"translate(105 275)\" data-math-transform=\"translate(105 275)\"/></g><g id=\"ex_bowl1\" data-scene-object=\"translate\"><path d=\"M180 245 Q215 245 250 245 L240 275 Q215 295 190 275 Z\" fill=\"#8fc49a\" stroke=\"#416b4b\" stroke-width=\"2\"/><text x=\"205\" y=\"315\" data-label-kind=\"outside\" data-label-owner=\"ex_bowl1\" font-family=\"Arial\" font-size=\"13\" fill=\"#333\">Group 1</text></g><g id=\"ex_bowl2\" data-scene-object=\"translate\"><path d=\"M280 245 Q315 245 350 245 L340 275 Q315 295 290 275 Z\" fill=\"#8fc49a\" stroke=\"#416b4b\" stroke-width=\"2\"/><text x=\"305\" y=\"315\" data-label-kind=\"outside\" data-label-owner=\"ex_bowl2\" font-family=\"Arial\" font-size=\"13\" fill=\"#333\">Group 2</text></g></svg>",
+  "scene_layout": {
+    "version": 2
+  },
+  "context": {
+    "source": "saved_interest",
+    "value": "animals",
+    "reason": "Animal treats naturally fit sharing a total number of items into equal groups."
+  },
+  "scene_subjects": [
+    {
+      "scope": "current_problem",
+      "activity": "A person shares dog treats into separate food bowls.",
+      "name": "dog treats and food bowls",
+      "recognition": {
+        "similar_object": "cookies on plates",
+        "structural_difference": "The treats have a bone shape, and each bowl has a curved basin with a raised rim for holding food.",
+        "structure_ids": [
+          "bone_proto",
+          "bowl1",
+          "bowl2",
+          "bowl3",
+          "bowl4",
+          "bowl5"
+        ]
+      },
+      "features": [
+        "bone-shaped treats",
+        "five separate empty bowls",
+        "a clear collection of fifteen treats"
+      ]
+    },
+    {
+      "scope": "teaching_example",
+      "activity": "A person shares dog treats into separate food bowls.",
+      "name": "dog treats and food bowls",
+      "recognition": {
+        "similar_object": "cookies on plates",
+        "structural_difference": "The treats have a bone shape, and each bowl has a curved basin with a raised rim for holding food.",
+        "structure_ids": [
+          "ex_bone_proto",
+          "ex_bowl1",
+          "ex_bowl2"
+        ]
+      },
+      "features": [
+        "bone-shaped treats",
+        "two separate empty bowls",
+        "a clear collection of six treats"
+      ]
+    }
+  ],
+  "example": {
+    "scope": "teaching_example",
+    "text": {
+      "en": "Example: If 6 treats are shared equally into 2 groups, the division setup is 6 \u00f7 2. The same idea applies here: use the total number of items and the number of equal groups, then find how many items belong in one group without counting the current picture's answer.",
+      "es": "",
+      "zh": ""
+    },
+    "svg": "<g></g>",
+    "local_geometry": []
+  },
+  "local_geometry": [],
+  "reference_transforms": null
+}

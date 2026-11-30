@@ -56,7 +56,8 @@
       if(labels.some(l=>!l.el||!l.owner))throw Error('missing_owner');
       for(const group of groups) {
         const obs=makeObstacles(group.el),ls=labels.filter(l=>l.object_id===group.target_id),leaders=[];
-        // Place constrained labels first; captions retain their authored coordinates.
+        // Captions have an authored preference but no mathematical anchor.
+        // Object mobility and label ownership are separate constraints.
         ls.sort((a,b)=>['fixed','angle','edge','inside','outside','point'].indexOf(a.kind)-['fixed','angle','edge','inside','outside','point'].indexOf(b.kind)||a.target_id.localeCompare(b.target_id));
         for(const l of ls) {
           const b=bounds(l.el),origin=center(b),font=parseFloat(getComputedStyle(l.el).fontSize)||16,m=mx(l.el),unit=font*Math.max(Math.hypot(m.a,m.b),Math.hypot(m.c,m.d));
@@ -75,9 +76,9 @@
           const inOwner=c=>corners(c).every(p=>ownerShapes.some(o=>o.domain(p)));
           let preferred=origin,valid=()=>true,options=[],rank=null;
           if(l.kind==='inside'){valid=inOwner;}
-          if(l.kind==='outside') {
-            const ob=ownerBounds(),pad=Math.max(3,unit*.35);
-            valid=c=>!overlap(c,ob,pad-1e-4);
+          if(l.kind==='outside'||l.kind==='fixed') {
+            const ob=l.kind==='outside'?ownerBounds():b,pad=Math.max(3,unit*.35);
+            if(l.kind==='outside')valid=c=>!overlap(c,ob,pad-1e-4);
             // The semantic owner may sit inside a larger physical object.
             // Solve clearance against actual obstacle frontiers, not just a
             // fixed ring next to the owner (which can lie inside its casing).

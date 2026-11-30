@@ -491,7 +491,17 @@ def normalize_svg_syntax(svg: str) -> str:
             seen[name] = canonical
             return item.group(0)
         return attribute.sub(attr, match.group(0))
-    return re.sub(r'''<[A-Za-z_][\w:.-]*(?:[^>"']|"[^"]*"|'[^']*')*>''', opening, svg)
+    svg = re.sub(r'''<[A-Za-z_][\w:.-]*(?:[^>"']|"[^"]*"|'[^']*')*>''', opening, svg)
+    # A complete payload sometimes omits only its root closing tag. Accept
+    # this equivalent serialization only when the XML parser proves that all
+    # children are already complete. Never synthesize missing drawing content.
+    root = re.match(r'\s*<((?:[A-Za-z_][\w.-]*:)?svg)\b', svg)
+    if root and not re.search(r'</'+re.escape(root.group(1))+r'\s*>\s*$',svg):
+        completed=svg+'</'+root.group(1)+'>'
+        try:ElementTree.fromstring(completed)
+        except ElementTree.ParseError:pass
+        else:svg=completed
+    return svg
 
 
 def _inline_local_svg_uses(svg: str) -> str:
@@ -590,7 +600,7 @@ def _clean_svg(svg: str) -> str:
     Security cleanup and unambiguous text-coordinate syntax normalization.
     This does not decide the math content or visual type.
     """
-    svg = str(svg or "").strip()
+    svg = normalize_svg_syntax(str(svg or "").strip())
 
     if not svg:
         return ""

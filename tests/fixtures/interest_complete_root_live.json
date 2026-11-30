@@ -1,0 +1,69 @@
+{
+  "show_visual": true,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"trayX=170;trayY1=90;trayY2=220;trayW=380;cellW=95;cellH=58\"><rect x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#FFF9EE\"/><g id=\"title_block\" data-label-kind=\"fixed\"><text x=\"360\" y=\"32\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"21\" fill=\"#333\" data-label-kind=\"fixed\">Same-sized cake wholes</text></g><g id=\"cake_fraction_collection\" data-scene-object=\"translate\"><g id=\"half_cake\" data-scene-object=\"translate\"><rect id=\"cake1body\" x=\"170\" y=\"90\" width=\"380\" height=\"58\" rx=\"10\" fill=\"#F7D6A3\" stroke=\"#7B4F2C\" stroke-width=\"3\"/><g id=\"half_cake_row\" data-countable-grid=\"true\"><rect id=\"h1\" x=\"170\" y=\"90\" width=\"95\" height=\"58\" fill=\"#F6B73C\" stroke=\"#7B4F2C\" stroke-width=\"2\"/><rect id=\"h2\" x=\"265\" y=\"90\" width=\"95\" height=\"58\" fill=\"#F6B73C\" stroke=\"#7B4F2C\" stroke-width=\"2\"/><rect id=\"h3\" x=\"360\" y=\"90\" width=\"95\" height=\"58\" fill=\"#FFF1D6\" stroke=\"#7B4F2C\" stroke-width=\"2\"/><rect id=\"h4\" x=\"455\" y=\"90\" width=\"95\" height=\"58\" fill=\"#FFF1D6\" stroke=\"#7B4F2C\" stroke-width=\"2\"/></g><path id=\"cake1frosting\" d=\"M170 90 Q195 76 220 90 Q245 76 270 90 Q295 76 320 90 Q345 76 370 90 Q395 76 420 90 Q445 76 470 90 Q495 76 520 90 Q535 82 550 90\" fill=\"none\" stroke=\"#E9799A\" stroke-width=\"8\"/><text x=\"125\" y=\"125\" font-family=\"Arial\" font-size=\"18\" fill=\"#333\" data-label-kind=\"outside\" data-label-owner=\"half_cake\">1/2</text></g><g id=\"quarter_cake\" data-scene-object=\"translate\"><rect id=\"cake2body\" x=\"170\" y=\"220\" width=\"380\" height=\"58\" rx=\"10\" fill=\"#F7D6A3\" stroke=\"#7B4F2C\" stroke-width=\"3\"/><g id=\"quarter_cake_row\" data-countable-grid=\"true\"><rect id=\"q1\" x=\"170\" y=\"220\" width=\"95\" height=\"58\" fill=\"#5BA7E8\" stroke=\"#7B4F2C\" stroke-width=\"2\"/><rect id=\"q2\" x=\"265\" y=\"220\" width=\"95\" height=\"58\" fill=\"#FFF1D6\" stroke=\"#7B4F2C\" stroke-width=\"2\"/><rect id=\"q3\" x=\"360\" y=\"220\" width=\"95\" height=\"58\" fill=\"#FFF1D6\" stroke=\"#7B4F2C\" stroke-width=\"2\"/><rect id=\"q4\" x=\"455\" y=\"220\" width=\"95\" height=\"58\" fill=\"#FFF1D6\" stroke=\"#7B4F2C\" stroke-width=\"2\"/></g><path id=\"cake2frosting\" d=\"M170 220 Q195 206 220 220 Q245 206 270 220 Q295 206 320 220 Q345 206 370 220 Q395 206 420 220 Q445 206 470 220 Q495 206 520 220 Q535 212 550 220\" fill=\"none\" stroke=\"#E9799A\" stroke-width=\"8\"/><text x=\"125\" y=\"255\" font-family=\"Arial\" font-size=\"18\" fill=\"#333\" data-label-kind=\"outside\" data-label-owner=\"quarter_cake\">1/4</text></g><text x=\"360\" y=\"325\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"16\" fill=\"#555\" data-label-kind=\"fixed\">Each tray is one same-sized whole, split into four equal parts.</text></g>",
+  "scene_layout": {
+    "version": 2
+  },
+  "context": {
+    "source": "saved_interest",
+    "value": "Food / Cooking",
+    "reason": "Cake portions provide a natural continuous whole that can be divided into equal-sized parts."
+  },
+  "scene_subjects": [
+    {
+      "scope": "current_problem",
+      "activity": "A baker cuts two same-sized cake trays into equal portions and serves selected portions.",
+      "name": "same-sized cake trays",
+      "recognition": {
+        "similar_object": "rectangular food containers",
+        "structural_difference": "Each tray has a visible cake layer, frosting edge, and serving portions across the same rectangular surface.",
+        "structure_ids": [
+          "cake1body",
+          "cake1frosting",
+          "cake2body",
+          "cake2frosting"
+        ]
+      },
+      "features": [
+        "same-sized rectangular cake surfaces",
+        "frosting along the top edge",
+        "equal portion divisions",
+        "selected portions highlighted"
+      ]
+    }
+  ],
+  "example": {
+    "scope": "current_problem",
+    "text": {
+      "en": "For example, imagine two same-sized cake trays. Divide each tray into four equal pieces. One half uses two of those fourth-sized pieces, while one fourth uses one fourth-sized piece. The diagram keeps the highlighted portions visible so you can combine the matching-sized pieces yourself.",
+      "es": "",
+      "zh": ""
+    }
+  },
+  "local_geometry": [
+    {
+      "kind": "fraction_bars",
+      "target_id": "cake_fraction_collection",
+      "comparison_id": "same_cake_whole",
+      "whole_gap": 22,
+      "row_target_ids": [
+        "half_cake_row",
+        "quarter_cake_row"
+      ],
+      "frame_ids": null,
+      "bars": [
+        {
+          "numerator": 2,
+          "denominator": 4,
+          "fill": "#F6B73C"
+        },
+        {
+          "numerator": 1,
+          "denominator": 4,
+          "fill": "#5BA7E8"
+        }
+      ]
+    }
+  ],
+  "reference_transforms": null
+}
