@@ -102,7 +102,9 @@ class GeometryOwnershipTests(unittest.TestCase):
         payload=copy.deepcopy(FIXTURES['C9_single_edge'])
         root=self.root(payload)
         label=next(n for n in root.findall('.//{*}text') if n.text=='90 kilometers total')
-        self.assertEqual(label.get('data-label-vertices'),'0 1')
+        self.assertEqual(label.get('data-label-vertices'),'0')
+        owner=root.find('.//*[@id="'+label.get('data-label-owner')+'"]')
+        self.assertEqual((float(owner.get('cx')),float(owner.get('cy'))),(360,235))
         payload['svg']=payload['svg'].replace('<line id="total_line" x1="150" y1="235" x2="570" y2="235"',
             '<rect id="total_line" x="150" y="235" width="420" height="20"')
         self.assertFalse(self.render(payload)['needs_visual'])

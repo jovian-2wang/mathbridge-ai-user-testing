@@ -24,3 +24,41 @@ def test_unowned_content_is_never_erased_on_a_failed_repair():
     before=ET.tostring(g)
     with pytest.raises(ValueError):repair_fraction_circle(g,dict(numerator=2,denominator=3,cx=20,cy=20,r=10,fill='red'))
     assert ET.tostring(g)==before
+
+
+@pytest.mark.parametrize('n,d',[(1,2),(1,4),(3,4),(1,3)])
+def test_diameter_partition_is_a_refinement_not_an_invalid_chord(n,d):
+    g=ET.fromstring('''<g xmlns="http://www.w3.org/2000/svg">
+      <path id="portion" d="M170 190 L170 112 A78 78 0 0 0 170 268 Z" fill="gold" stroke="brown"/>
+      <line id="vertical" x1="170" y1="112" x2="170" y2="268" stroke="brown"/>
+      <line id="horizontal" x1="92" y1="190" x2="248" y2="190" stroke="brown"/>
+    </g>''')
+    spec=dict(numerator=n,denominator=d,cx=170,cy=190,r=78,fill='gold')
+    repair_fraction_circle(g,spec)
+    guides=g.findall(NS+'line')
+    assert len(guides)==math.lcm(4,d)
+    assert {e.get('id') for e in guides}>={'horizontal','vertical'}
+    angles=[]
+    for line in guides:
+        assert (float(line.get('x1')),float(line.get('y1')))==(170,190)
+        x,y=float(line.get('x2'))-170,float(line.get('y2'))-190
+        assert math.hypot(x,y)==pytest.approx(78,abs=1e-5)
+        angles.append(math.atan2(y,x)%math.tau)
+    angles.sort()
+    assert all((angles[(i+1)%len(angles)]-a)%math.tau==pytest.approx(math.tau/len(angles),abs=1e-6) for i,a in enumerate(angles))
+    vals=list(map(float,WEDGE.fullmatch(g.find(NS+'path').get('d')).groups()))
+    _,_,sx,sy,_,_,_,_,sweep,ex,ey=vals
+    span=((math.atan2(ey-190,ex-170)-math.atan2(sy-190,sx-170))*(1 if sweep else -1))%math.tau
+    assert span/math.tau==pytest.approx(n/d,abs=1e-8)
+    before=ET.tostring(g);repair_fraction_circle(g,spec);assert ET.tostring(g)==before
+
+
+def test_off_center_chord_is_not_reinterpreted_as_a_partition():
+    g=ET.fromstring('''<g xmlns="http://www.w3.org/2000/svg">
+      <path d="M0 0 L0 -10 A10 10 0 0 1 0 10 Z" fill="red" stroke="black"/>
+      <line x1="-8" y1="6" x2="8" y2="6"/>
+    </g>''')
+    before=ET.tostring(g)
+    with pytest.raises(ValueError,match='non-radial'):
+        repair_fraction_circle(g,dict(numerator=1,denominator=2,cx=0,cy=0,r=10,fill='red'))
+    assert ET.tostring(g)==before

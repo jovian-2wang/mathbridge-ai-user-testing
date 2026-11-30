@@ -1,0 +1,70 @@
+{
+  "show_visual": true,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"cx1=170;cy1=190;r1=78;cx2=550;cy2=190;r2=78\"><rect x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#fffaf0\"/><g id=\"heading\" data-scene-object=\"fixed\" data-label-kind=\"fixed\"><text x=\"360\" y=\"30\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"22\" fill=\"#333\" stroke=\"none\" data-label-kind=\"fixed\">Equal-sized pizzas</text></g><g id=\"pizza_half\" data-scene-object=\"translate\"><g id=\"half_fraction\"><path d=\"M170 190 L170 112 A78 78 0 0 0 170 268 Z\" fill=\"#f6b73c\" stroke=\"#9a5b13\" stroke-width=\"2\"/><line x1=\"170\" y1=\"112\" x2=\"170\" y2=\"268\" stroke=\"#9a5b13\" stroke-width=\"2\"/><line x1=\"92\" y1=\"190\" x2=\"248\" y2=\"190\" stroke=\"#9a5b13\" stroke-width=\"2\"/></g><circle cx=\"170\" cy=\"190\" r=\"78\" fill=\"none\" stroke=\"#c87525\" stroke-width=\"9\"/><circle cx=\"135\" cy=\"155\" r=\"6\" fill=\"#d94f4f\"/><circle cx=\"205\" cy=\"225\" r=\"6\" fill=\"#d94f4f\"/><text x=\"170\" y=\"305\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"20\" fill=\"#333\" stroke=\"none\" data-label-kind=\"outside\" data-label-owner=\"pizza_half\">1/2 of one whole</text></g><g id=\"pizza_quarter\" data-scene-object=\"translate\"><g id=\"quarter_fraction\"><path d=\"M550 190 L550 112 A78 78 0 0 1 628 190 Z\" fill=\"#6bbf59\" stroke=\"#397a35\" stroke-width=\"2\"/><line x1=\"550\" y1=\"112\" x2=\"550\" y2=\"268\" stroke=\"#397a35\" stroke-width=\"2\"/><line x1=\"472\" y1=\"190\" x2=\"628\" y2=\"190\" stroke=\"#397a35\" stroke-width=\"2\"/></g><circle cx=\"550\" cy=\"190\" r=\"78\" fill=\"none\" stroke=\"#c87525\" stroke-width=\"9\"/><circle cx=\"585\" cy=\"155\" r=\"6\" fill=\"#d94f4f\"/><circle cx=\"515\" cy=\"225\" r=\"6\" fill=\"#d94f4f\"/><text x=\"550\" y=\"305\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"20\" fill=\"#333\" stroke=\"none\" data-label-kind=\"outside\" data-label-owner=\"pizza_quarter\">1/4 of one whole</text></g></svg>",
+  "scene_layout": {
+    "version": 2
+  },
+  "scene_subjects": [
+    {
+      "scope": "current_problem",
+      "name": "half pizza",
+      "recognition": {
+        "similar_object": "a round pie",
+        "structural_difference": "It has a visible crust ring and straight cut lines dividing the circular pizza into equal slices."
+      },
+      "features": [
+        "round pizza silhouette",
+        "crust ring",
+        "four equal slice regions",
+        "two shaded slice regions"
+      ]
+    },
+    {
+      "scope": "current_problem",
+      "name": "quarter pizza",
+      "recognition": {
+        "similar_object": "a round pie",
+        "structural_difference": "It has a visible crust ring and straight cut lines dividing the circular pizza into equal slices."
+      },
+      "features": [
+        "round pizza silhouette",
+        "crust ring",
+        "four equal slice regions",
+        "one shaded slice region"
+      ]
+    }
+  ],
+  "example": {
+    "scope": "current_problem",
+    "text": {
+      "en": "The pizzas model two fractions of equal-sized wholes. Each pizza is divided into four equal slices, so both amounts are described with quarter-sized parts: the first pizza shows 1/2, and the second shows 1/4. To add them, first count how many quarter-sized parts represent the shaded half; then combine that count with the shaded quarter.",
+      "es": "",
+      "zh": ""
+    }
+  },
+  "local_geometry": [
+    {
+      "kind": "fraction_circle",
+      "target_id": "half_fraction",
+      "numerator": 1,
+      "denominator": 2,
+      "fill": "#f6b73c",
+      "comparison_id": "same_whole_parts",
+      "cx": 170,
+      "cy": 190,
+      "r": 78
+    },
+    {
+      "kind": "fraction_circle",
+      "target_id": "quarter_fraction",
+      "numerator": 1,
+      "denominator": 4,
+      "fill": "#6bbf59",
+      "comparison_id": "same_whole_parts",
+      "cx": 550,
+      "cy": 190,
+      "r": 78
+    }
+  ],
+  "reference_transforms": null
+}

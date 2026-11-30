@@ -54,8 +54,34 @@ def repair_fraction_circle(target, spec):
     painted=[s for s in sectors if s[0].get('fill','').casefold()==fill]
     if not painted:
         raise ValueError('declared fraction paint is absent')
-    step=math.tau/d
     origin=painted[0][1]
+    # A diameter and two opposite radii express the same partition relation.
+    # Resolve that relation before painting: the displayed partition can be a
+    # refinement of the fraction's denominator (e.g. two quarters show 1/2).
+    # Preserve a complete, uniform authored refinement, independent of subject.
+    lines=[]
+    for e in list(work.iter(NS+'line')):
+        x1,y1,x2,y2=(float(e.get(k)) for k in ('x1','y1','x2','y2'))
+        first=math.hypot(x1-cx,y1-cy);second=math.hypot(x2-cx,y2-cy)
+        if first<=tolerance and abs(second-radius)<=tolerance:
+            lines.append((e,math.atan2(y2-cy,x2-cx)))
+        elif second<=tolerance and abs(first-radius)<=tolerance:
+            lines.append((e,math.atan2(y1-cy,x1-cx)))
+        elif (abs(first-radius)<=tolerance and abs(second-radius)<=tolerance
+              and math.hypot(x1+x2-2*cx,y1+y2-2*cy)<=tolerance):
+            other=deepcopy(e);other.attrib.pop('id',None)
+            parent=next(p for p in work.iter() if e in list(p))
+            parent.insert(list(parent).index(e)+1,other)
+            lines.extend([(e,math.atan2(y1-cy,x1-cx)),(other,math.atan2(y2-cy,x2-cx))])
+        else:raise ValueError('fraction owner contains a non-radial guide')
+    angles=sorted({round(((a-origin)*sign)%math.tau,7) for _,a in lines})
+    partition=d
+    if len(angles)>1:
+        gaps=[(angles[(i+1)%len(angles)]-a)%math.tau for i,a in enumerate(angles)]
+        if all(abs(g-math.tau/len(angles))<=tolerance/radius for g in gaps):
+            partition=math.lcm(d,len(angles))
+    if partition>200:raise ValueError('fraction refinement exceeds the supported partition')
+    step=math.tau/d
     planned=[]
     if len(sectors)==d:
         if len(painted)!=n:
@@ -82,23 +108,20 @@ def repair_fraction_circle(target, spec):
         sx,sy=cx+radius*math.cos(a),cy+radius*math.sin(a)
         ex,ey=cx+radius*math.cos(b),cy+radius*math.sin(b)
         set_value(e,'d',f'M {cx:g} {cy:g} L {sx:.9g} {sy:.9g} A {radius:g} {radius:g} 0 {int(span>math.pi+1e-9)} {direction} {ex:.9g} {ey:.9g} Z')
-    # Keep existing radial strokes and styles; distribute their boundaries on
-    # the same angular grid. Missing dividers copy an authored radial stroke.
-    lines=[]
-    for e in work.iter(NS+'line'):
-        x1,y1,x2,y2=(float(e.get(k)) for k in ('x1','y1','x2','y2'))
-        if math.hypot(x1-cx,y1-cy)<=tolerance and abs(math.hypot(x2-cx,y2-cy)-radius)<=tolerance:
-            lines.append((e,math.atan2(y2-cy,x2-cx)))
-        else:raise ValueError('fraction owner contains a non-radial guide')
+    # Keep stroke ownership/styles while realizing the shared angular lattice.
+    # No authored chord, rim or contextual contour is silently reclassified.
+    step=math.tau/partition
     if lines:
-        if len(lines)>d:raise ValueError('extra radial lines have unclear ownership')
+        if len(lines)>partition:raise ValueError('extra radial lines have unclear ownership')
         ordered=sorted(lines,key=lambda s:((s[1]-origin)*sign)%math.tau)
         # Boundary strokes encoded by full sector paths already cover the grid.
-        count=d if len(sectors)!=d else len(ordered)
+        count=partition if len(sectors)!=partition else len(ordered)
         while len(ordered)<count:
             e=deepcopy(ordered[0][0]);e.attrib.pop('id',None);work.append(e);ordered.append((e,origin))
         for i,(e,_) in enumerate(ordered):
             a=origin+sign*i*step
+            set_value(e,'x1',f'{cx:g}')
+            set_value(e,'y1',f'{cy:g}')
             set_value(e,'x2',f'{cx+radius*math.cos(a):.9g}')
             set_value(e,'y2',f'{cy+radius*math.sin(a):.9g}')
     elif len(sectors)!=d:
@@ -109,7 +132,7 @@ def repair_fraction_circle(target, spec):
         for i in range(d):
             a=origin+sign*i*step
             attrs={k:v for k,v in donor.attrib.items() if k.startswith('stroke')}
-            ET.SubElement(work,NS+'line',dict(attrs,x1=str(cx),y1=str(cy),x2=f'{cx+radius*math.cos(a):.9g}',y2=f'{cy+radius*math.sin(a):.9g}'))
+            ET.SubElement(work,NS+'line',dict(attrs,x1=f'{cx:g}',y1=f'{cy:g}',x2=f'{cx+radius*math.cos(a):.9g}',y2=f'{cy+radius*math.sin(a):.9g}'))
     changed=ET.tostring(work)!=ET.tostring(target)
     if changed:target[:]=list(work)
     return changed

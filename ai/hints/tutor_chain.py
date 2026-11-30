@@ -1499,23 +1499,40 @@ Include the actual scene and math representation in visual_summary and use a
 matching visual_variant_id. Generate ONE SVG now; alternatives=[];
 do not pre-generate variants or request another model call.
 
-For repeated concrete subjects, draw ONE recognizable object as a geometry-only
-group inside <defs>, with its silhouette and structural features. Emit one local
+For repeated concrete subjects AND equal physical containers, draw ONE
+recognizable object as a group inside <defs>, with its silhouette and structural
+features. Its geometry is the sole source of every equal instance: do not
+retype each outline or squeeze the last instance to fit the canvas. Emit one local
 <use href="#prototype_id" x="..." y="..."/> for EACH actual object. Count the
 visible instances, excluding the hidden prototype, before labeling a quantity.
-Give each instance a unique ID. Use the actual given count, or explicitly
+Give each instance a unique ID. Keep per-instance labels outside the prototype;
+a printed symbol that is part of the object must declare kind=inside and its
+actual closed surface as owner. Use non-text geometry for identifying structure,
+not a name or emblem standing in for a recognizable object. Use the actual given count, or explicitly
 identified equal ratio units, never an unknown answer. Choose columns and rows
 from that count and use one consistent scale and spacing. Reserve the complete
 silhouette, including handles/tops/strokes, inside each slot with clearance.
 Do not use count_circles or ratio_tape to reconstruct compound subjects.
 Keep collection quantities as outside labels owned by the geometry-only group,
-not fixed headings. Individual labels own their individual object. Reserve
+not fixed headings. Individual labels own their individual object. Axis names
+own that axis with kind=segment; internal values own their closed surface with
+kind=inside; dimensions on standalone guides use kind=segment. Never omit these
+relations and leave the runtime to guess them from text coordinates. Reserve
 fixed for independent page/region headings; never freeze a quantity across a
 subject's silhouette. Size/area comparisons retain their mathematical scale.
 Reserve separate space for headings, objects and captions using complete labels
 in the selected languages; wrap words instead of shrinking them into the frame.
 Use concise dimension labels beside their own segment; put long explanations
 and their translations in caption/matched_hint instead of across geometry.
+Before writing the markup, identify the SINGLE measured surface for each given
+dimension. Bind its outline, subdivisions and dimension guides to that same
+source using data-math-*; a decorative border is a different surface and cannot
+own the measured dimensions. For metric rectangles, derive both sides from the
+given lengths and one shared scale, not independently chosen width and height.
+For paired quantity axes, derive every marker from its numeric value through
+data-axis-range/source/value; correspondence guides read those final markers.
+An unknown marker may use a known corresponding time coordinate, not a guessed
+distance answer or a separately estimated horizontal position.
 Use local_geometry only for an explicitly owned mathematical subgroup whose
 schema fits its role. Count-layout repair is NEVER for coordinate points,
 fraction partitions, sector wedges or measured geometry. Keep themed outlines,

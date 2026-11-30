@@ -46,10 +46,10 @@ inventing a second ID. Put the subject's geometry and its label in that group.
 An inside/outside caption's enclosing subject is its default owner if a named
 reference is absent. A label for an individual geometric point/edge/angle still
 needs that exact existing owner and cannot fall back to a container.
-For inside, name a closed domain: scene-object membership is not geometric interior.
-An inside relation naming an entire scene object is a container caption and
-retains its authored position; it does not mean inside any incidental shape.
-Use fixed for such group captions and reserve inside for a closed domain.
+For inside, name the actual closed SHAPE domain, not a membership group.
+A group caption retains its authored position; it does not mean inside an
+incidental shape. A symbol printed on an object names that object's surface
+path/rectangle/circle directly, even when the object has several other parts.
 The owner's ID must exist in this SVG. Only headings and nonmathematical
 captions use fixed, with no owner/vertices needed. A dimension, number of layers,
 angle value or tick value MUST declare its actual mathematical owner, not fixed.
@@ -59,7 +59,13 @@ Point uses one vertex index; edge uses two; angle uses ray-endpoint,vertex,other
 ray-endpoint. A polygon's indices follow its points order. Line endpoints are
 0 and 1; a circle center is 0. Inside/outside use no vertex indices. A text-only
 group may carry the relationship when a value and its unit must move together.
-For captions/headings retain their original position (kind=fixed).
+Only independent page/region headings retain their position (kind=fixed).
+An object/axis caption declares outside/segment on that object/axis; a symbol
+printed on an object declares inside on its physical surface. Do not omit these
+roles on text inside a repeated prototype. A freestanding line's edge annotation
+is lowered to the existing midpoint callout; a closed shape's edge keeps its
+boundary relation. Guides consume the measured surface's coordinates, never a
+surrounding decorative frame's independently authored dimensions.
 Label positions are authored once in the SVG. Geometry completion transfers
 their anchors; the browser alone resolves label clearance. Never bind text x/y
 with data-math-* or add local label/object position-repair descriptors.

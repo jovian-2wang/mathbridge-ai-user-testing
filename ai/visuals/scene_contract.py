@@ -905,6 +905,12 @@ def lower_scene(svg, value, descriptors):
                     n.set('data-label-vertices',' '.join(map(str,indexes)))
                 elif not candidates or len(indexes)!=3 or indexes[1] not in candidates:
                     raise ValueError('angle label disagrees with its declared measure')
+        if kind=='edge' and tag(owner)=='line' and len(indexes)==2 and set(indexes)=={0,1}:
+            # A freestanding dimension line identifies a segment, not the
+            # oriented boundary of a closed shape. Use the existing segment
+            # callout relation so clearance cannot strand it on a wrong side.
+            # Polygon/rectangle edges retain their edge topology unchanged.
+            kind='segment';indexes=[]
         if kind=='segment':
             curve=tag(owner)=='path' and owner.get('data-axis-from') is not None
             if (tag(owner)!='line' and not curve) or indexes:

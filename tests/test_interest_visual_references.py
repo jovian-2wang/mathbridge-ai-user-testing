@@ -135,6 +135,38 @@ def test_parent_ownership_follows_the_authored_subject_not_an_invented_id():
     assert ET.fromstring(lowered).find('.//*[@id="subject"]').get('transform')=='translate(40 20)'
 
 
+def test_physical_subject_interior_is_not_frozen_as_a_page_caption():
+    from ai.visuals.scene_contract import lower_scene
+    svg='''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360">
+      <g id="scene" data-scene-object="translate"><g id="subject">
+        <path id="surface" d="M30 125L70 125L82 137L170 137L170 230L30 230Z" fill="purple"/>
+        <circle cx="100" cy="174" r="22" fill="white"/>
+        <text id="symbol" x="100" y="215" data-label-kind="inside" data-label-owner="surface">?</text>
+      </g></g></svg>'''
+    lowered,scene,_=lower_scene(svg,{'version':2},[])
+    assert scene['labels'][0]['kind']=='inside'
+    assert scene['labels'][0]['owner_id']=='surface'
+    assert ET.fromstring(lowered).find('.//*[@id="symbol"]').get('y')=='215'
+
+
+def test_captured_diameter_fraction_and_solid_dimensions_complete_without_llm():
+    for fixture in ['interest_circle_diameters_live.json','interest_segment_owners_live.json']:
+        payload=json.loads((Path(__file__).parent/'fixtures'/fixture).read_text())
+        with patch('ai.visuals.visual_planner.record_svg_stages'), \
+                patch('langchain_openai.ChatOpenAI.invoke',side_effect=AssertionError('No extra call')):
+            result=validate_visual_candidate(payload)
+        assert result['needs_visual'],result
+        root=ET.fromstring(result['visual_data']['svg'])
+        if fixture=='interest_circle_diameters_live.json':
+            for owner in ('half_fraction','quarter_fraction'):
+                assert len(root.find(f'.//*[@id="{owner}"]').findall('{*}line'))==4
+        else:
+            scene=json.loads(root.get('data-scene-layout'))
+            dimensions=[l for l in scene['labels'] if l['target_id'] in {'scene-node-2','scene-node-3','scene-node-4'}]
+            assert len(dimensions)==3 and all(l['kind']=='point' for l in dimensions)
+            assert [l['anchor'][0] for l in dimensions]==[[460,88],[655.5,124],[700,198]]
+
+
 def test_example_handoff_is_idempotent_for_an_already_embedded_owned_subtree():
     from ai.visuals.scene_contract import bind_example_region
     import pytest

@@ -411,7 +411,9 @@ class SceneContractTests(unittest.TestCase):
         from ai.visuals.scene_layout import _matrix
         root=ET.fromstring(lowered);p={n:g for g in root.iter() for n in g};label=root.find('.//*[@id="label"]')
         self.assertEqual(_matrix(label,p),(1.,0.,0.,1.,0.,0.))
-        self.assertEqual(prepare_scene(lowered,scene,specs)['labels'][0]['original_anchor'],[[80.,220.],[330.,220.]])
+        self.assertEqual(prepare_scene(lowered,scene,specs)['labels'][0]['original_anchor'],[[205.,220.]])
+        self.assertEqual(specs[-1]['kind'],'scene_midpoint')
+        self.assertEqual(specs[-1]['_read_ids'],['edge'])
 
     def test_ambiguous_group_anchor_is_not_silently_attached_to_nearest_shape(self):
         svg=drawing('<g id="g" data-scene-object="fixed"><line id="a" x1="20" y1="20" x2="200" y2="20"/><line id="b" x1="20" y1="60" x2="200" y2="60"/><text x="50" y="35" data-label-kind="point" data-label-owner="g" data-label-vertices="0">P</text></g>')

@@ -55,7 +55,7 @@
       const labels=scene.labels.map(s=>({...s,el:byId.get(s.target_id),owner:byId.get(s.owner_id)}));
       if(labels.some(l=>!l.el||!l.owner))throw Error('missing_owner');
       for(const group of groups) {
-        const obs=makeObstacles(group.el),ls=labels.filter(l=>l.object_id===group.target_id);
+        const obs=makeObstacles(group.el),ls=labels.filter(l=>l.object_id===group.target_id),leaders=[];
         // Place constrained labels first; captions retain their authored coordinates.
         ls.sort((a,b)=>['fixed','angle','edge','inside','outside','point'].indexOf(a.kind)-['fixed','angle','edge','inside','outside','point'].indexOf(b.kind)||a.target_id.localeCompare(b.target_id));
         for(const l of ls) {
@@ -108,7 +108,18 @@
             options=[preferred];
             if(l.kind!=='fixed')for(const x of [0,-.5,.5,-1,1,-2,2,-3,3,-4,4,-6,6])for(const y of [0,-.5,.5,-1,1,-2,2,-3,3,-4,4,-6,6])options.push(add(preferred,{x:x*unit,y:y*unit}));
           }
-          const clear=c=>valid(c)&&!ls.some(o=>o!==l&&overlap(c,bounds(o.el)))&&!obs.some(o=>{
+          // A point annotation owns its connector as well as its text. Test
+          // both as one candidate, before committing either position. Checking
+          // a connector only after choosing the text can reject a clear layout
+          // even when another candidate satisfies the very same relation.
+          const leader=c=>{
+            if(l.kind!=='point'||dist(center(c),anchors[0])<=unit*1.5)return null;
+            const a=anchors[0],q={x:Math.max(c.x,Math.min(a.x,c.x+c.w)),y:Math.max(c.y,Math.min(a.y,c.y+c.h))};
+            return [a,q];
+          };
+          const clear=c=>valid(c)&&!ls.some(o=>o!==l&&overlap(c,bounds(o.el)))
+            &&!leaders.some(([a,q])=>segmentHits(c,a,q))
+            &&!(leader(c)&&ls.some(o=>o!==l&&segmentHits(bounds(o.el),...leader(c))))&&!obs.some(o=>{
             if(o.edges.some(([p,q])=>segmentHits({x:c.x-o.gap,y:c.y-o.gap,w:c.w+2*o.gap,h:c.h+2*o.gap},p,q)))return true;
             return !(['inside','angle'].includes(l.kind)&&inOwner(c))&&!(o.e===l.owner||l.owner.contains(o.e))&&[...corners(c),center(c)].some(p=>o.contains(p));
           });
@@ -118,10 +129,10 @@
           const dx=dest.x-b.x,dy=dest.y-b.y;if(Math.hypot(dx,dy)>1e-7){translate(l.el,dx,dy);labelMoves++;}
           l.check=valid;
           // Point labels receive an explicit leader to their declared vertex.
-          if(l.kind==='point'&&dist(center(dest),anchors[0])>unit*1.5){
-            const a=anchors[0],q={x:Math.max(dest.x,Math.min(a.x,dest.x+dest.w)),y:Math.max(dest.y,Math.min(a.y,dest.y+dest.h))};
-            if(ls.some(o=>o!==l&&segmentHits(bounds(o.el),a,q)))failures.push({label:l.target_id,reason:'leader_crosses_label'});
-            else {const inv=mx(group.el).inverse(),p1=pt(inv,a),p2=pt(inv,q),line=document.createElementNS(NS,'line');
+          const connector=leader(dest);
+          if(connector){
+            const [a,q]=connector;leaders.push(connector);
+            {const inv=mx(group.el).inverse(),p1=pt(inv,a),p2=pt(inv,q),line=document.createElementNS(NS,'line');
               for(const [k,v] of Object.entries({x1:p1.x,y1:p1.y,x2:p2.x,y2:p2.y,stroke:getComputedStyle(l.el).fill,'stroke-width':1,'data-scene-leader':l.target_id}))line.setAttribute(k,String(v));group.el.append(line);}
           }
         }
