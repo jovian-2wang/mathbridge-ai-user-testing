@@ -1561,8 +1561,13 @@ and their translations in caption/matched_hint instead of across geometry.
 Before writing the markup, identify the SINGLE measured surface for each given
 dimension. Bind its outline, subdivisions and dimension guides to that same
 source using data-math-*; a decorative border is a different surface and cannot
-own the measured dimensions. For metric rectangles, derive both sides from the
-given lengths and one shared scale, not independently chosen width and height.
+own the measured dimensions. For metric rectangles, put the GIVEN side lengths
+in data-math-vars, then choose ONE pixels-per-unit scale. Bind the rectangle's
+width and height to each given side multiplied by that SAME scale. Two unrelated
+pixel constants named width and height are not a mathematical construction.
+Attached frames, supports, dimension endpoints and end ticks consume this
+rectangle's actual boundary through data-math-*; they cannot keep stale literal
+coordinates when its dimensions are evaluated.
 For paired quantity axes, derive every marker from its numeric value through
 data-axis-range/source/value; correspondence guides read those final markers.
 An unknown marker may use a known corresponding time coordinate, not a guessed
