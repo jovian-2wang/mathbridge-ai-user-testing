@@ -95,11 +95,12 @@ def test_schema_uses_nullable_dynamic_choices_not_a_math_topic_enum():
     assert list(props)[0] == 'problem_understanding'
     assert 'clarification' not in props and 'clarified_request' not in props
     choice = props['problem_understanding']['anyOf'][2]['properties']['clarification']
-    options = choice['properties']['options']
-    goals = options['items']['properties']['goals']
-    assert goals['items'] == {'$ref': '#/$defs/localized'}
-    assert goals['minItems'] == 1
-    assert options['minItems'] == 0 and options['maxItems'] == 3
+    options = choice['properties']['alternatives']
+    assert options['items']['properties'] == {
+        'action': {'$ref': '#/$defs/localized'}, 'target': {'$ref': '#/$defs/localized'}}
+    assert 'draft_options' not in choice['properties']
+    assert 'options' not in choice['properties']
+    assert options['maxItems'] == 3
 
 
 def test_alternative_intentions_become_separate_buttons_without_keyword_rules():
@@ -130,3 +131,31 @@ def test_draft_labels_are_never_used_as_buttons():
         'options':[{'goals':[{'en':'Find the total.','zh':'求总数。','es':''},
                              {'en':'Find the difference.','zh':'求差。','es':''}]}]},'English/Chinese')
     assert result['options']==['Find the total. / 求总数。','Find the difference. / 求差。']
+
+
+def test_atomic_choices_are_composed_without_an_independent_label_or_splitter():
+    raw = {'kind': 'goal', 'question': 'What do you want to find?',
+           'options': ['A stale combined label'], 'alternatives': [
+               {'action': {'en': 'Find', 'es': 'Hallar', 'zh': '求'},
+                'target': {'en': 'the total', 'es': 'el total', 'zh': '总数'},
+                'label': 'Find the total or difference'},
+               {'action': {'en': 'Find', 'es': 'Hallar', 'zh': '求'},
+                'target': {'en': 'the difference', 'es': 'la diferencia', 'zh': '差'}}]}
+    result = normalize_clarification(raw, 'English/Chinese')
+    assert result['options'] == ['Find the total / 求 总数', 'Find the difference / 求 差']
+    assert normalize_clarification(result)['options'] == result['options']
+
+
+def test_open_goal_question_does_not_fabricate_a_menu_and_conditions_have_none():
+    raw = {'kind': 'goal', 'question': 'What do you want to find using these quantities?',
+           'alternatives': [], 'options': ['Stale A', 'Stale B']}
+    assert normalize_clarification(raw)['options'] == []
+    raw = {'kind': 'condition', 'question': 'What is the other length?',
+           'options': ['Invented A', 'Invented B']}
+    assert normalize_clarification(raw)['options'] == []
+
+
+def test_legacy_decomposition_does_not_silently_drop_distinct_intentions():
+    goals = ['Find one result', 'Find a different result', 'Compare quantities', 'Explain a relationship']
+    assert normalize_clarification({'question': 'Which goal?',
+                                   'options': [{'goals': goals}]})['options'] == goals

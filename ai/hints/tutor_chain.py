@@ -2675,29 +2675,39 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         "next_focus": optional(obj({"kind": {"type": "string", "enum": ["part", "step"]},
                                     "part": part_id, "asked_calculation": optional(string)})),
     })
-    clarification_schema = obj({"question": {**string, "minLength": 1},
-        "draft_options": {**array(ref('localized')), "minItems": 0, "maxItems": 3},
-        "options": {**array(obj({"goals": {**array(ref('localized')), "minItems": 1, "maxItems": 3}})),
-                    "minItems": 0, "maxItems": 3}})
+    clarification_schemas = {
+        "goal": obj({"kind": {**string, "enum": ["goal"]},
+            "alternatives": {**array(obj({"action": ref('localized'), "target": ref('localized')})),
+                             "maxItems": 3},
+            "question": {**string, "minLength": 1}}),
+        "condition": obj({"kind": {**string, "enum": ["condition"]},
+            "question": {**string, "minLength": 1}}),
+    }
 
-    def interpretation(route):
+    def interpretation(route, clarification_kind=None):
         return obj({
+            # Establish givens and evidence of intent before committing to a
+            # topic. Missing-condition questions cannot precede goal selection.
+            "known_facts": strings,
+            "goal_evidence": {**strings, "minItems": 1} if clarification_kind == "condition" else strings,
+            "topic": {**string, "enum": [""]} if clarification_kind == "goal" else string,
+            "goal": {**string, "enum": [""]} if clarification_kind == "goal" else {**string, "minLength": 1},
             "route": {"type": "string", "enum": [route]},
             "turn_role": {"type": "string", "enum": ["task_update", "solution_attempt", "support_request", "other"]},
             "visual_request": {"type": "string", "enum": ["request", "withdraw", "unchanged"]},
-            "topic": string, "goal": string, "known_facts": strings,
             "basis": string,
             "missing_information": strings if route == "clarify" else {**strings, "maxItems": 0},
             "assumption": {**string, "minLength": 1} if route == "provisional" else {**string, "enum": [""]},
             "request": {**string, "minLength": 1},
-            "clarification": clarification_schema if route == "clarify" else {"type": "null"},
+            "clarification": clarification_schemas[clarification_kind] if clarification_kind else {"type": "null"},
         })
 
     schema = obj({
         # Decide the student's meaning before committing tokens to a solution
         # or SVG. All fields still belong to the same existing Tutor call.
-        "problem_understanding": {"anyOf": [interpretation(route) for route in
-                                  ("confirmed", "provisional", "clarify")] + [{"type": "null"}]},
+        "problem_understanding": {"anyOf": [interpretation("confirmed"), interpretation("provisional"),
+                                  interpretation("clarify", "goal"), interpretation("clarify", "condition"),
+                                  {"type": "null"}]},
         "formula_reference_id": string,
         "formula_bindings": obj({key: optional(ref("localized")) for key in symbols}),
         # The chosen objects and SVG precede prose so the example describes

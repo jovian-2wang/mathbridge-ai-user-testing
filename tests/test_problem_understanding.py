@@ -126,7 +126,8 @@ def test_topic_is_open_text_and_understanding_precedes_existing_visual_contract(
     variants = props['problem_understanding']['anyOf'][:3]
     for variant, route in zip(variants, ['confirmed', 'provisional', 'clarify']):
         schema = variant['properties']
-        assert schema['topic'] == {'type': 'string'}
+        assert schema['topic'] == ({'type': 'string', 'enum': ['']} if route == 'clarify' else {'type': 'string'})
+        assert list(schema)[:2] == ['known_facts', 'goal_evidence']
         assert schema['route']['enum'] == [route]
         if route != 'clarify':
             assert schema['missing_information']['maxItems'] == 0
@@ -182,3 +183,38 @@ def test_followup_uses_saved_picture_request_in_existing_tutor_input():
         'previous_problem_understanding': previous, 'free_mode_visual_svg_enabled': True})
     assert payload['problem_understanding']['visual_requested']
     assert 'A visual is explicitly requested or automatically due now: true' in messages[0].content
+
+
+def test_unresolved_goal_cannot_silently_select_a_topic_before_questioning():
+    state = understanding('clarify')
+    state['clarification'] = {'kind': 'goal', 'question': 'What quantity do you want?', 'alternatives': []}
+    with pytest.raises(ValueError, match='Unresolved intent'):
+        normalize_understanding(state)
+    state.update(topic='', goal='', goal_evidence=[])
+    payload, _ = call(response(state))
+    assert payload['answer_status'] == 'clarification_needed'
+    assert payload['problem_understanding']['goal'] == ''
+    assert not payload['is_answer_attempt']
+    assert not payload['tutor_visual_output']['show_visual']
+
+
+def test_missing_condition_requires_established_goal_evidence():
+    state = understanding('clarify')
+    state['clarification'] = {'kind': 'condition', 'question': 'What is the second length?'}
+    with pytest.raises(ValueError, match='evidenced goal'):
+        normalize_understanding(state)
+    state['goal_evidence'] = ['How much longer is one length than the other?']
+    payload, _ = call(response(state))
+    assert payload['clarification']['kind'] == 'condition'
+    assert payload['clarification']['options'] == []
+    assert payload['problem_understanding']['goal_evidence'] == state['goal_evidence']
+
+
+def test_wire_cannot_ask_for_branch_conditions_under_an_unresolved_goal():
+    variants = tutor_chain._tutor_response_format()['json_schema']['schema']['properties']['problem_understanding']['anyOf']
+    goal, condition = [v['properties'] for v in variants[2:4]]
+    assert goal['topic']['enum'] == goal['goal']['enum'] == ['']
+    assert goal['clarification']['properties']['kind']['enum'] == ['goal']
+    assert condition['goal_evidence']['minItems'] == 1
+    assert condition['goal']['minLength'] == 1
+    assert 'alternatives' not in condition['clarification']['properties']
