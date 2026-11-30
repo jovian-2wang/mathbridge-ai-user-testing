@@ -2310,7 +2310,7 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
     # The new response has one owner for route and question. Root-level fields
     # remain readable only for older saved responses/replays.
     raw_understanding = parsed.get("problem_understanding") or {}
-    clarification = normalize_clarification(
+    clarification = understanding.get('clarification') if understanding and 'clarification' in understanding else normalize_clarification(
         raw_understanding.get("clarification", parsed.get("clarification")),
         normalize_language_preference(response_language),
     )
@@ -2690,7 +2690,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
             # Establish givens and evidence of intent before committing to a
             # topic. Missing-condition questions cannot precede goal selection.
             "known_facts": strings,
-            "goal_evidence": ({**strings, "minItems": 1} if clarification_kind == "condition"
+            "goal_evidence": ({"type": "array", "items": {**string, "minLength": 1}, "minItems": 1} if clarification_kind == "condition"
                               else {**strings, "maxItems": 0} if clarification_kind == "goal" else strings),
             "topic": {**string, "enum": [""]} if clarification_kind == "goal" else string,
             "goal": {**string, "enum": [""]} if clarification_kind == "goal" else {**string, "minLength": 1},

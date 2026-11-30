@@ -201,8 +201,9 @@ def test_unresolved_goal_cannot_silently_select_a_topic_before_questioning():
 def test_missing_condition_requires_established_goal_evidence():
     state = understanding('clarify')
     state['clarification'] = {'kind': 'condition', 'question': 'What is the second length?'}
-    with pytest.raises(ValueError, match='evidenced goal'):
-        normalize_understanding(state)
+    unresolved = normalize_understanding(state)
+    assert unresolved['clarification']['kind'] == 'goal'
+    assert unresolved['goal'] == unresolved['topic'] == ''
     state['goal_evidence'] = ['How much longer is one length than the other?']
     payload, _ = call(response(state))
     assert payload['clarification']['kind'] == 'condition'
@@ -249,3 +250,21 @@ def test_goal_wire_accepts_empty_request_and_derives_handoff_from_same_question(
     payload, _ = call(response(state))
     assert payload['problem_understanding']['request'].endswith(payload['answer'])
     assert payload['clarified_request'] is None
+
+
+@pytest.mark.parametrize('evidence', [[], [''], ['   ']])
+def test_missing_goal_evidence_returns_open_clarification_instead_of_generation_failure(evidence):
+    state = understanding('clarify')
+    state.update(goal_evidence=evidence, visual_request='unchanged',
+                 clarification={'kind': 'condition', 'question': 'What is the other length?'})
+    payload, _ = call(response(state), {'previous_problem_understanding': {'visual_requested': True}})
+    current = payload['problem_understanding']
+    assert payload['clarification'] == current['clarification']
+    assert payload['answer'] == 'What would you like to find or understand?'
+    assert current['topic'] == current['goal'] == ''
+    assert current['known_facts'] == state['known_facts']
+    assert current['visual_requested']
+    assert current['missing_information'] == [payload['answer']]
+    assert payload['answer_status'] == 'clarification_needed'
+    assert not payload['is_answer_attempt']
+    assert not payload['tutor_visual_output']['show_visual']

@@ -45,6 +45,9 @@ Then generate alternatives. Each alternative
 has one localized action (a single verb phrase) and one localized target (one
 requested result/quantity, with its givens and units). These fields ARE the
 button text; there is no separately written label or later splitting pass.
+Put the action verb ONLY in action; put the entire object of that verb in target.
+Do not name the requested quantity in both fields. Read their concatenation as
+one grammatical instruction before returning it.
 One action on one target is one selectable intention. If two outcomes can be
 chosen independently, they require separate alternatives. Never place a list of
 operations, several quantities, a broad topic family or a catch-all in one field.
@@ -136,6 +139,14 @@ def normalize_understanding(value, response_language=None):
     if 'clarification' in value:
         result['clarification'] = normalize_clarification(value['clarification'], response_language)
         kind = (result['clarification'] or {}).get('kind')
+        if kind == 'condition' and (not result['goal'] or not result.get('goal_evidence')):
+            # A condition cannot be required before its goal is established.
+            # Retain the givens/support, but discard the unsupported branch and
+            # its question. Ask for intent without a retry or math inference.
+            result.update(topic='', goal='', basis='', assumption='')
+            result['clarification'] = normalize_clarification(
+                {'kind': 'goal', 'context': {}, 'alternatives': []}, response_language)
+            kind = 'goal'
         if kind == 'goal' and (result['topic'] or result['goal']):
             raise ValueError('Unresolved intent cannot own an established goal')
         if kind == 'goal':
@@ -145,8 +156,6 @@ def normalize_understanding(value, response_language=None):
             result['request'] = ' '.join([*result['known_facts'], question])
             result['missing_information'] = [question]
             result['goal_evidence'] = []
-        if kind == 'condition' and (not result['goal'] or not result.get('goal_evidence')):
-            raise ValueError('A missing condition requires an evidenced goal')
     if not result['request'] or (result['route'] == 'provisional' and not result['assumption']):
         raise ValueError('Incomplete problem understanding')
     return result
