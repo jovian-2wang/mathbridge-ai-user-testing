@@ -1603,6 +1603,16 @@ Use local_geometry only for an explicitly owned mathematical subgroup whose
 schema fits its role. Count-layout repair is NEVER for coordinate points,
 fraction partitions, sector wedges or measured geometry. Keep themed outlines,
 backgrounds, labels and guides outside any reconstructable fraction subgroup.
+For each collection of repeated discrete physical objects, declare its existing
+scene object group data-scene-layout-mode="discrete_collection" and
+data-scene-frame="container_rect_id". Its rectangular frame stays in that group;
+each complete physical item is one DIRECT child <g data-scene-unit="true">.
+The existing layout engine packs actual item extents within that frame, so do
+not individually estimate narrower x/y steps than the physical objects. Include
+enough frame area for the full-size objects and keep collection captions outside
+the frame. Reuse the same complete prototype for identical objects across
+known/unknown groups. This placement applies only to countable objects, never
+fraction cells, coordinate points, dimensioned solids, or quantitative lengths.
 If repair data are uncertain or no supported schema fits, use [] and retain the
 original diagram. Existing local repair does not infer missing mathematical
 facts or rewrite an entire scene. These instructions replace generic object

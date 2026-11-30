@@ -55,6 +55,27 @@
       const labels=scene.labels.map(s=>({...s,el:byId.get(s.target_id),owner:byId.get(s.owner_id)}));
       if(labels.some(l=>!l.el||!l.owner))throw Error('missing_owner');
       for(const group of groups) {
+        // Discrete glyph collections own member placement. Pack their actual
+        // rendered extents in the declared frame before labels consume those
+        // positions. This is never applied to measured/fraction geometry.
+        if(group.el.getAttribute('data-scene-layout-mode')==='discrete_collection') {
+          const frame=byId.get(group.el.getAttribute('data-scene-frame'));
+          const units=[...group.el.children].filter(e=>e.getAttribute('data-scene-unit')==='true');
+          if(!frame||!group.el.contains(frame)||!units.length||units.some(e=>e.contains(frame)))throw Error('invalid_collection_ownership');
+          if(labels.some(l=>units.some(u=>u.contains(l.el))&&['point','edge','angle'].includes(l.kind)))throw Error('measured_member_in_discrete_collection');
+          const f=bounds(frame),boxes=units.map(bounds),w=Math.max(...boxes.map(b=>b.w)),h=Math.max(...boxes.map(b=>b.h)),gap=8;
+          const candidates=[];
+          for(let cols=1;cols<=units.length;cols++) {
+            const rows=Math.ceil(units.length/cols),width=cols*w+(cols-1)*gap,height=rows*h+(rows-1)*gap;
+            if(width>f.w-2*gap||height>f.h-2*gap)continue;
+            const slots=boxes.map((b,i)=>({x:f.x+(f.w-width)/2+(i%cols)*(w+gap)+(w-b.w)/2,
+              y:f.y+(f.h-height)/2+Math.floor(i/cols)*(h+gap)+(h-b.h)/2}));
+            candidates.push({slots,cost:slots.reduce((sum,p,i)=>sum+Math.hypot(p.x-boxes[i].x,p.y-boxes[i].y),0)});
+          }
+          candidates.sort((a,b)=>a.cost-b.cost);
+          if(!candidates.length)throw Error('collection_does_not_fit_owned_frame');
+          units.forEach((e,i)=>{const p=candidates[0].slots[i],b=boxes[i];translate(e,p.x-b.x,p.y-b.y);});
+        }
         const obs=makeObstacles(group.el),ls=labels.filter(l=>l.object_id===group.target_id),leaders=[];
         // Captions have an authored preference but no mathematical anchor.
         // Object mobility and label ownership are separate constraints.
