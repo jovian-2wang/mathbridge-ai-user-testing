@@ -27,7 +27,7 @@ from ai.source_task_repository import get_runtime_learning_workflow
 from ai.source_task_repository import get_runtime_prerequisite_diagnostics
 from ai.source_task_validator import evaluate_source_task_answer
 from ai.hints.instructional_support_repository import textbook_hint_references
-from ai.hints.clarification import INSTRUCTIONS as CLARIFICATION_INSTRUCTIONS, normalize_clarification, clarification_payload, normalize_understanding
+from ai.hints.clarification import INSTRUCTIONS as CLARIFICATION_INSTRUCTIONS, normalize_clarification, clarification_payload, normalize_understanding, merge_understanding_support
 from ai.hints.instructional_support_repository import textbook_symbol_notes
 from ai.free_mode_curriculum_bridge_v1 import (
     bridge_tutor_context,
@@ -2684,6 +2684,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         return obj({
             "route": {"type": "string", "enum": [route]},
             "turn_role": {"type": "string", "enum": ["task_update", "solution_attempt", "support_request", "other"]},
+            "visual_request": {"type": "string", "enum": ["request", "withdraw", "unchanged"]},
             "topic": string, "goal": string, "known_facts": strings,
             "basis": string,
             "missing_information": strings if route == "clarify" else {**strings, "maxItems": 0},
@@ -2790,7 +2791,11 @@ def _call_tutor(
             temperature=LLM_TEMPERATURE,
             api_key=os.getenv("OPENAI_API_KEY"),
         )
-        support = support_request_context or {}
+        support = dict(support_request_context or {})
+        if (support.get("previous_problem_understanding") or {}).get("visual_requested"):
+            # Reuse the existing visual-request input; no renderer or scene
+            # policy changes. The Tutor still honors withdrawal in this turn.
+            support["free_mode_visual_svg_requested"] = True
         previous = support.get("previous_formula", "") if support.get("same_problem_followup") else ""
         # This lexical cue enables the layout only. The same Tutor decides intent
         # (including negation), applicability, and which relationship to teach.
@@ -2820,7 +2825,7 @@ def _call_tutor(
             learning_step=learning_step,
             active_grade_level=active_grade_level,
             runtime_mode=runtime_mode,
-            support_request_context=support_request_context,
+            support_request_context=support,
             textbook_references=textbook_references, formula_focus=formula_focus, formula_required=formula_required,
         )
         # Hint, SVG and grading metadata share one object. Enforce its JSON
@@ -2918,6 +2923,9 @@ def _call_tutor(
         payload["visual_type"] = "none"
         payload["visual_data"] = {}
 
+    payload["problem_understanding"] = merge_understanding_support(
+        payload.get("problem_understanding"),
+        (support_request_context or {}).get("previous_problem_understanding"))
     payload = clarification_payload(payload)
     if payload.get("problem_understanding"):
         print("[TUTOR_UNDERSTANDING]", json.dumps(payload["problem_understanding"], ensure_ascii=False), flush=True)

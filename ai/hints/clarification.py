@@ -16,6 +16,14 @@ established task; other is non-math/platform conversation. A requested given is
 task_update even when it is a bare number. If a reply also independently solves
 the task, use solution_attempt. This same decision controls grading: task_update
 must never be recast as an answer or a calculation step by free_turn.
+Record visual_request as request, withdraw, or unchanged according to THIS
+learner message. A reply to a clarification does not withdraw an earlier
+picture request. previous_problem_understanding.visual_requested carries that
+request across turns, including turns that only ask a clarification question.
+Keep the effective request in the complete task. Once its meaning is clear,
+the existing visual output must address that updated meaning; an earlier
+picture for a superseded goal does not satisfy it. Use the existing drawing
+contract unchanged. A solved-answer acknowledgment need not repeat a diagram.
 
 Choose exactly one route:
 - confirmed: the goal and information needed for the requested help are clear.
@@ -131,6 +139,12 @@ def normalize_understanding(value):
     if not isinstance(value, dict) or value.get('route') not in {'confirmed', 'provisional', 'clarify'}:
         raise ValueError('Invalid problem understanding route')
     result = {'route': value['route']}
+    if 'visual_request' in value:
+        if value['visual_request'] not in {'request', 'withdraw', 'unchanged'}:
+            raise ValueError('Invalid visual request update')
+        result['visual_request'] = value['visual_request']
+    if isinstance(value.get('visual_requested'), bool):
+        result['visual_requested'] = value['visual_requested']
     if 'turn_role' in value:
         if value['turn_role'] not in {'task_update', 'solution_attempt', 'support_request', 'other'}:
             raise ValueError('Invalid understanding turn role')
@@ -151,6 +165,15 @@ def normalize_understanding(value):
     if 'clarification' in value:
         result['clarification'] = normalize_clarification(value['clarification'])
     return result
+
+
+def merge_understanding_support(value, previous=None):
+    """Retain a support request until an explicit update or a new-task boundary."""
+    if not value or 'visual_request' not in value:
+        return value
+    update = value['visual_request']
+    requested = (previous or {}).get('visual_requested', False) if update == 'unchanged' else update == 'request'
+    return {**value, 'visual_requested': bool(requested)}
 
 
 def understanding_from_history(history, problem_text, source_task_id=''):

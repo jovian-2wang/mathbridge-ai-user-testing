@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from ai.hints import tutor_chain
-from ai.hints.clarification import normalize_understanding, understanding_from_history
+from ai.hints.clarification import normalize_understanding, understanding_from_history, merge_understanding_support
 from ai.problem_relationship import classify_problem_relationship
 
 
@@ -159,3 +159,26 @@ def test_supplied_condition_keeps_tutoring_and_svg_without_grading_the_number():
     # Initial task identity may be seeded, but this reply must never be graded.
     assert grade.call_count == 1
     assert grade.call_args.kwargs['opening'] is True
+
+
+def test_visual_request_survives_clarification_until_withdrawn_or_new_task():
+    state = understanding('clarify')
+    state['visual_request'] = 'request'
+    previous = merge_understanding_support(state)
+    state['visual_request'] = 'unchanged'
+    for _ in range(2):
+        previous = merge_understanding_support(state, previous)
+        assert previous['visual_requested']
+    assert not merge_understanding_support(state)['visual_requested']
+    state['visual_request'] = 'withdraw'
+    assert not merge_understanding_support(state, previous)['visual_requested']
+
+
+def test_followup_uses_saved_picture_request_in_existing_tutor_input():
+    state = understanding()
+    state['visual_request'] = 'unchanged'
+    previous = {**state, 'visual_requested': True}
+    payload, messages = call(response(state), {
+        'previous_problem_understanding': previous, 'free_mode_visual_svg_enabled': True})
+    assert payload['problem_understanding']['visual_requested']
+    assert 'A visual is explicitly requested or automatically due now: true' in messages[0].content
