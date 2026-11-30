@@ -62,6 +62,12 @@ Return exactly one relationship_type:
    problem.
 
 Decision order:
+A0. Has the learner explicitly left/replaced the current task or announced a
+    new task, even though its content or work has not been supplied yet?
+    -> open a new problem boundary. A new request need not be solvable yet.
+    Use related_new_problem only when its mathematical connection is known;
+    otherwise use unrelated_new_problem. Missing content is for Tutor to
+    clarify; never borrow a completed task's givens to fill that gap.
 A. Is the student still answering/supporting the same exact problem instance?
    -> same_problem
 B. Is the student asking a conceptual follow-up that keeps the same instance?

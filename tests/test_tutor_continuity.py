@@ -169,3 +169,24 @@ def test_incomplete_teaching_transition_is_not_silently_accepted():
                                   adaptation={'mode': 'reduce_step', 'previous_step': 'A larger action'})
     with pytest.raises(ValueError, match='Invalid teaching adaptation'):
         normalize_understanding(state)
+
+
+def test_task_update_keeps_next_question_without_accepting_model_verdicts():
+    from ai.evidence_contract import free_attempt_state
+    task = 'Find the total and then the mean of the given measurements.'
+    state = understanding()
+    state['turn_role'] = 'task_update'
+    payload, _ = call(response(state, free_turn={
+        'action': 'answer', 'updates': [{'part': 1, 'quote': '7', 'verdict': 'correct'}],
+        'next_focus': {'part': 1, 'kind': 'step', 'asked_calculation': None},
+    }), {'free_grading': {'opening': True, 'previous': {}}}, current_problem_text=task)
+    saved = payload['free_grade_state']
+    assert saved['focus'] == {'part': 1, 'kind': 'step'}
+    assert saved['parts'][0]['status'] == 'missing'
+    assert 'quote' not in saved['parts'][0]
+    assert not payload['is_answer_attempt']
+    next_state, outcome = free_attempt_state(task, saved,
+        {'action': 'step', 'step_verdict': 'correct'}, 'The intermediate total is 7.')
+    assert outcome == 'step'
+    assert next_state['step_status'] == 'correct'
+    assert next_state['parts'][0]['status'] == 'missing'

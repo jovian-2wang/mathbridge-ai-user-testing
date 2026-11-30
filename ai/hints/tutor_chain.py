@@ -3293,6 +3293,19 @@ def get_tutor_response_payload_with_context(
         # A condition/intent update is conversation input, not mathematical
         # evidence. The existing Tutor's shared understanding owns this choice;
         # neither a numeric-reply heuristic nor free_turn may grade it again.
+        # Its displayed question still owns the next reply. Discard verdicts,
+        # not this ungraded focus, or a correct intermediate answer becomes an
+        # unscoped submission on the next turn.
+        if (isinstance(free_grading, dict) and textbook_problem_text
+                and isinstance((payload.get("free_turn") or {}).get("next_focus"), dict)):
+            report = payload.get("free_turn") or {}
+            grade, _ = free_attempt_state(
+                textbook_problem_text, free_grading.get("previous"),
+                {"action": "help", "next_focus": report.get("next_focus")}, "",
+                opening=True,
+            )
+            payload["free_grade_state"] = grade
+            payload["free_grade_outcome"] = "help"
         payload.update(student_intent="request_hint", is_answer_attempt=False,
                        is_correct_answer=False, evidence_is_correct=False,
                        curriculum_evidence_signal="unknown", whole_problem_signal="unknown",

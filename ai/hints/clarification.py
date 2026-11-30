@@ -7,6 +7,9 @@ Use the latest learner message, original task, course and conversation together.
 First resolve learner_request: purpose is the kind of help actually requested;
 referent identifies the actual task, expression, step or concept this help is
 about, using the current task and conversation; evidence quotes the learner.
+An explicit new-task announcement can introduce an incomplete task. Do not
+resolve its missing object by borrowing the completed previous task. A new
+question explicitly ABOUT that previous task, however, keeps that referent.
 These are different slots. A request to explain an error already has a purpose
 even when its work is absent. If the referent cannot be identified, set it to
 null and use kind=referent. Do not fill it with 'an unspecified problem', the
