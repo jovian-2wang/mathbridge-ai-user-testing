@@ -95,7 +95,8 @@ def bind_example_region(svg, example):
     """
     if not isinstance(example,dict) or example.get('scope')!='teaching_example' or 'svg' not in example:
         return svg
-    root=ET.fromstring(svg);region=ET.fromstring(example['svg'])
+    from ai.visuals.visual_planner import normalize_svg_syntax
+    root=ET.fromstring(normalize_svg_syntax(svg));region=ET.fromstring(normalize_svg_syntax(example['svg']))
     if tag(root)!='svg' or tag(region)!='g':raise ValueError('example markup needs one SVG group')
     if 'local_geometry' in example:
         geometry=example['local_geometry'];region_ids={n.get('id') for n in region.iter() if n.get('id')}

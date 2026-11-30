@@ -1384,13 +1384,21 @@ fraction comparisons declare every row and its numerator/denominator; author
 equal-sized whole surfaces and physical boundaries within each comparison.
 No duplicate scene-role attributes are needed; membership follows the field.
 Each subject records scope=current_problem|teaching_example, its concrete name,
-recognition={similar_object,structural_difference}, and features=[descriptions
-of its recognizable physical structure]. First identify a visually similar
-object and the physical construction that distinguishes this subject from it.
-Then depict that distinction in the SVG, beyond its title, color or emblem.
-Choose a view that exposes its physical construction; a flat front view that
-hides the distinguishing structure is insufficient. The structural_difference
-must describe a visible physical difference, not repeat shared characteristics.
+recognition={activity,similar_object,structural_difference,structure_ids}, and
+features=[descriptions of its recognizable physical structure]. Plan the
+physical subject BEFORE composing its mathematical subdivisions: activity says
+what a person actually does with it; similar_object names a DIFFERENT everyday
+object that could be confused with it; structural_difference identifies the
+functional connected parts that distinguish those uses. Fractions, partitions,
+shading, counts, words and colors cannot be that physical distinction.
+Construct these parts in the SVG, with structure_ids referencing their actual
+shape/group IDs (inside the local prototype for repeated objects). Those IDs
+are references to the existing SVG, not a second geometry inventory. Choose
+a view that exposes the functional structure and enough space to see it.
+Mentally remove the mathematical shading, labels and cell lines: the remaining
+silhouette and connected parts must still depict the chosen activity's object.
+If they do not, choose a more concrete compatible subject NOW in this same
+response; do not rename a mathematical diagram or add tiny corner ornaments.
 For a measured surface, keep this identifying structure visible around or
 in front of its mathematical subdivisions. This is
 the semantic choice, not a second inventory of geometry or coordinates.
@@ -1469,7 +1477,9 @@ whose equal contents remain unknown. Do not relabel plain shapes as objects.
 Choose the scene ONCE in this same response. Use it consistently in SVG,
 caption and matched_hint, with actual object names, units and math meaning.
 matched_hint supplies the concept and question; example.text supplies its example;
-its explanation teaches the concept, not just the order of the groups. Prefer
+its explanation teaches the concept, not just the order of the groups. The
+shared example.text states the situation without claims that a picture is
+visible: it is also used when validation cannot display an image. Prefer
 an example that applies the CURRENT quantities to the chosen familiar objects,
 so one scene explains both. If a simpler example needs different values, keep
 its picture and the original problem in clearly separated, titled regions of
@@ -1505,6 +1515,12 @@ features. Its geometry is the sole source of every equal instance: do not
 retype each outline or squeeze the last instance to fit the canvas. Emit one local
 <use href="#prototype_id" x="..." y="..."/> for EACH actual object. Count the
 visible instances, excluding the hidden prototype, before labeling a quantity.
+Declare the prototype's complete width/height and the slot spacing once in
+data-math-vars. Derive each instance's row/column translation with the existing
+data-math-transform="translate({expression} {expression})" binding and numeric
+transform seed; use zero x/y for these bound instances. Slot steps must exceed
+the complete prototype extents including strokes. Do not place an extra item
+between occupied rows: allocate another row or column from the actual count.
 Give each instance a unique ID. Keep per-instance labels outside the prototype;
 a printed symbol that is part of the object must declare kind=inside and its
 actual closed surface as owner. Use non-text geometry for identifying structure,
@@ -2501,7 +2517,9 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         "scene_subjects": array(obj({
             "scope": {"type": "string", "enum": ["current_problem", "teaching_example"]},
             "name": string,
-            "recognition": obj({"similar_object": string, "structural_difference": string}),
+            "recognition": obj({"activity": string, "similar_object": string,
+                                "structural_difference": string,
+                                "structure_ids": {**strings, "minItems": 1}}),
             "features": {**strings, "minItems": 1},
         })),
         "example": {"anyOf":[

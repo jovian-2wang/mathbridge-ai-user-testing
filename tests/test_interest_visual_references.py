@@ -339,6 +339,38 @@ def test_scalar_number_notation_is_consistent_across_svg_shapes():
     assert root.find('{*}text').text=='ninety items'
 
 
+def test_live_equivalent_attributes_preserve_all_fifteen_compound_subjects():
+    payload=json.loads((Path(__file__).parent/'fixtures/interest_equivalent_attributes_live.json').read_text())
+    with patch('ai.visuals.visual_planner.record_svg_stages'), \
+            patch('langchain_openai.ChatOpenAI.invoke', side_effect=AssertionError('No extra call')):
+        result=validate_visual_candidate(payload)
+    assert result['needs_visual'],result
+    root=ET.fromstring(result['visual_data']['svg'])
+    for i in range(1,16):
+        instance=root.find(f'.//*[@id="c{i}"]')
+        assert instance is not None and len(instance.findall('.//{*}path'))==3
+    assert root.find('.//*[@id="heading"]/{*}text').get('y')=='30'
+
+
+def test_equivalent_syntax_never_resolves_conflicting_geometry_or_ownership():
+    import pytest
+    from ai.visuals.visual_planner import normalize_svg_syntax
+    for attrs in ['x="20" x="21"','data-label-owner="a" data-label-owner="b"']:
+        with pytest.raises(ET.ParseError):
+            ET.fromstring(normalize_svg_syntax('<svg><text '+attrs+'/></svg>'))
+    svg='<svg><text x="20" x="20.0" data-label-owner="a" data-label-owner="a">x &gt; y</text></svg>'
+    normalized=normalize_svg_syntax(svg)
+    assert normalize_svg_syntax(normalized)==normalized
+    assert ET.fromstring(normalized).find('text').attrib=={'x':'20','data-label-owner':'a'}
+
+
+def test_example_binding_uses_the_same_equivalent_coordinate_normalization():
+    from ai.visuals.scene_contract import bind_example_region
+    result=bind_example_region('<svg><g id="original"/></svg>',{
+        'scope':'teaching_example','svg':'<g id="example"><text y="thirty" y="30">example</text></g>'})
+    assert ET.fromstring(result).find('.//*[@id="example"]/text').get('y')=='30'
+
+
 def test_live_complete_subject_exposes_only_its_declared_ratio_units():
     payload=json.loads((Path(__file__).parent/'fixtures/interest_containing_ratio_live.json').read_text())
     with patch('ai.visuals.visual_planner.record_svg_stages'):

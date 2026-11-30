@@ -468,6 +468,32 @@ def _repair_text_coordinate_words(svg: str) -> str:
     return re.sub(r"<(?:svg|text|line|rect|circle|ellipse|use)\b[^>]*>", repair_tag, svg)
 
 
+def normalize_svg_syntax(svg: str) -> str:
+    """Coalesce equivalent authored attributes without choosing conflicting values.
+
+    This happens before any XML reader, including example-fragment binding.
+    A repeated scalar written once in words and once in digits has one value;
+    two different values must remain a parse error, never last-value-wins.
+    """
+    import html
+    svg = _repair_text_coordinate_words(svg)
+    attribute = re.compile(r'''\s+([\w:.-]+)\s*=\s*("[^"]*"|'[^']*')''')
+    numeric = re.compile(r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?')
+    scalar_names = {'x','y','x1','x2','y1','y2','cx','cy','r','rx','ry','width','height','dx','dy'}
+    def opening(match):
+        seen = {}
+        def attr(item):
+            name, quoted = item.groups()
+            value = html.unescape(quoted[1:-1])
+            canonical = float(value) if name in scalar_names and numeric.fullmatch(value) else value
+            if name in seen and seen[name] == canonical:
+                return ''
+            seen[name] = canonical
+            return item.group(0)
+        return attribute.sub(attr, match.group(0))
+    return re.sub(r'''<[A-Za-z_][\w:.-]*(?:[^>"']|"[^"]*"|'[^']*')*>''', opening, svg)
+
+
 def _inline_local_svg_uses(svg: str) -> str:
     """Resolve native SVG references for the existing explicit-shape layout.
 
@@ -669,7 +695,7 @@ def _clean_svg(svg: str) -> str:
             return tag
         return tag[:-1] + ' stroke="none">'
     svg = re.sub(r'<text\b[^>]*>', text_ink, svg, flags=re.IGNORECASE)
-    return _inline_local_svg_uses(_repair_text_coordinate_words(svg.strip()))
+    return _inline_local_svg_uses(normalize_svg_syntax(svg.strip()))
 
 def _extract_svg_text_nodes(svg: str) -> list[dict]:
     nodes = []
@@ -2064,7 +2090,7 @@ def validate_visual_candidate(
         if payload.get('scene_layout') == {'version':2}:
             # Validate the original coordinate vocabulary after the existing
             # lossless normalization, before cleanup can discard invalid data.
-            validate_coordinate_literals(_repair_text_coordinate_words(str(payload.get('svg') or '')))
+            validate_coordinate_literals(normalize_svg_syntax(str(payload.get('svg') or '')))
         svg, scene_value, descriptors = lower_scene(svg, payload.get('scene_layout'), descriptors)
         scene = prepare_scene(svg, scene_value, descriptors)
     except (ValueError, TypeError, KeyError, IndexError, ElementTree.ParseError) as exc:

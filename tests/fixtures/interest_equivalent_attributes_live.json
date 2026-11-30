@@ -1,0 +1,32 @@
+{
+  "show_visual": true,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"groupX=35;groupY=85;groupW=205;groupH=220;cupcakeScale=1\"><rect id=\"background\" x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#fffaf2\"/><g id=\"heading\" data-label-kind=\"fixed\"><text x=\"360\" y=\" thirty\" y=\"30\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"22\" fill=\"#4b2e20\">3 equal groups of 5 cupcakes</text></g><g id=\"group1\" data-scene-object=\"translate\"><rect id=\"frame1\" x=\"35\" y=\"85\" width=\"205\" height=\"220\" rx=\"16\" fill=\"#ffe3b3\" stroke=\"#b96b27\" stroke-width=\"3\"/><text x=\"137\" y=\"112\" text-anchor=\"middle\" data-label-kind=\"outside\" data-label-owner=\"group1\" font-family=\"Arial\" font-size=\"16\" fill=\"#4b2e20\">Group 1: 5 cupcakes</text><use id=\"c1\" href=\"#cupcake\" x=\"58\" y=\"135\"/><use id=\"c2\" href=\"#cupcake\" x=\"132\" y=\"135\"/><use id=\"c3\" href=\"#cupcake\" x=\"58\" y=\"215\"/><use id=\"c4\" href=\"#cupcake\" x=\"132\" y=\"215\"/><use id=\"c5\" href=\"#cupcake\" x=\"95\" y=\"175\"/></g><g id=\"group2\" data-scene-object=\"translate\"><rect id=\"frame2\" x=\"257\" y=\"85\" width=\"205\" height=\"220\" rx=\"16\" fill=\"#dff3ff\" stroke=\"#287aa8\" stroke-width=\"3\"/><text x=\"359\" y=\"112\" text-anchor=\"middle\" data-label-kind=\"outside\" data-label-owner=\"group2\" font-family=\"Arial\" font-size=\"16\" fill=\"#173d52\">Group 2: 5 cupcakes</text><use id=\"c6\" href=\"#cupcake\" x=\"280\" y=\"135\"/><use id=\"c7\" href=\"#cupcake\" x=\"354\" y=\"135\"/><use id=\"c8\" href=\"#cupcake\" x=\"280\" y=\"215\"/><use id=\"c9\" href=\"#cupcake\" x=\"354\" y=\"215\"/><use id=\"c10\" href=\"#cupcake\" x=\"317\" y=\"175\"/></g><g id=\"group3\" data-scene-object=\"translate\"><rect id=\"frame3\" x=\"479\" y=\"85\" width=\"205\" height=\"220\" rx=\"16\" fill=\"#e8f7d8\" stroke=\"#5d9632\" stroke-width=\"3\"/><text x=\"581\" y=\"112\" text-anchor=\"middle\" data-label-kind=\"outside\" data-label-owner=\"group3\" font-family=\"Arial\" font-size=\"16\" fill=\"#294b18\">Group 3: 5 cupcakes</text><use id=\"c11\" href=\"#cupcake\" x=\"502\" y=\"135\"/><use id=\"c12\" href=\"#cupcake\" x=\"576\" y=\"135\"/><use id=\"c13\" href=\"#cupcake\" x=\"502\" y=\"215\"/><use id=\"c14\" href=\"#cupcake\" x=\"576\" y=\"215\"/><use id=\"c15\" href=\"#cupcake\" x=\"539\" y=\"175\"/></g><defs><g id=\"cupcake\"><path d=\"M8 28 L12 62 Q30 70 48 62 L52 28 Z\" fill=\"#d99a62\" stroke=\"#7b4827\" stroke-width=\"2\"/><path d=\"M6 30 Q8 12 20 18 Q25 2 35 17 Q48 8 54 30 Q48 39 30 38 Q12 39 6 30 Z\" fill=\"#f29bb2\" stroke=\"#9d4262\" stroke-width=\"2\"/><path d=\"M15 40 L17 59 M25 41 L27 63 M36 41 L34 63 M46 40 L43 59\" stroke=\"#a86538\" stroke-width=\"2\"/></g></defs></svg>",
+  "scene_layout": {
+    "version": 2
+  },
+  "scene_subjects": [
+    {
+      "scope": "current_problem",
+      "name": "cupcakes",
+      "recognition": {
+        "similar_object": "small frosted pastries",
+        "structural_difference": "Each cupcake has a rounded frosting top connected to a ridged paper liner."
+      },
+      "features": [
+        "rounded frosting top",
+        "ridged paper liner",
+        "five separate cupcakes in each equal group"
+      ]
+    }
+  ],
+  "example": {
+    "scope": "current_problem",
+    "text": {
+      "en": "An equal group means every group has the same number of items. The picture shows 3 groups, with 5 cupcakes in each group. To find the total, use the number of groups multiplied by the number of cupcakes in each group: 3 \u00d7 5. Set up that multiplication, but leave the calculation for yourself.",
+      "es": "",
+      "zh": ""
+    }
+  },
+  "local_geometry": [],
+  "reference_transforms": null
+}
