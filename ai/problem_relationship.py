@@ -62,8 +62,14 @@ Return exactly one relationship_type:
    problem.
 
 Decision order:
-A0. Has the learner explicitly left/replaced the current task or announced a
-    new task, even though its content or work has not been supplied yet?
+A0. Resolve the latest message's referent using ALL requested targets of the
+    active task, previous_problem_understanding, and the latest Tutor question.
+    A remaining target, another requested part, or a different method for the
+    active task is still the SAME instance. A relative reference is not by itself
+    a declaration of a new problem. This reference resolution comes FIRST.
+A1. After resolving that referent, has the learner explicitly left/replaced
+    the active task as a whole or announced a new task outside its targets,
+    even though that new task's content or work has not been supplied yet?
     -> open a new problem boundary. A new request need not be solvable yet.
     Use related_new_problem only when its mathematical connection is known;
     otherwise use unrelated_new_problem. Missing content is for Tutor to
