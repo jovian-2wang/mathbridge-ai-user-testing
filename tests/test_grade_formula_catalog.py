@@ -71,6 +71,22 @@ class FormulaCatalogTests(unittest.TestCase):
             result = _parse_json_response(json.dumps(raw),'English',refs)
             self.assertIn('$$\nx=y\n$$',result['answer'])
             self.assertEqual(result['formula_reference_id'],'')
+            # The existing renderer protects currency dollars. Glossary
+            # constants and expressions must survive that boundary as math,
+            # while actual prices in prose remain ordinary currency.
+            import ast,re
+            from pathlib import Path
+            module=ast.parse((Path(__file__).resolve().parents[1]/'ui/student.py').read_text())
+            renderer=next(n for n in module.body if isinstance(n,ast.FunctionDef) and n.name=='_student_chat_markdown')
+            namespace={'re':re}
+            exec(compile(ast.Module(body=[renderer],type_ignores=[]),'student-markdown','exec'),namespace)
+            raw['custom_formula']['symbols']=[{'symbol':s,'meaning':{'en':'quantity'}} for s in ('4','24','n','2/3','2n')]
+            result=_parse_json_response(json.dumps(raw),'English',refs)
+            rendered=namespace['_student_chat_markdown'](result['answer']+'\nPrice is $12.')
+            self.assertIn('- 4 — quantity',rendered)
+            self.assertIn('- 24 — quantity',rendered)
+            for symbol in ('n','2/3','2n'):self.assertIn('${'+symbol+'}$',rendered)
+            self.assertIn(r'Price is \$12.',rendered)
 
     def test_explicit_review_can_use_earlier_but_not_later_textbooks(self):
         rows = [dict(sample(g), title='lesson '+g, match_patterns=['lesson '+g]) for g in ('4','5','6')]

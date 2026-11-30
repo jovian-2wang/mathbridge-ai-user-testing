@@ -2174,7 +2174,12 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
                         continue
                     symbol, meaning = item.get("symbol"), item["meaning"].get(code)
                     if isinstance(symbol, str) and re.fullmatch(r"[^$\s]{1,80}", symbol) and isinstance(meaning, str) and meaning.strip():
-                        lines.append(f"- ${symbol}$ — {meaning.strip()}")
+                        # Bare numeric constants need no math delimiter. The
+                        # existing chat renderer protects currency dollars,
+                        # so wrapping a number in dollars exposes literal
+                        # delimiters. Symbolic expressions still use LaTeX.
+                        display = symbol if re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", symbol) else f"${{{symbol}}}$"
+                        lines.append(f"- {display} — {meaning.strip()}")
                 symbol_notes[code] = "\n".join(lines)
     # The example and its pictured region have one same-call owner. Legacy
     # replies without this field retain their original normalization.
