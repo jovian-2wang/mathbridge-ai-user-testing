@@ -1717,7 +1717,13 @@ partition. Do not introduce a second axis to explain points on one requested axi
             "Never put repeated 'angle clue' text or instructional sentences below each figure; put explanations in caption instead. "
             "All ordinary text must use stroke='none', one x and one y position, and no letter-spacing or per-character coordinates. "
             "For every 3D stack showing equal layers, supply kind='prism_layers', target_id, count "
-            "(actual number of layers), height (total downward height in SVG pixels), and top_grid. "
+            "(actual number of layers), height (total downward height in SVG pixels), boundary_id, derived_ids, and top_grid. "
+            "boundary_id identifies the one authoritative top polygon. derived_ids lists every authored side face, "
+            "extruded outline and layer/grid line belonging to that solid, including members outside target_id. "
+            "Those derived IDs transfer geometry ownership to the existing extrusion constructor and will be replaced "
+            "from the top boundary and height. Prefer derived_ids=[] by omitting all those redundant members. "
+            "Keep recognizable contextual details separate; dimension guides use declared source-edge relations "
+            "and are not derived_ids. Never anchor labels to a replaced derived ID. "
             "Draw ONLY one filled and outlined top polygon inside the target g; its four corners "
             "follow the perimeter. Local code extrudes the solid and draws all side and top dividers. "
             "Never draw extra side faces or freehand grid lines anywhere in this scene. Place dimension "
@@ -2535,7 +2541,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
             "side_marks": array(obj({"side": integer, "count": integer})),
             "right_vertices": array(integer),
         },
-        "prism_layers": {"count": integer, "height": number, "top_grid": optional(obj({
+        "prism_layers": {"count": integer, "height": number, "boundary_id":string, "derived_ids":strings, "top_grid": optional(obj({
             "along_first_edge": integer, "along_second_edge": integer}))},
         "object_slot_layout": {
             "meaning": {"type": "string", "enum": ["counted_same_unit"]},

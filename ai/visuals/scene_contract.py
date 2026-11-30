@@ -669,7 +669,27 @@ def lower_scene(svg, value, descriptors):
         if d.get('kind') not in {'triangle_marks','prism_layers'}:continue
         target=ids.get(d.get('target_id'))
         if target is None:raise ValueError('missing construction target')
-        if tag(target)=='polygon':boundary=target
+        if d.get('kind')=='prism_layers' and d.get('boundary_id'):
+            boundary=ids.get(d['boundary_id'])
+            if boundary is None or tag(boundary)!='polygon' or boundary not in set(target.iter()):
+                raise ValueError('prism boundary must belong to its declared construction target')
+            derived=[]
+            for key in d.get('derived_ids',[]):
+                node=ids.get(key)
+                if node is None or node is boundary or tag(node) not in {'polygon','line','path','polyline'}:
+                    raise ValueError('invalid derived prism member')
+                if object_of(node) is not object_of(boundary):raise ValueError('derived prism member belongs to another object')
+                if node in derived:raise ValueError('duplicate derived prism identity')
+                derived.append(node)
+            lost=set(d.get('derived_ids',[]))
+            for node in root.iter():
+                if node in derived:continue
+                for key,value in node.attrib.items():
+                    if (key in {'data-label-owner','data-grid-source','data-dimension-source'} and value in lost
+                            or key.startswith('data-math-') and any(re.search(r'(?<![\w-])'+re.escape(i)+r'\.',value) for i in lost)):
+                        raise ValueError('derived prism member has a separately referenced identity')
+            for node in derived:parents[node].remove(node)
+        elif tag(target)=='polygon':boundary=target
         elif tag(target)=='g':
             boundaries=[n for n in target if tag(n)=='polygon']
             if len(boundaries)>1 and d.get('kind')=='prism_layers':
@@ -1099,6 +1119,11 @@ def lower_scene(svg, value, descriptors):
             # callout relation so clearance cannot strand it on a wrong side.
             # Polygon/rectangle edges retain their edge topology unchanged.
             kind='segment';indexes=[]
+        if kind=='segment' and not indexes and tag(owner) in {'rect','circle','ellipse','polygon'}:
+            # A callout to a closed region identifies that whole region. It
+            # cannot select an edge without vertex incidence. Keep its actual
+            # owner and use the existing region-clearance relation.
+            kind='outside';n.set('data-label-kind',kind)
         if kind=='segment':
             curve=tag(owner)=='path' and owner.get('data-axis-from') is not None
             if (tag(owner)!='line' and not curve) or indexes:

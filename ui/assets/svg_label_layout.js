@@ -151,9 +151,10 @@
           // both as one candidate, before committing either position. Checking
           // a connector only after choosing the text can reject a clear layout
           // even when another candidate satisfies the very same relation.
+          let calloutAnchor=l.kind==='point'?anchors[0]:null;
           const leader=c=>{
-            if(l.kind!=='point'||dist(center(c),anchors[0])<=unit*1.5)return null;
-            const a=anchors[0],q={x:Math.max(c.x,Math.min(a.x,c.x+c.w)),y:Math.max(c.y,Math.min(a.y,c.y+c.h))};
+            if(!calloutAnchor||(l.kind==='point'&&dist(center(c),calloutAnchor)<=unit*1.5))return null;
+            const a=calloutAnchor,q={x:Math.max(c.x,Math.min(a.x,c.x+c.w)),y:Math.max(c.y,Math.min(a.y,c.y+c.h))};
             return [a,q];
           };
           const clear=c=>valid(c)&&!otherLabelBounds.some(r=>overlap(c,r))
@@ -163,7 +164,22 @@
             return !(['inside','angle'].includes(l.kind)&&inOwner(c))&&!(o.e===l.owner||l.owner.contains(o.e))&&[...corners(c),center(c)].some(p=>o.contains(p));
           });
           const candidates=options.map(p=>shifted(b,p.x-origin.x,p.y-origin.y)).sort((a,c)=>rank?rank(a)-rank(c):dist(center(a),preferred)-dist(center(c),preferred));
-          const dest=candidates.find(clear);
+          let dest=candidates.find(clear);
+          if(!dest&&l.kind==='inside') {
+            // A face caption owns a surface, not a font-sized patch within it.
+            // If its complete text cannot fit, preserve that ownership with a
+            // leader to an interior point. Mathematical angle labels keep
+            // their strict angular domain and never use this alternative.
+            calloutAnchor=ownerShapes.map(o=>center(o.b)).find(p=>ownerShapes.some(o=>o.domain(p)));
+            if(calloutAnchor) {
+              const ob=ownerBounds(),pad=Math.max(3,unit*.35),xs=new Set([origin.x,calloutAnchor.x]),ys=new Set([origin.y,calloutAnchor.y]);
+              valid=c=>!overlap(c,ob,pad-1e-4);
+              const frontier=(r,g)=>{xs.add(r.x-b.w/2-g);xs.add(r.x+r.w+b.w/2+g);ys.add(r.y-b.h/2-g);ys.add(r.y+r.h+b.h/2+g);};
+              frontier(ob,pad);for(const o of obs)frontier(o.b,o.gap+1);for(const r of otherLabelBounds)frontier(r,3);
+              const outside=[];for(const x of xs)for(const y of ys)outside.push(shifted(b,x-origin.x,y-origin.y));
+              dest=outside.sort((a,c)=>dist(center(a),origin)-dist(center(c),origin)).find(clear);
+            }
+          }
           if(!dest){failures.push({label:l.target_id,owner:l.owner_id,reason:'no_owned_label_position'});continue;}
           const dx=dest.x-b.x,dy=dest.y-b.y;if(Math.hypot(dx,dy)>1e-7){translate(l.el,dx,dy);labelMoves++;}
           l.check=valid;

@@ -1,0 +1,55 @@
+{
+  "show_visual": true,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"scale=1;px=220;py=110;depth=70;frontx=290;fronty=150;topx=220;topY=110;rightx=400;rightY=110;frontRightX=470;frontRightY=150;bottomY=250\" data-math-constraints=\"[]\"><rect id=\"background\" x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#F7FAFC\"/><g id=\"heading\" data-label-kind=\"fixed\"><text x=\"28\" y=\"35\" font-family=\"Arial\" font-size=\"22\" font-weight=\"bold\" fill=\"#243B53\">Construction building block</text></g><g id=\"solid_scene\" data-scene-object=\"translate\"><g id=\"solid_body\"><polygon id=\"solid_body_shape\" points=\"220,110 400,110 470,150 290,150\" fill=\"#F6C453\" stroke=\"#7B4F16\" stroke-width=\"3\"/><text x=\"305\" y=\"102\" data-label-kind=\"inside\" data-label-owner=\"solid_body_shape\" font-family=\"Arial\" font-size=\"16\" fill=\"#243B53\">top face</text></g><line id=\"length_edge\" x1=\"290\" y1=\"150\" x2=\"470\" y2=\"150\" stroke=\"#2563EB\" stroke-width=\"3\"/><text x=\"365\" y=\"174\" data-label-kind=\"edge\" data-label-owner=\"length_edge\" data-label-vertices=\"0 1\" font-family=\"Arial\" font-size=\"17\" fill=\"#1D4ED8\">4 units long</text><line id=\"width_edge\" x1=\"400\" y1=\"110\" x2=\"470\" y2=\"150\" stroke=\"#16A34A\" stroke-width=\"3\"/><text x=\"484\" y=\"132\" data-label-kind=\"edge\" data-label-owner=\"width_edge\" data-label-vertices=\"0 1\" font-family=\"Arial\" font-size=\"17\" fill=\"#15803D\">3 units wide</text><line id=\"height_edge\" x1=\"470\" y1=\"150\" x2=\"470\" y2=\"250\" stroke=\"#DC2626\" stroke-width=\"3\"/><text x=\"480\" y=\"206\" data-label-kind=\"edge\" data-label-owner=\"height_edge\" data-label-vertices=\"0 1\" font-family=\"Arial\" font-size=\"17\" fill=\"#B91C1C\">2 units high</text><line id=\"front_vertical\" x1=\"290\" y1=\"150\" x2=\"290\" y2=\"250\" stroke=\"#7B4F16\" stroke-width=\"3\"/><line id=\"bottom_edge\" x1=\"290\" y1=\"250\" x2=\"470\" y2=\"250\" stroke=\"#7B4F16\" stroke-width=\"3\"/><line id=\"side_bottom\" x1=\"470\" y1=\"250\" x2=\"540\" y2=\"210\" stroke=\"#7B4F16\" stroke-width=\"3\"/><line id=\"side_top\" x1=\"470\" y1=\"150\" x2=\"540\" y2=\"110\" stroke=\"#7B4F16\" stroke-width=\"3\"/><line id=\"back_vertical\" x1=\"540\" y1=\"110\" x2=\"540\" y2=\"210\" stroke=\"#7B4F16\" stroke-width=\"3\"/></g><g id=\"legend\" data-label-kind=\"fixed\"><text x=\"40\" y=\"310\" font-family=\"Arial\" font-size=\"16\" fill=\"#243B53\">Volume relationship: V = B \u00d7 h</text><text x=\"40\" y=\"335\" font-family=\"Arial\" font-size=\"15\" fill=\"#486581\">For a rectangular base, B = l \u00d7 w</text></g></svg>",
+  "scene_layout": {
+    "version": 2
+  },
+  "context": {
+    "source": "saved_interest",
+    "value": "Building Things",
+    "reason": "A construction building block is a natural model for a rectangular prism while keeping the given dimensions unchanged."
+  },
+  "scene_subjects": [
+    {
+      "scope": "current_problem",
+      "activity": "A builder places and uses a rectangular building block as part of a construction project.",
+      "name": "rectangular building block",
+      "recognition": {
+        "similar_object": "a flat rectangular tile",
+        "structural_difference": "The building block has a solid three-dimensional body with length, width, height, and visible connected edges; a tile is flat.",
+        "structure_ids": [
+          "solid_body",
+          "top_edge",
+          "front_edge",
+          "side_edge"
+        ]
+      },
+      "features": [
+        "solid rectangular body",
+        "visible top, front, and side edges",
+        "dimension guides attached to the corresponding edges"
+      ]
+    }
+  ],
+  "example": {
+    "scope": "current_problem",
+    "text": {
+      "en": "For example, treat the construction block as two equal layers of unit cubes. Each layer has a rectangular base with 4 units by 3 units. The volume rule says to find the base area first, then multiply that area by the 2-unit height. Set up the multiplication, but leave the calculation for you.",
+      "es": "",
+      "zh": ""
+    }
+  },
+  "local_geometry": [
+    {
+      "kind": "prism_layers",
+      "target_id": "solid_body",
+      "count": 2,
+      "height": 100,
+      "top_grid": {
+        "along_first_edge": 4,
+        "along_second_edge": 3
+      }
+    }
+  ],
+  "reference_transforms": null
+}

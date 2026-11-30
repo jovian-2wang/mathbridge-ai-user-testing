@@ -1,0 +1,61 @@
+{
+  "show_visual": true,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"collection_count=20;bar_x=80;bar_y=315;bar_width=520;bar_height=18\"><rect id=\"background\" x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#F7FAFC\"/><g id=\"headingGroup\" data-label-kind=\"fixed\"><text x=\"24\" y=\"28\" font-family=\"Arial\" font-size=\"20\" font-weight=\"bold\" fill=\"#17324D\" data-label-kind=\"fixed\">25% of 20 items</text><text x=\"24\" y=\"51\" font-family=\"Arial\" font-size=\"13\" fill=\"#526777\" data-label-kind=\"fixed\">Technology collection model</text></g><g id=\"laptopGroup\" data-scene-object=\"translate\"><rect id=\"laptopScreen\" x=\"588\" y=\"16\" width=\"92\" height=\"53\" rx=\"4\" fill=\"#D9E8F5\" stroke=\"#315A78\" stroke-width=\"3\"/><rect id=\"laptopDisplay\" x=\"596\" y=\"23\" width=\"76\" height=\"37\" fill=\"#B9DDF2\" stroke=\"#6B9DBB\" stroke-width=\"1\"/><path id=\"laptopHinge\" d=\"M582 73 L686 73\" stroke=\"#315A78\" stroke-width=\"4\"/><path id=\"laptopBase\" d=\"M575 77 L693 77 L704 91 L564 91 Z\" fill=\"#AAB9C5\" stroke=\"#315A78\" stroke-width=\"3\"/><text x=\"610\" y=\"108\" font-family=\"Arial\" font-size=\"12\" fill=\"#315A78\" data-label-kind=\"outside\" data-label-owner=\"laptopGroup\">laptop</text></g><defs><g id=\"usbPrototype\"><rect id=\"usbBody\" x=\"0\" y=\"7\" width=\"38\" height=\"22\" rx=\"4\" fill=\"#4F8CC9\" stroke=\"#234B70\" stroke-width=\"2\"/><rect id=\"usbConnector\" x=\"38\" y=\"12\" width=\"11\" height=\"12\" fill=\"#C6D0D8\" stroke=\"#234B70\" stroke-width=\"2\"/><rect id=\"usbCap\" x=\"-7\" y=\"10\" width=\"8\" height=\"16\" rx=\"2\" fill=\"#F0B35A\" stroke=\"#8A5B22\" stroke-width=\"2\"/><circle cx=\"29\" cy=\"18\" r=\"3\" fill=\"#DDEEFF\"/></g></defs><g id=\"usbCollection\" data-scene-object=\"translate\" data-scene-layout-mode=\"discrete_collection\" data-scene-frame=\"collectionFrame\"><rect id=\"collectionFrame\" x=\"24\" y=\"70\" width=\"552\" height=\"190\" rx=\"10\" fill=\"#EAF3FA\" stroke=\"#6D9BB8\" stroke-width=\"2\"/><text x=\"40\" y=\"91\" font-family=\"Arial\" font-size=\"14\" fill=\"#234B70\" data-label-kind=\"outside\" data-label-owner=\"usbCollection\">whole: 20 items</text><g id=\"usb01\" data-scene-unit=\"true\"><use href=\"#usbPrototype\" x=\"45\" y=\"105\"/></g><g id=\"usb02\" data-scene-unit=\"true\"><use href=\"#usbPrototype\" x=\"145\" y=\"105\"/></g><g id=\"usb03\" data-scene-unit=\"true\"><use href=\"#usbPrototype\" x=\"245\" y=\"105\"/></g><g id=\"usb04\" data-scene-unit=\"true\"><use href=\"#usbPrototype\" x=\"345\" y=\"105\"/></g><g id=\"usb05\" data-scene-unit=\"true\"><use href=\"#usbPrototype\" x=\"445\" y=\"105\"/></g><g id=\"usb06\" data-scene-unit=\"true\"><use href=\"#usbPrototype\" x=\"45\" y=\"145\"/></g><g id=\"usb07\" data-scene-unit=\"true\"><use href=\"#usbPrototype\" x=\"145\" y=\"145\"/></g><g id=\"usb08\" data-scene-unit=\"true\"><use href=\"#usbPrototype\" x=\"245\" y=\"145\"/></g><g id=\"usb09\" data-scene-unit=\"true\"><use href=\"#usbPrototype\" x=\"345\" y=\"145\"/></g><g id=\"usb10\" data-scene-unit=\"true\"><use href=\"#usbPrototype\" x=\"445\" y=\"145\"/></g><g id=\"usb11\" data-scene-unit=\"true\"><use href=\"#usbPrototype\" x=\"45\" y=\"185\"/></g><g id=\"usb12\" data-scene-unit=\"true\"><use href=\"#usbPrototype\" x=\"145\" y=\"185\"/></g><g id=\"usb13\" data-scene-unit=\"true\"><use href=\"#usbPrototype\" x=\"245\" y=\"185\"/></g><g id=\"usb14\" data-scene-unit=\"true\"><use href=\"#usbPrototype\" x=\"345\" y=\"185\"/></g><g id=\"usb15\" data-scene-unit=\"true\"><use href=\"#usbPrototype\" x=\"445\" y=\"185\"/></g><g id=\"usb16\" data-scene-unit=\"true\"><use href=\"#usbPrototype\" x=\"45\" y=\"225\"/></g><g id=\"usb17\" data-scene-unit=\"true\"><use href=\"#usbPrototype\" x=\"145\" y=\"225\"/></g><g id=\"usb18\" data-scene-unit=\"true\"><use href=\"#usbPrototype\" x=\"245\" y=\"225\"/></g><g id=\"usb19\" data-scene-unit=\"true\"><use href=\"#usbPrototype\" x=\"345\" y=\"225\"/></g><g id=\"usb20\" data-scene-unit=\"true\"><use href=\"#usbPrototype\" x=\"445\" y=\"225\"/></g></g><g id=\"partWholeGroup\" data-scene-object=\"translate\"><text x=\"24\" y=\"289\" font-family=\"Arial\" font-size=\"13\" fill=\"#526777\" data-label-kind=\"outside\" data-label-owner=\"partWholeGroup\">part-whole relationship</text><rect id=\"percentBar\" x=\"80\" y=\"315\" width=\"520\" height=\"18\" rx=\"9\" fill=\"#DCE6ED\" stroke=\"#526777\" stroke-width=\"2\"/><rect id=\"percentPart\" x=\"80\" y=\"315\" width=\"130\" height=\"18\" rx=\"9\" fill=\"#F0B35A\"/><text x=\"80\" y=\"350\" font-family=\"Arial\" font-size=\"13\" fill=\"#526777\" data-label-kind=\"segment\" data-label-owner=\"percentBar\">100% whole</text><text x=\"142\" y=\"306\" font-family=\"Arial\" font-size=\"13\" fill=\"#8A5B22\" data-label-kind=\"segment\" data-label-owner=\"percentPart\">25% part</text><text x=\"505\" y=\"350\" font-family=\"Arial\" font-size=\"13\" fill=\"#526777\" data-label-kind=\"outside\" data-label-owner=\"partWholeGroup\">part = ? items</text></g></svg>",
+  "scene_layout": {
+    "version": 2
+  },
+  "context": {
+    "source": "saved_interest",
+    "value": "Technology",
+    "reason": "USB flash drives are countable technology objects, so they naturally model a part of a whole collection."
+  },
+  "scene_subjects": [
+    {
+      "scope": "current_problem",
+      "activity": "A person transfers files between USB flash drives and a laptop.",
+      "name": "USB flash drives",
+      "recognition": {
+        "similar_object": "small markers",
+        "structural_difference": "Each drive has a rectangular storage body connected to a narrower metal USB connector and a protective cap.",
+        "structure_ids": [
+          "usbPrototype",
+          "usbCollection"
+        ]
+      },
+      "features": [
+        "20 separate USB flash drives",
+        "Each drive has a body, connector, and cap",
+        "The drives are arranged as one whole collection"
+      ]
+    },
+    {
+      "scope": "current_problem",
+      "activity": "A person opens a laptop to connect a USB drive and transfer files.",
+      "name": "laptop",
+      "recognition": {
+        "similar_object": "a closed tablet",
+        "structural_difference": "The laptop has a hinged screen joined to a separate keyboard base.",
+        "structure_ids": [
+          "laptopGroup",
+          "laptopScreen",
+          "laptopBase"
+        ]
+      },
+      "features": [
+        "Small screen",
+        "Hinged connection",
+        "Keyboard base"
+      ]
+    }
+  ],
+  "example": {
+    "scope": "current_problem",
+    "text": {
+      "en": "A percent means \u201cper hundred,\u201d so 25% means 25 out of every 100 equal parts. Here, the whole is 20 items and the part is unknown. Use part = (p/100) \u00d7 whole, so set up (25/100) \u00d7 20 without calculating it yet.",
+      "es": "",
+      "zh": ""
+    }
+  },
+  "local_geometry": [],
+  "reference_transforms": null
+}

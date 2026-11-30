@@ -8,6 +8,38 @@ from xml.etree import ElementTree as ET
 from ai.visuals.visual_planner import _clean_svg, validate_visual_candidate
 
 
+def test_region_callout_keeps_its_actual_closed_shape_owner():
+    from ai.hints.tutor_chain import _normalize_tutor_visual_candidate
+    payload=json.loads((Path(__file__).parent/'fixtures/interest_segment_indices_live.json').read_text())
+    with patch('ai.visuals.visual_planner.record_svg_stages'):
+        result=validate_visual_candidate(_normalize_tutor_visual_candidate(payload))
+    assert result['needs_visual'],result
+    root=ET.fromstring(result['visual_data']['svg'])
+    labels=json.loads(root.get('data-scene-layout'))['labels']
+    assert all(l['kind']=='outside' for l in labels if l['owner_id'] in {'percentBar','percentPart'})
+    assert len(root.findall('.//*[@data-scene-unit="true"]'))==20
+
+
+def test_explicit_prism_members_transfer_across_groups_but_not_across_objects():
+    from ai.hints.tutor_chain import _normalize_tutor_visual_candidate
+    payload=json.loads((Path(__file__).parent/'fixtures/interest_prism_external_members_live.json').read_text())
+    # The captured old response predates this explicit ownership contract.
+    # Add declarations only; do not change any authored coordinates or labels.
+    spec=payload['local_geometry'][0]
+    spec.update(boundary_id='solid_body_shape',derived_ids=['front_vertical','bottom_edge','side_bottom','side_top','back_vertical'])
+    with patch('ai.visuals.visual_planner.record_svg_stages'):
+        result=validate_visual_candidate(_normalize_tutor_visual_candidate(payload))
+    assert result['needs_visual'],result
+    root=ET.fromstring(result['visual_data']['svg'])
+    assert all(root.find('.//*[@id="'+i+'"]') is None for i in spec['derived_ids'])
+    assert root.find('.//*[@id="width_edge"]') is not None
+    assert root.find('.//*[@id="solid_body_shape"]') is not None
+    spec['derived_ids'].append('heading')
+    with patch('ai.visuals.visual_planner.record_svg_stages'):
+        rejected=validate_visual_candidate(_normalize_tutor_visual_candidate(payload))
+    assert not rejected['needs_visual']
+
+
 def test_captured_prism_transfers_exact_extruded_faces_to_one_constructor():
     from ai.hints.tutor_chain import _normalize_tutor_visual_candidate
     payload=json.loads((Path(__file__).parent/'fixtures/interest_prism_owned_faces_live.json').read_text())
