@@ -26,12 +26,12 @@ def response(state, **changes):
     return result
 
 
-def call(raw, support=None):
+def call(raw, support=None, **kwargs):
     with patch.object(tutor_chain, 'ChatOpenAI') as model, \
             patch.object(tutor_chain, 'textbook_hint_references', return_value=[]):
         model.return_value.invoke.return_value = SimpleNamespace(content=json.dumps(raw), response_metadata={})
         payload, _ = tutor_chain.get_tutor_response_payload_with_context(
-            'My next reply', [], response_language='English', support_request_context=support)
+            'My next reply', [], response_language='English', support_request_context=support, **kwargs)
         model.return_value.invoke.assert_called_once()
         messages = model.return_value.invoke.call_args.args[0]
     return payload, messages
@@ -140,3 +140,22 @@ def test_clarification_question_and_route_have_a_single_owner():
     payload, _ = call(response(state, clarification={'question': 'Stale question?', 'options': []}))
     assert payload['answer'] == 'What is the other length?'
     assert not payload['tutor_visual_output']['show_visual']
+
+
+def test_supplied_condition_keeps_tutoring_and_svg_without_grading_the_number():
+    state = understanding()
+    state['turn_role'] = 'task_update'
+    raw = response(state, free_turn={'action': 'step', 'step_verdict': 'uncertain'})
+    with patch.object(tutor_chain, 'free_attempt_state', wraps=tutor_chain.free_attempt_state) as grade:
+        payload, _ = call(raw, {'free_grading': {'previous': {}, 'opening': False},
+                               'clarification_followup': {'question': 'What is the other length?'}},
+                          current_problem_text='Compare the two lengths.')
+    assert not payload['is_answer_attempt']
+    assert payload['answer_status'] == 'understanding_updated'
+    assert 'free_grade_state' not in payload
+    assert payload['answer'] == raw['answer']
+    assert payload['tutor_visual_output']['svg'] == raw['visual_output']['svg']
+    assert payload['curriculum_evidence_signal'] == 'unknown'
+    # Initial task identity may be seeded, but this reply must never be graded.
+    assert grade.call_count == 1
+    assert grade.call_args.kwargs['opening'] is True

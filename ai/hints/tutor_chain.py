@@ -2683,6 +2683,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
     def interpretation(route):
         return obj({
             "route": {"type": "string", "enum": [route]},
+            "turn_role": {"type": "string", "enum": ["task_update", "solution_attempt", "support_request", "other"]},
             "topic": string, "goal": string, "known_facts": strings,
             "basis": string,
             "missing_information": strings if route == "clarify" else {**strings, "maxItems": 0},
@@ -3239,6 +3240,18 @@ def get_tutor_response_payload_with_context(
             "history_messages": int(payload.get("_tutor_history_messages") or 0),
             "total": time.perf_counter() - started,
         }
+        return payload, retrieval
+
+    if (payload.get("problem_understanding") or {}).get("turn_role") == "task_update":
+        # A condition/intent update is conversation input, not mathematical
+        # evidence. The existing Tutor's shared understanding owns this choice;
+        # neither a numeric-reply heuristic nor free_turn may grade it again.
+        payload.update(student_intent="request_hint", is_answer_attempt=False,
+                       is_correct_answer=False, evidence_is_correct=False,
+                       curriculum_evidence_signal="unknown", whole_problem_signal="unknown",
+                       course_action_evidence=[], free_turn={},
+                       answer_status="understanding_updated", should_stop_hinting=False)
+        payload["_timings"] = {"tutor_llm": llm_seconds, "total": time.perf_counter() - started}
         return payload, retrieval
 
     step_kind = current_step_kind(workflow, state) if has_task else ""

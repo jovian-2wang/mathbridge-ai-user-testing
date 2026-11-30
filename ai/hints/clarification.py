@@ -9,6 +9,13 @@ Record the complete request, known_facts, topic, goal, a brief evidence-based
 basis, missing_information, and any tentative assumption separately. Facts
 come from the learner or active task, never from an illustrative Tutor example.
 Interests guide wording and analogy; they do not establish a mathematical goal.
+Also record turn_role for the latest learner message: task_update introduces or
+clarifies a task, supplies a requested given, or corrects its meaning; solution_attempt
+independently attempts the mathematics; support_request asks for help on an
+established task; other is non-math/platform conversation. A requested given is
+task_update even when it is a bare number. If a reply also independently solves
+the task, use solution_attempt. This same decision controls grading: task_update
+must never be recast as an answer or a calculation step by free_turn.
 
 Choose exactly one route:
 - confirmed: the goal and information needed for the requested help are clear.
@@ -124,6 +131,10 @@ def normalize_understanding(value):
     if not isinstance(value, dict) or value.get('route') not in {'confirmed', 'provisional', 'clarify'}:
         raise ValueError('Invalid problem understanding route')
     result = {'route': value['route']}
+    if 'turn_role' in value:
+        if value['turn_role'] not in {'task_update', 'solution_attempt', 'support_request', 'other'}:
+            raise ValueError('Invalid understanding turn role')
+        result['turn_role'] = value['turn_role']
     for key in ('topic', 'goal', 'request', 'basis', 'assumption'):
         if not isinstance(value.get(key), str):
             raise ValueError('Invalid problem understanding text')
