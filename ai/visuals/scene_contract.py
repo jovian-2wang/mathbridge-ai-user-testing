@@ -87,6 +87,43 @@ def point_template_pairs(raw, count, closed):
     return list(zip(tokens[::2],tokens[1::2]))
 
 
+def transform_template(raw):
+    """Canonicalize expression arguments to the existing arithmetic slot syntax.
+
+    Translate(x (y+step)) and translate({x} {y+step}) have the same two
+    coordinate owners. Split only at top-level separators, never within an
+    expression/function call; ambiguous arity remains an error.
+    """
+    arities={'translate':{1,2},'scale':{1,2},'rotate':{1,3},'matrix':{6}}
+    number=re.compile(r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?')
+    pos=0;commands=[]
+    while pos<len(raw):
+        start=re.match(r'\s*(translate|scale|rotate|matrix)\s*\(',raw[pos:])
+        if not start:raise ValueError('invalid transform binding command')
+        name=start[1];pos+=start.end();depth=0;braces=0;args=[];token=''
+        while pos<len(raw):
+            c=raw[pos];pos+=1
+            if c==')' and not depth and not braces:
+                if token.strip():args.append(token.strip())
+                break
+            if (c.isspace() or c==',') and not depth and not braces:
+                if token.strip():args.append(token.strip());token=''
+                continue
+            token+=c
+            if c=='{':braces+=1
+            elif c=='}':braces-=1
+            elif c=='(':depth+=1
+            elif c==')':depth-=1
+            if depth<0 or braces<0:raise ValueError('unbalanced transform binding')
+        else:raise ValueError('unclosed transform binding')
+        if len(args) not in arities[name] or depth or braces:
+            raise ValueError('ambiguous transform binding arguments')
+        slots=[a if number.fullmatch(a) or re.fullmatch(r'\{[^{}]+\}',a) else '{'+a+'}' for a in args]
+        commands.append(name+'('+' '.join(slots)+')')
+        while pos<len(raw) and (raw[pos].isspace() or raw[pos]==','):pos+=1
+    return ' '.join(commands)
+
+
 def bind_example_region(svg, example):
     """Join authored fragments in their existing shared canvas coordinates.
 
@@ -184,6 +221,8 @@ def lower_scene(svg, value, descriptors):
     root=ET.fromstring(svg);parents={n:p for p in root.iter() for n in p}
     from ai.visuals.geometry_handoff import shape_vertices
     for node in root.iter():
+        if node.get('data-math-transform'):
+            node.set('data-math-transform',transform_template(node.get('data-math-transform')))
         if tag(node) in {'polygon','polyline'} and node.get('data-math-points') and not node.get('data-right-angle'):
             pairs=point_template_pairs(node.get('data-math-points'),len(shape_vertices(node)),tag(node)=='polygon')
             node.set('data-math-points',' '.join(x+','+y for x,y in pairs))

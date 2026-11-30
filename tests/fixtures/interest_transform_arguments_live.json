@@ -1,0 +1,56 @@
+{
+  "show_visual": true,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"fishStep=52;fishStartX=70;fishStartY=88;bowlStep=125;bowlStartX=75\" aria-label=\"15 fish and 5 equal bowls\"><rect id=\"background\" x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#F7FBFF\"/><defs><g id=\"fish_prototype\"><ellipse id=\"fish_body\" cx=\"16\" cy=\"12\" rx=\"13\" ry=\"8\" fill=\"#4DA6D8\" stroke=\"#1D5D82\" stroke-width=\"2\"/><polygon id=\"fish_tail\" points=\"3,12 -7,4 -7,20\" fill=\"#4DA6D8\" stroke=\"#1D5D82\" stroke-width=\"2\"/><polygon id=\"fish_fin\" points=\"16,5 21,-2 24,7\" fill=\"#7CC7E8\" stroke=\"#1D5D82\" stroke-width=\"1.5\"/><circle cx=\"21\" cy=\"10\" r=\"1.5\" fill=\"#123\"/></g><g id=\"bowl_prototype\"><path id=\"bowl_body\" d=\"M4 8 Q18 30 32 8 L29 25 Q18 34 7 25 Z\" fill=\"#F4B860\" stroke=\"#9A5A12\" stroke-width=\"2\"/><ellipse id=\"bowl_rim\" cx=\"18\" cy=\"8\" rx=\"14\" ry=\"4\" fill=\"#FFD789\" stroke=\"#9A5A12\" stroke-width=\"2\"/></g></defs><g id=\"heading\" data-scene-object=\"fixed\" data-label-kind=\"fixed\"><text x=\"360\" y=\"30\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"22\" font-weight=\"bold\" fill=\"#17324D\">Share 15 fish equally among 5 bowls</text><text x=\"360\" y=\"53\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"14\" fill=\"#36566F\">The amount in each bowl is still unknown.</text></g><g id=\"fish_collection\" data-scene-object=\"translate\"><text x=\"360\" y=\"72\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"16\" font-weight=\"bold\" fill=\"#17324D\" data-label-kind=\"outside\" data-label-owner=\"parent\">15 fish</text><use id=\"fish1\" href=\"#fish_prototype\" x=\"0\" y=\"0\" transform=\"translate(0 0)\" data-math-transform=\"translate(fishStartX fishStartY)\"/><use id=\"fish2\" href=\"#fish_prototype\" x=\"0\" y=\"0\" transform=\"translate(0 0)\" data-math-transform=\"translate((fishStartX+fishStep) fishStartY)\"/><use id=\"fish3\" href=\"#fish_prototype\" x=\"0\" y=\"0\" transform=\"translate(0 0)\" data-math-transform=\"translate((fishStartX+2*fishStep) fishStartY)\"/><use id=\"fish4\" href=\"#fish_prototype\" x=\"0\" y=\"0\" transform=\"translate(0 0)\" data-math-transform=\"translate((fishStartX+3*fishStep) fishStartY)\"/><use id=\"fish5\" href=\"#fish_prototype\" x=\"0\" y=\"0\" transform=\"translate(0 0)\" data-math-transform=\"translate((fishStartX+4*fishStep) fishStartY)\"/><use id=\"fish6\" href=\"#fish_prototype\" x=\"0\" y=\"0\" transform=\"translate(0 0)\" data-math-transform=\"translate(fishStartX (fishStartY+38))\"/><use id=\"fish7\" href=\"#fish_prototype\" x=\"0\" y=\"0\" transform=\"translate(0 0)\" data-math-transform=\"translate((fishStartX+fishStep) (fishStartY+38))\"/><use id=\"fish8\" href=\"#fish_prototype\" x=\"0\" y=\"0\" transform=\"translate(0 0)\" data-math-transform=\"translate((fishStartX+2*fishStep) (fishStartY+38))\"/><use id=\"fish9\" href=\"#fish_prototype\" x=\"0\" y=\"0\" transform=\"translate(0 0)\" data-math-transform=\"translate((fishStartX+3*fishStep) (fishStartY+38))\"/><use id=\"fish10\" href=\"#fish_prototype\" x=\"0\" y=\"0\" transform=\"translate(0 0)\" data-math-transform=\"translate((fishStartX+4*fishStep) (fishStartY+38))\"/><use id=\"fish11\" href=\"#fish_prototype\" x=\"0\" y=\"0\" transform=\"translate(0 0)\" data-math-transform=\"translate(fishStartX (fishStartY+76))\"/><use id=\"fish12\" href=\"#fish_prototype\" x=\"0\" y=\"0\" transform=\"translate(0 0)\" data-math-transform=\"translate((fishStartX+fishStep) (fishStartY+76))\"/><use id=\"fish13\" href=\"#fish_prototype\" x=\"0\" y=\"0\" transform=\"translate(0 0)\" data-math-transform=\"translate((fishStartX+2*fishStep) (fishStartY+76))\"/><use id=\"fish14\" href=\"#fish_prototype\" x=\"0\" y=\"0\" transform=\"translate(0 0)\" data-math-transform=\"translate((fishStartX+3*fishStep) (fishStartY+76))\"/><use id=\"fish15\" href=\"#fish_prototype\" x=\"0\" y=\"0\" transform=\"translate(0 0)\" data-math-transform=\"translate((fishStartX+4*fishStep) (fishStartY+76))\"/></g><g id=\"bowl_collection\" data-scene-object=\"translate\"><text x=\"360\" y=\"190\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"16\" font-weight=\"bold\" fill=\"#17324D\" data-label-kind=\"outside\" data-label-owner=\"parent\">5 equal groups</text><use id=\"bowl1\" href=\"#bowl_prototype\" x=\"0\" y=\"0\" transform=\"translate(0 0)\" data-math-transform=\"translate(bowlStartX 215)\"/><use id=\"bowl2\" href=\"#bowl_prototype\" x=\"0\" y=\"0\" transform=\"translate(0 0)\" data-math-transform=\"translate((bowlStartX+bowlStep) 215)\"/><use id=\"bowl3\" href=\"#bowl_prototype\" x=\"0\" y=\"0\" transform=\"translate(0 0)\" data-math-transform=\"translate((bowlStartX+2*bowlStep) 215)\"/><use id=\"bowl4\" href=\"#bowl_prototype\" x=\"0\" y=\"0\" transform=\"translate(0 0)\" data-math-transform=\"translate((bowlStartX+3*bowlStep) 215)\"/><use id=\"bowl5\" href=\"#bowl_prototype\" x=\"0\" y=\"0\" transform=\"translate(0 0)\" data-math-transform=\"translate((bowlStartX+4*bowlStep) 215)\"/></g></svg>",
+  "scene_layout": {
+    "version": 2
+  },
+  "scene_subjects": [
+    {
+      "scope": "current_problem",
+      "name": "fish",
+      "recognition": {
+        "activity": "Fish are countable items being shared.",
+        "similar_object": "leaves",
+        "structural_difference": "Each fish has a body, a tail, and fins.",
+        "structure_ids": [
+          "fish_prototype",
+          "fish_body",
+          "fish_tail",
+          "fish_fin"
+        ]
+      },
+      "features": [
+        "15 separate fish are shown.",
+        "Each fish has a body, tail, and fins."
+      ]
+    },
+    {
+      "scope": "current_problem",
+      "name": "equal bowls",
+      "recognition": {
+        "activity": "Bowls are the five equal groups that can receive the fish.",
+        "similar_object": "plates",
+        "structural_difference": "Each bowl has a rounded container shape with an open rim.",
+        "structure_ids": [
+          "bowl_prototype",
+          "bowl_body",
+          "bowl_rim"
+        ]
+      },
+      "features": [
+        "5 equal bowls are shown.",
+        "Each bowl has a rounded body and visible rim."
+      ]
+    }
+  ],
+  "example": {
+    "scope": "current_problem",
+    "text": {
+      "en": "The scene shows 15 fish to share equally among 5 equal bowls. The fish are kept separate from the bowls so the number in each bowl remains for you to find.",
+      "es": "",
+      "zh": ""
+    }
+  },
+  "local_geometry": [],
+  "reference_transforms": null
+}

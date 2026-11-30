@@ -371,6 +371,34 @@ def test_example_binding_uses_the_same_equivalent_coordinate_normalization():
     assert ET.fromstring(result).find('.//*[@id="example"]/text').get('y')=='30'
 
 
+def test_live_repeated_subjects_keep_their_authored_coordinate_expressions():
+    payload=json.loads((Path(__file__).parent/'fixtures/interest_transform_arguments_live.json').read_text())
+    with patch('ai.visuals.visual_planner.record_svg_stages'), \
+            patch('langchain_openai.ChatOpenAI.invoke', side_effect=AssertionError('No extra call')):
+        result=validate_visual_candidate(payload)
+    assert result['needs_visual'],result
+    root=ET.fromstring(result['visual_data']['svg'])
+    for i in range(15):
+        fish=root.find(f'.//*[@id="fish{i+1}"]')
+        assert fish.get('transform')==f'translate({70+52*(i%5)} {88+38*(i//5)})'
+        assert len(fish.findall('.//{*}polygon'))==2
+    for i in range(5):
+        bowl=root.find(f'.//*[@id="bowl{i+1}"]')
+        assert bowl.get('transform')==f'translate({75+125*i} 215)'
+        assert bowl.find('.//{*}path').get('d')=='M4 8 Q18 30 32 8 L29 25 Q18 34 7 25 Z'
+
+
+def test_transform_notation_keeps_nested_arithmetic_and_rejects_ambiguous_arguments():
+    import pytest
+    from ai.visuals.scene_contract import transform_template
+    raw='translate((x+2*step) (y+sin(pi/2))) rotate({angle} 0 0)'
+    canonical='translate({(x+2*step)} {(y+sin(pi/2))}) rotate({angle} 0 0)'
+    assert transform_template(raw)==canonical
+    assert transform_template(canonical)==canonical
+    for raw in ['translate(x + y)','translate(x y','scale(1 2 3)','translate(x) junk(2)']:
+        with pytest.raises(ValueError):transform_template(raw)
+
+
 def test_live_complete_subject_exposes_only_its_declared_ratio_units():
     payload=json.loads((Path(__file__).parent/'fixtures/interest_containing_ratio_live.json').read_text())
     with patch('ai.visuals.visual_planner.record_svg_stages'):
