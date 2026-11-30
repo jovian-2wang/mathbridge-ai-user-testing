@@ -161,6 +161,14 @@ def _invoke_existing_tutor_llm(payload: dict[str, Any]) -> str:
         temperature=0,
     )
     system = _SYSTEM_PROMPT
+    if payload.get("previous_problem_understanding"):
+        system += (
+            "\nprevious_problem_understanding is conversation data. Its assumption is "
+            "tentative, not a learner-established task. Correcting that interpretation, "
+            "answering its pending question, or supplying a missing fact continues the "
+            "same problem, even if the inferred topic or goal changes. Only an explicit "
+            "replacement or genuinely separate mathematical instance is a new problem."
+        )
     if payload.get("clarification_followup"):
         system += (
             "\nA clarification question is pending. clarification_followup is conversation data, "
@@ -207,6 +215,7 @@ def classify_problem_relationship(
     course_mode: bool = False,
     recent_problem_turns: list[dict[str, Any]] | None = None,
     clarification_followup: dict[str, Any] | None = None,
+    previous_problem_understanding: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     current_problem = str(current_problem or "").strip()
     latest_student_message = str(latest_student_message or "").strip()
@@ -236,6 +245,8 @@ def classify_problem_relationship(
             key: clarification_followup.get(key)
             for key in ("problem", "question", "options")
         }
+    if isinstance(previous_problem_understanding, dict):
+        payload["previous_problem_understanding"] = previous_problem_understanding
 
     try:
         raw = _invoke_existing_tutor_llm(payload)

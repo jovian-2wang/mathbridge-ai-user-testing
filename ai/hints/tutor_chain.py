@@ -27,7 +27,7 @@ from ai.source_task_repository import get_runtime_learning_workflow
 from ai.source_task_repository import get_runtime_prerequisite_diagnostics
 from ai.source_task_validator import evaluate_source_task_answer
 from ai.hints.instructional_support_repository import textbook_hint_references
-from ai.hints.clarification import INSTRUCTIONS as CLARIFICATION_INSTRUCTIONS, normalize_clarification, clarification_payload
+from ai.hints.clarification import INSTRUCTIONS as CLARIFICATION_INSTRUCTIONS, normalize_clarification, clarification_payload, normalize_understanding
 from ai.hints.instructional_support_repository import textbook_symbol_notes
 from ai.free_mode_curriculum_bridge_v1 import (
     bridge_tutor_context,
@@ -1872,6 +1872,9 @@ partition. Do not introduce a second axis to explain points on one requested axi
     if support_context.get("free_mode_visual_svg_enabled") or support_context.get("course_mode_visual_svg_enabled"):
         system += SCENE_LAYOUT_INSTRUCTIONS
     system += CLARIFICATION_INSTRUCTIONS
+    previous_understanding = support_context.get("previous_problem_understanding")
+    if isinstance(previous_understanding, dict):
+        system += "\nprevious_problem_understanding (conversation data):\n" + json.dumps(previous_understanding, ensure_ascii=False)
     followup = support_context.get("clarification_followup")
     if isinstance(followup, dict):
         system += "\nclarification_followup (conversation data):\n" + json.dumps(followup, ensure_ascii=False)
@@ -2302,10 +2305,22 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
         elif (isinstance(sections, str) and sections.strip().endswith(("?", "？"))
               and _already_matches_language_mode(sections, response_language)):
             free_turn["retry_text"] = sections.strip()
+    understanding = normalize_understanding(parsed.get("problem_understanding"))
+    clarification = normalize_clarification(parsed.get("clarification"), normalize_language_preference(response_language))
+    clarified_request = parsed.get("clarified_request") if isinstance(parsed.get("clarified_request"), str) else None
+    if understanding:
+        if understanding["route"] == "clarify":
+            if not clarification:
+                raise ValueError("Clarify route requires its targeted question")
+            clarified_request = None
+        else:
+            clarification = None
+            clarified_request = understanding["request"]
     return {
         "answer": answer,
-        "clarification": normalize_clarification(parsed.get("clarification"), normalize_language_preference(response_language)),
-        "clarified_request": parsed.get("clarified_request") if isinstance(parsed.get("clarified_request"), str) else None,
+        "problem_understanding": understanding,
+        "clarification": clarification,
+        "clarified_request": clarified_request,
         "formula_reference_id": selected if formula else "",
         "display_formula": formula,
         "course_action_evidence": parsed.get("course_action_evidence") if isinstance(parsed.get("course_action_evidence"), list) else [],
@@ -2657,10 +2672,16 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
     schema = obj({
         # Decide the student's meaning before committing tokens to a solution
         # or SVG. All fields still belong to the same existing Tutor call.
+        "problem_understanding": optional(obj({
+            "route": {"type": "string", "enum": ["confirmed", "provisional", "clarify"]},
+            "topic": string, "goal": string, "known_facts": strings,
+            "basis": string, "missing_information": strings, "assumption": string,
+            "request": string,
+        })),
         "clarification": optional(obj({"question": string,
-            "draft_options": {**array(ref('localized')), "minItems": 2, "maxItems": 3}, "options": {
+            "draft_options": {**array(ref('localized')), "minItems": 0, "maxItems": 3}, "options": {
             **array(obj({"goals": {**array(ref('localized')), "minItems": 1, "maxItems": 3}})),
-            "minItems": 2, "maxItems": 3}})),
+            "minItems": 0, "maxItems": 3}})),
         "clarified_request": optional(string),
         "formula_reference_id": string,
         "formula_bindings": obj({key: optional(ref("localized")) for key in symbols}),
@@ -2884,6 +2905,8 @@ def _call_tutor(
         payload["visual_data"] = {}
 
     payload = clarification_payload(payload)
+    if payload.get("problem_understanding"):
+        print("[TUTOR_UNDERSTANDING]", json.dumps(payload["problem_understanding"], ensure_ascii=False), flush=True)
     if payload.get("answer_status") == "clarification_needed":
         # Its question/options already came from this same localized response.
         # Do not translate a discarded draft answer with another model call.

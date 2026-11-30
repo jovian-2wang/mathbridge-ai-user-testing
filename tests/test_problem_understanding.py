@@ -1,0 +1,128 @@
+"""Conversation contracts: three routes, scoped memory, no extra Tutor call."""
+import json
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+
+from ai.hints import tutor_chain
+from ai.hints.clarification import normalize_understanding, understanding_from_history
+from ai.problem_relationship import classify_problem_relationship
+
+
+def understanding(route='confirmed', **changes):
+    return dict(route=route, topic='comparison of lengths', goal='Find the difference',
+                known_facts=['Length 17 m', 'Length 9 m'], basis='Learner asks how much longer',
+                missing_information=[], assumption='',
+                request='How much longer is 17 m than 9 m?', **changes)
+
+
+def response(state, **changes):
+    result = dict(problem_understanding=state, clarification=None, clarified_request='stale request',
+                  answer='Compare the two known lengths.', subject_domain='math',
+                  student_intent='request_hint', visual_support_recommended=True,
+                  visual_output={'show_visual': True, 'svg': '<svg><path d="M0 0L1 1"/></svg>'})
+    result.update(changes)
+    return result
+
+
+def call(raw, support=None):
+    with patch.object(tutor_chain, 'ChatOpenAI') as model, \
+            patch.object(tutor_chain, 'textbook_hint_references', return_value=[]):
+        model.return_value.invoke.return_value = SimpleNamespace(content=json.dumps(raw), response_metadata={})
+        payload, _ = tutor_chain.get_tutor_response_payload_with_context(
+            'My next reply', [], response_language='English', support_request_context=support)
+        model.return_value.invoke.assert_called_once()
+        messages = model.return_value.invoke.call_args.args[0]
+    return payload, messages
+
+
+@pytest.mark.parametrize('route', ['confirmed', 'provisional'])
+def test_ready_routes_share_the_canonical_request_and_preserve_svg(route):
+    state = understanding(route)
+    if route == 'provisional':
+        state['assumption'] = 'I will take this as a question about how much longer.'
+    raw = response(state, clarification={'question': 'Stale menu?', 'options': ['A', 'B']})
+    payload, _ = call(raw)
+    assert payload['clarification'] is None
+    assert payload['clarified_request'] == state['request']
+    assert payload['problem_understanding']['route'] == route
+    assert payload['tutor_visual_output']['svg'] == raw['visual_output']['svg']
+
+
+def test_missing_fact_asks_one_question_without_forcing_menu_or_grading():
+    state = understanding('clarify')
+    state['missing_information'] = ['The second length']
+    question = 'What is the second length?'
+    payload, _ = call(response(state, clarification={'question': question, 'options': []},
+        free_turn={'action': 'answer', 'updates': [{'part': 1, 'quote': '9', 'verdict': 'incorrect'}]}),
+        {'free_grading': {'previous': {}}})
+    assert payload['answer'] == question
+    assert payload['clarified_request'] is None
+    assert payload['tutor_visual_output'] == {'show_visual': False, 'svg': ''}
+    assert not payload['is_answer_attempt']
+    assert 'free_grade_state' not in payload
+
+
+def test_clarification_cannot_silently_fall_through_when_question_is_missing():
+    with pytest.raises(ValueError, match='targeted question'):
+        tutor_chain._parse_json_response(json.dumps(response(understanding('clarify'))), 'English')
+
+
+@pytest.mark.parametrize('changes', [
+    {'route': 'provisional', 'assumption': ''},
+    {'route': 'confirmed', 'missing_information': ['required height']},
+    {'route': 'provisional', 'assumption': 'Maybe area', 'missing_information': ['required height']},
+])
+def test_invalid_contract_does_not_authorize_unsupported_drawing(changes):
+    state = understanding()
+    state.update(changes)
+    with pytest.raises(ValueError):
+        normalize_understanding(state)
+
+
+def test_understanding_survives_serialization_but_expires_at_task_boundaries():
+    state = understanding('provisional')
+    state['assumption'] = 'A length comparison'
+    message = dict(role='assistant', problem_understanding=state,
+                   understanding_problem='original', understanding_source_task_id='task-a')
+    history = json.loads(json.dumps([message]))
+    assert understanding_from_history(history, 'original', 'task-a') == state
+    assert understanding_from_history(history, 'other', 'task-a') is None
+    assert understanding_from_history(history, 'original', 'task-b') is None
+    assert understanding_from_history(history + [dict(role='user', turn_type='new_problem')],
+                                      'original', 'task-a') is None
+
+
+def test_followup_carries_prior_assumption_and_replaces_it_in_same_tutor_call():
+    previous = understanding('provisional')
+    previous['assumption'] = 'A length comparison'
+    corrected = understanding()
+    corrected.update(topic='ratio', goal='Compare the quantities as a ratio',
+                     request='Represent 17 to 9 as a ratio.', basis='Learner corrected the goal')
+    payload, messages = call(response(corrected), {'previous_problem_understanding': previous})
+    assert 'previous_problem_understanding' in messages[0].content
+    assert 'A length comparison' in messages[0].content
+    assert payload['problem_understanding'] == corrected
+    assert payload['clarified_request'] == corrected['request']
+
+
+def test_existing_relationship_call_receives_tentative_context_once():
+    state = understanding('provisional')
+    state['assumption'] = 'A length comparison'
+    with patch('ai.problem_relationship._invoke_existing_tutor_llm') as invoke:
+        invoke.return_value = json.dumps(dict(relationship_type='same_problem', confidence=1,
+                                            reason='Corrected intention', bridge_text=''))
+        result = classify_problem_relationship(current_problem=state['request'],
+            latest_student_message='No, I meant a ratio.', previous_problem_understanding=state)
+        invoke.assert_called_once()
+        assert invoke.call_args.args[0]['previous_problem_understanding'] == state
+    assert result['relationship_type'] == 'same_problem'
+
+
+def test_topic_is_open_text_and_understanding_precedes_existing_visual_contract():
+    props = tutor_chain._tutor_response_format()['json_schema']['schema']['properties']
+    assert next(iter(props)) == 'problem_understanding'
+    schema = props['problem_understanding']['anyOf'][0]['properties']
+    assert schema['topic'] == {'type': 'string'}
+    assert schema['route']['enum'] == ['confirmed', 'provisional', 'clarify']

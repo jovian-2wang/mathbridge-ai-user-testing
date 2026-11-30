@@ -13,7 +13,7 @@ import streamlit.components.v1 as components
 from ai.signals import extract_signals
 from ai.evidence_contract import free_attempt_feedback
 from ai.hints.tutor_chain import get_tutor_response_payload_with_context
-from ai.hints.clarification import pending_clarification, valid_choice
+from ai.hints.clarification import pending_clarification, valid_choice, understanding_from_history
 from ai.prerequisite_routing_runtime_v1_1 import (
     route_after_prerequisite_probe,
     route_after_remediation_independent_check,
@@ -5311,6 +5311,12 @@ def _reply(user_text: str, student_record: dict | None = None, *, submitted=Fals
 
 def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clarification_selection=None):
     clarification_followup = _pending_clarification()
+    previous_understanding = understanding_from_history(
+        st.session_state.get("chat_history", []), st.session_state.get("current_problem_text", ""),
+        str((_active_source_task() or {}).get("source_task_id") or ""),
+    )
+    understanding_pending = bool(clarification_followup or (
+        previous_understanding and previous_understanding["route"] != "confirmed"))
     chosen_clarification = valid_choice(clarification_followup, clarification_selection)
     if clarification_selection is not None and not chosen_clarification:
         return  # A stale button cannot answer a different question.
@@ -5333,9 +5339,9 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
     )
 
     _reply_turn_stage("preprocess")
-    scaffold_validation = {} if clarification_followup else _evaluate_pending_scaffold_answer(user_text)
+    scaffold_validation = {} if understanding_pending else _evaluate_pending_scaffold_answer(user_text)
 
-    remediation_turn = {} if clarification_followup else _handle_prerequisite_remediation_turn(user_text)
+    remediation_turn = {} if understanding_pending else _handle_prerequisite_remediation_turn(user_text)
     if remediation_turn.get("handled"):
         st.session_state.session_saved = False
         _append_user_turn_once(user_text)
@@ -5365,7 +5371,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
 
     # Resolve a pending clarification before generic chat shortcuts consume
     # the reply. The existing router/Tutor can still accept an explicit new task.
-    if not clarification_followup and _is_similar_problem_request(user_text):
+    if not understanding_pending and _is_similar_problem_request(user_text):
         t0 = time.perf_counter()
 
         st.session_state.session_saved = False
@@ -5488,7 +5494,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
         return
 
     if (
-        not clarification_followup
+        not understanding_pending
         and st.session_state.get("problem_solved")
         and _is_hint_or_next_step_request(user_text)
     ):
@@ -5619,6 +5625,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
             ),
             recent_problem_turns=st.session_state.get("chat_history", []),
             clarification_followup=clarification_followup,
+            previous_problem_understanding=previous_understanding,
         )
 
         st.session_state.last_problem_relationship = dict(
@@ -5922,7 +5929,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
             "raw_result": {},
         }
         if scaffold_validation.get("handled")
-        else ({} if clarification_followup else _evaluate_approved_task_response(
+        else ({} if understanding_pending else _evaluate_approved_task_response(
             active_source_task,
             user_text,
         ))
@@ -6173,7 +6180,8 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
                 new_problem_turn=is_new_problem_turn,
             )
             support_request_context.update({
-                "clarification_followup": clarification_followup,
+                "clarification_followup": None if is_new_problem_turn else clarification_followup,
+                "previous_problem_understanding": None if is_new_problem_turn else previous_understanding,
                 # Send every earlier same-problem Tutor reply explicitly,
                 # including the first response and turns without a Hint tag.
                 "same_problem_followup": same_problem_followup,
@@ -6244,6 +6252,9 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
             "role": "assistant", "content": clarification["question"],
             "clarification": clarification, "clarification_id": uuid.uuid4().hex,
             "clarification_problem": current_problem_text,
+            "problem_understanding": response_payload.get("problem_understanding"),
+            "understanding_problem": current_problem_text,
+            "understanding_source_task_id": str((active_source_task or {}).get("source_task_id") or ""),
             "source_task_id": str((active_source_task or {}).get("source_task_id") or ""),
             "needs_visual": False, "visual_type": "none", "visual_data": {},
             "answer_status": "clarification_needed", "reason": "Clarification from the existing Tutor call",
@@ -7330,6 +7341,9 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
     assistant_message = {
         "role": "assistant",
         "content": answer,
+        "problem_understanding": response_payload.get("problem_understanding"),
+        "understanding_problem": current_problem_text,
+        "understanding_source_task_id": str((active_source_task or {}).get("source_task_id") or ""),
         "formula_reference_id": (
             response_payload.get("formula_reference_id", "")
             if display_formula and f"$$\n{display_formula}\n$$" in answer else ""
