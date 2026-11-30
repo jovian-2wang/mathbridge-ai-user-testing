@@ -282,6 +282,9 @@ Student-facing teaching style:
   different values only for a clearly separated simpler teaching example.
 - Then connect that idea back to the student's current problem.
 - End with exactly ONE question or concrete next action.
+- Ask for the next mathematical quantity, operation or explanation in an open
+  question. Use answer choices only when the learner needs that support; choices
+  must represent genuinely different claims, never two equivalent expressions.
 - For early support, leave a meaningful thinking step for the student and do not
   reveal the final answer. On a ``NEW_UNSOLVED_PROBLEM`` turn, this is a hard
   requirement rather than a preference.
@@ -1364,6 +1367,14 @@ objects with their mathematical quantities; a renamed abstract shape is not
 the requested object. Identify a requested analogy as such.
 
 Choose the teaching scene before writing the example or drawing its objects.
+First bind visual_output.context to its actual source: current_problem for an
+explicit original scenario, saved_interest for the CURRENT profile interest
+used by a contextual model, or neutral when neither applies. value is the exact
+source scenario/interest, not a newly invented preference; reason states the
+compatibility with this task. A learner's explicit request to use their saved
+interest requires that source to appear in the scene or in a separately owned
+example; a generic token model does not fulfill that request. This binding uses
+the existing contextualization block; do not reclassify or replace its profile.
 Commit to it in visual_output.scene_subjects, then write visual_output.example
 with scope=current_problem when it explains the original quantities, or
 scope=teaching_example when it uses different quantities. Its text is the ONE
@@ -1956,6 +1967,7 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
             "tutor_normalized_svg": str(raw_candidate.get("svg") or "").strip()[:120_000],
             "tutor_bound_svg": svg,
         }, scene_layout=raw_candidate.get('scene_layout'),
+           context=raw_candidate.get('context'),
            scene_subjects=raw_candidate.get('scene_subjects'),
            example=raw_candidate.get('example'),
            local_geometry=raw_candidate.get('local_geometry'),
@@ -1974,6 +1986,7 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
         "caption": _format_visual_caption(raw_candidate.get("caption"), response_language),
         "matched_hint": _format_instruction_sections(raw_candidate.get("matched_hint"), response_language, formula, symbol_notes),
         "scene_layout": raw_candidate.get("scene_layout"),
+        "context": raw_candidate.get("context"),
         "scene_subjects": raw_candidate.get("scene_subjects"),
         "example": raw_candidate.get("example"),
         "local_geometry": _omit_null_geometry_fields(
@@ -2521,6 +2534,11 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
     local_geometry_schema=array({"anyOf": [ref(kind) for kind in local_kinds]})
     visual = obj({
         "show_visual": boolean,
+        "context": obj({
+            "source":{"type":"string","enum":["current_problem","saved_interest","neutral"]},
+            "value":string,
+            "reason":string,
+        }),
         "scene_subjects": array(obj({
             "scope": {"type": "string", "enum": ["current_problem", "teaching_example"]},
             "activity": {"type":"string", "description":
