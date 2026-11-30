@@ -275,3 +275,30 @@ def test_mixed_correction_keeps_independent_work_eligible_for_grading():
         'solution_evidence': ['I multiplied the corrected dimensions to find the area.'],
     }
     assert normalize_understanding(state)['turn_role'] == 'solution_attempt'
+
+
+@pytest.mark.parametrize('focus,can_grade_step', [(None, False), ('step', True), ('part', True)])
+def test_schema_only_offers_step_grading_when_previous_question_has_an_owner(focus, can_grade_step):
+    from ai.hints import tutor_chain
+    schema = tutor_chain._tutor_response_format(free_focus_kind=focus)['json_schema']['schema']
+    actions = schema['properties']['free_turn']['anyOf'][0]['properties']['action']['enum']
+    assert ('step' in actions) == can_grade_step
+
+
+def test_first_work_after_referent_clarification_keeps_specific_error_feedback():
+    state = understanding()
+    state['learner_contribution'] = {
+        'role': 'solution_attempt', 'task_updates': ['Here is the original task.'],
+        'solution_evidence': ['My calculation is wrong.'],
+    }
+    payload, _ = call(response(state,
+        answer={'explanation': {'en': 'The denominator describes the part size.'},
+                'question': {'en': 'Which part size do the addends share?'}},
+        free_turn={'action': 'answer',
+            'updates': [{'part': 1, 'quote': 'My calculation is wrong.', 'verdict': 'incorrect'}],
+            'next_focus': {'part': 1, 'kind': 'step', 'asked_calculation': None}}),
+        {'free_grading': {'opening': False, 'previous': {}}},
+        current_problem_text='Explain the error in the supplied calculation.',
+        curriculum_answer_text='My calculation is wrong.')
+    assert payload['free_grade_outcome'] != 'clarify'
+    assert 'part size' in payload['answer']

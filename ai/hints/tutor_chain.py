@@ -1051,6 +1051,11 @@ def _build_messages(
         system += (
             "\nFREE PROBLEM GRADING. Return free_turn in the SAME JSON response. "
             "action is help (including not knowing), answer, revise, step, or clarify. "
+            "Only use step when a saved previous.focus owns the earlier teaching question. "
+            "A request to supply missing task/work is a clarification, not a graded teaching "
+            "step. When the learner then supplies a problem and an attempted answer, evaluate "
+            "that submitted work with answer/revise and the original part ID. The next_focus "
+            "being generated belongs to the NEXT reply, never to this submission. "
             "The saved parts are the authoritative ORIGINAL task identities. Do not create, "
             "split or renumber them. An unnumbered task is one part even if it asks for several "
             "quantities: judge all requested quantities together in ONE update for that part. "
@@ -2537,7 +2542,7 @@ def _normalise_intent(value: Any, message: str) -> str:
     return "answer_check_question" if is_question_like(message) else "answer_attempt"
 
 
-def _tutor_response_format(textbook_references: list | None = None, *, formula_focus=False, formula_required=False, conditional_formula=False, reference_points=None, free_part_count=None) -> dict[str, Any]:
+def _tutor_response_format(textbook_references: list | None = None, *, formula_focus=False, formula_required=False, conditional_formula=False, reference_points=None, free_part_count=None, free_focus_kind=None) -> dict[str, Any]:
     """Strict wire contract for the existing single Tutor call.
 
     Schemas describe existing consumer fields, not lesson content or drawing
@@ -2695,7 +2700,8 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
     next_focus = obj({"kind": {"type": "string", "enum": ["part", "step"]},
                       "part": part_id, "asked_calculation": optional(string)})
     free_turn = obj({
-        "action": {"type": "string", "enum": ["help", "answer", "revise", "step", "clarify"]},
+        "action": {"type": "string", "enum": ["help", "answer", "revise",
+                    *(["step"] if free_focus_kind in {"step", "part"} else []), "clarify"]},
         "parts": {**strings,'maxItems':0} if free_part_count else strings,
         "updates": updates,
         "step_verdict": optional(verdict),
@@ -2908,8 +2914,10 @@ def _call_tutor(
         # model to omit the visual_output object entirely.
         source_points=(((support.get('free_mode_visual_reference') or {}).get('base') or {}).get('reference_points')
                        if support.get('course_reference_variant_enabled') else None)
-        part_count=len(((support.get('free_grading') or {}).get('previous') or {}).get('parts') or [])
-        response_format = _tutor_response_format(textbook_references, formula_focus=formula_focus, formula_required=formula_required, conditional_formula=conditional_formula,reference_points=source_points,free_part_count=part_count)
+        previous_grade = (support.get('free_grading') or {}).get('previous') or {}
+        part_count = len(previous_grade.get('parts') or [])
+        focus_kind = (previous_grade.get('focus') or {}).get('kind')
+        response_format = _tutor_response_format(textbook_references, formula_focus=formula_focus, formula_required=formula_required, conditional_formula=conditional_formula,reference_points=source_points,free_part_count=part_count,free_focus_kind=focus_kind)
         print("[TUTOR_OUTPUT_CONTRACT]", json.dumps({"version": "strict-envelope-v1", "strict": True}), flush=True)
         response = llm.invoke(tutor_messages, response_format=response_format)
         payload = _parse_json_response(response.content, response_language, textbook_references,
