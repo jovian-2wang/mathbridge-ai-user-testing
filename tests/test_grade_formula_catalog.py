@@ -84,6 +84,9 @@ class FormulaCatalogTests(unittest.TestCase):
         formula = _tutor_response_format([sample('4')], formula_focus=True,
                                          formula_required=True)['json_schema']['schema']
         self.assertIn('formula_choice',formula['required'])
+        order=list(formula['properties'])
+        self.assertLess(order.index('formula_choice'),order.index('formula_bindings'))
+        self.assertLess(order.index('formula_bindings'),order.index('visual_output'))
         choices = formula['properties']['formula_choice']['anyOf']
         self.assertEqual(choices[0]['properties']['reference_id']['enum'], ['sample_4'])
         self.assertEqual(set(choices[1]['required']), {'latex','symbols'})

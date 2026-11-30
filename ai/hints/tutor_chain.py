@@ -1097,6 +1097,10 @@ def _build_messages(
         "and question inside answer and visual_output.matched_hint; visual_output.example "
         "is the sole source of example prose and its scene membership. "
         "Always include visual_output, even when no new drawing is needed. "
+        "Choose the formula before binding its symbols to this situation. Every binding "
+        "must use that equation's units and stage of the calculation. If the equation "
+        "requires converted or equivalent quantities, distinguish them from the original "
+        "givens; do not insert an unconverted quantity into a converted symbol. "
         "Use null for inapplicable optional fields (including unused formula symbol bindings), "
         "and [] for absent list evidence. Preserve the existing task's decisions; "
         "a required field does not mean a drawing, grading claim or repair is necessary."
@@ -2611,6 +2615,21 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
             schema["properties"]["formula_reference_id"] = {"type": "string", "enum": ["none", *ids]}
             schema["properties"]["custom_formula"] = optional(authored)
             schema["required"].append("custom_formula")
+    # Required formula selection used to be appended AFTER the entire scene
+    # and its glossary. The wire now follows the same dependency as the tutor:
+    # equation -> meanings/units -> scene -> explanation, within this one call.
+    # Keep the parser and existing field names unchanged.
+    properties = schema['properties']
+    formula_keys = [k for k in ('formula_reference_id', 'formula_choice', 'custom_formula') if k in properties]
+    ordered = {}
+    for key, value in properties.items():
+        if key in formula_keys:
+            continue
+        if key == 'formula_bindings':
+            ordered.update((k, properties[k]) for k in formula_keys)
+        ordered[key] = value
+    schema['properties'] = ordered
+    schema['required'] = list(ordered)
     schema["$defs"] = definitions
     return {"type": "json_schema", "json_schema": {
         "name": "tutor_response", "strict": True, "schema": schema,
