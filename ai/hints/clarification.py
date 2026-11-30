@@ -25,18 +25,23 @@ Choose one route in the same Tutor call:
   fact is missing. State the assumption at the START of the explanation and paired
   visual hint, then continue. Do not invent probability scores or measurements.
 - clarify, kind=goal: the requested meaning/quantity is unresolved. Leave topic
-  and goal EMPTY instead of committing to one interpretation. Record only the
-  learner's established facts in the complete request; retain requested support.
-  Ask about the unresolved intention, not a condition of a guessed task.
+  and goal EMPTY instead of committing to one interpretation. Also leave request
+  empty and goal_evidence/missing_information empty: no selected goal exists yet
+  from which to derive a complete task or its required conditions. Record actual
+  givens in known_facts and support in visual_request. The runtime composes the
+  unresolved request from these facts and the goal clarification below.
 - clarify, kind=condition: the requested goal is established, with nonempty
   goal_evidence quoting the learner/task, but a necessary given is missing.
   Ask ONE question about the next required fact. No hypothetical menu or blanks.
   Asking HOW to solve a specific calculation does not supply a missing given.
-For confirmed/provisional, missing_information must be empty. For clarify, list
-only currently necessary missing information, not conditions of hypothetical tasks.
+For confirmed/provisional, missing_information must be empty. Only kind=condition
+lists necessary missing givens; kind=goal has no selected calculation to complete.
 
 CLARIFICATION CHOICES ARE MEANINGS, NOT DRAFT LABELS:
-For kind=goal, first generate alternatives, then its question. Each alternative
+For kind=goal, write context as a short localized statement of the learner's
+actual givens and scene, without a question, guessed quantity, or missing condition.
+The runtime adds the neutral intention question; do not independently write one.
+Then generate alternatives. Each alternative
 has one localized action (a single verb phrase) and one localized target (one
 requested result/quantity, with its givens and units). These fields ARE the
 button text; there is no separately written label or later splitting pass.
@@ -50,12 +55,11 @@ Offer 2 or 3 alternatives only when this conversation provides a meaningful,
 small contrast. Cover distinct plausible purposes rather than several versions
 of the same assumed shape or operation. Do not invent a shape or relationship
 just to produce options. If the givens support a broad range of tasks, return
-alternatives=[] and a short open question naming the actual givens and asking
-what the learner wants to find. Do not fill the menu with arbitrary operations
+alternatives=[]. The context and neutral question let the learner name their
+purpose. Do not fill the menu with arbitrary operations
 or compress extra intentions into a button. Choices are optional; the learner
 can always answer in their own words, reject every option, or change the task.
-The question should distinguish the alternatives without presupposing one of
-them. Do not repeat the options in the answer. For kind=condition there are no
+Do not repeat the options in the answer. For kind=condition there are no
 alternatives: ask directly for the missing given. Use the response language.
 
 During clarification, answer is only the question. Return
@@ -96,7 +100,7 @@ existing consumers. No additional classification or generation call is needed.
 """
 
 
-def normalize_understanding(value):
+def normalize_understanding(value, response_language=None):
     """Validate the conversation contract, without inferring any mathematics."""
     if value is None:
         return None  # Saved/legacy responses need no invented interpretation.
@@ -127,17 +131,24 @@ def normalize_understanding(value):
         if not isinstance(evidence, list) or any(not isinstance(item, str) for item in evidence):
             raise ValueError('Invalid goal evidence')
         result['goal_evidence'] = [item.strip() for item in evidence if item.strip()]
-    if not result['request'] or (result['route'] == 'provisional' and not result['assumption']):
-        raise ValueError('Incomplete problem understanding')
     if result['route'] != 'clarify' and result['missing_information']:
         raise ValueError('Cannot proceed with missing necessary information')
     if 'clarification' in value:
-        result['clarification'] = normalize_clarification(value['clarification'])
+        result['clarification'] = normalize_clarification(value['clarification'], response_language)
         kind = (result['clarification'] or {}).get('kind')
         if kind == 'goal' and (result['topic'] or result['goal']):
             raise ValueError('Unresolved intent cannot own an established goal')
+        if kind == 'goal':
+            # The unresolved slot, not a second model-authored request, owns the
+            # handoff. This also clears stale conditions from saved responses.
+            question = result['clarification']['question']
+            result['request'] = ' '.join([*result['known_facts'], question])
+            result['missing_information'] = [question]
+            result['goal_evidence'] = []
         if kind == 'condition' and (not result['goal'] or not result.get('goal_evidence')):
             raise ValueError('A missing condition requires an evidenced goal')
+    if not result['request'] or (result['route'] == 'provisional' and not result['assumption']):
+        raise ValueError('Incomplete problem understanding')
     return result
 
 
@@ -173,7 +184,21 @@ def understanding_from_history(history, problem_text, source_task_id=''):
 def normalize_clarification(value, response_language=None):
     if not isinstance(value, dict):
         return None
+    codes = {'Chinese': ('zh',), 'Spanish': ('es',),
+             'English/Chinese': ('en', 'zh'), 'English/Spanish': ('en', 'es')}.get(response_language, ('en',))
     question = value.get('question')
+    if value.get('kind') == 'goal' and 'context' in value:
+        context = value['context']
+        if not isinstance(context, dict):
+            return None
+        # Conversation controls, not math/topic templates. The same unresolved
+        # slot drives the question for every subject and every set of givens.
+        prompts = {'en': 'What would you like to find or understand?',
+                   'es': '¿Qué te gustaría encontrar o entender?',
+                   'zh': '你想求出什么，或者理解什么？'}
+        question = '\n\n'.join(' '.join(filter(None, [
+            context.get(code, '').strip(), prompts[code]])) for code in codes
+            if isinstance(context.get(code, ''), str))
     if not isinstance(question, str) or not question.strip():
         return None
     options = []
@@ -205,8 +230,6 @@ def normalize_clarification(value, response_language=None):
             items.append(candidate)
     for item in items:
         if isinstance(item, dict):
-            codes = {'Chinese': ('zh',), 'Spanish': ('es',),
-                     'English/Chinese': ('en', 'zh'), 'English/Spanish': ('en', 'es')}.get(response_language, ('en',))
             item = ' / '.join(item[code].strip() for code in codes
                               if isinstance(item.get(code), str) and item[code].strip())
         if not isinstance(item, str):

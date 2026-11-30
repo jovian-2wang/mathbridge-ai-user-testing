@@ -218,3 +218,34 @@ def test_wire_cannot_ask_for_branch_conditions_under_an_unresolved_goal():
     assert condition['goal_evidence']['minItems'] == 1
     assert condition['goal']['minLength'] == 1
     assert 'alternatives' not in condition['clarification']['properties']
+    assert 'question' not in goal['clarification']['properties']
+    assert goal['request']['enum'] == ['']
+    assert goal['missing_information']['maxItems'] == goal['goal_evidence']['maxItems'] == 0
+
+
+def test_unresolved_request_cannot_reintroduce_an_independently_guessed_goal():
+    state = understanding('clarify')
+    state.update(topic='', goal='', request='Calculate an invented area',
+                 missing_information=['The height'], goal_evidence=['A length'],
+                 visual_request='unchanged',
+                 clarification={'kind': 'goal', 'context': {'en': 'Two lengths are given.', 'es': '', 'zh': ''},
+                                'alternatives': [], 'question': 'What is the height?'})
+    payload, _ = call(response(state), {'previous_problem_understanding': {'visual_requested': True}})
+    current = payload['problem_understanding']
+    assert current['request'] == 'Length 17 m Length 9 m Two lengths are given. What would you like to find or understand?'
+    assert current['missing_information'] == [payload['answer']]
+    assert current['goal_evidence'] == []
+    assert current['visual_requested']
+    assert normalize_understanding(current) == current
+    assert not payload['tutor_visual_output']['show_visual']
+    assert not payload['is_answer_attempt']
+
+
+def test_goal_wire_accepts_empty_request_and_derives_handoff_from_same_question():
+    state = understanding('clarify')
+    state.update(topic='', goal='', request='',
+                 clarification={'kind': 'goal', 'context': {'en': 'Two lengths are given.', 'es': '', 'zh': ''},
+                                'alternatives': []})
+    payload, _ = call(response(state))
+    assert payload['problem_understanding']['request'].endswith(payload['answer'])
+    assert payload['clarified_request'] is None

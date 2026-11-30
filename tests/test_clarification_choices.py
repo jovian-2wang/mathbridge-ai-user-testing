@@ -159,3 +159,13 @@ def test_legacy_decomposition_does_not_silently_drop_distinct_intentions():
     goals = ['Find one result', 'Find a different result', 'Compare quantities', 'Explain a relationship']
     assert normalize_clarification({'question': 'Which goal?',
                                    'options': [{'goals': goals}]})['options'] == goals
+
+
+def test_goal_slot_controls_question_even_if_an_independent_draft_asks_a_condition():
+    raw = {'kind': 'goal', 'context': {'en': 'Two given lengths.', 'es': '', 'zh': '两个已知长度。'},
+           'alternatives': [], 'question': 'What is the height?'}
+    result = normalize_clarification(raw, 'English/Chinese')
+    assert result['question'] == ('Two given lengths. What would you like to find or understand?'
+                                  '\n\n两个已知长度。 你想求出什么，或者理解什么？')
+    assert normalize_clarification(result) == result
+    assert result['options'] == []

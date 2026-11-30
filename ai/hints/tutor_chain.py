@@ -2305,7 +2305,8 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
         elif (isinstance(sections, str) and sections.strip().endswith(("?", "？"))
               and _already_matches_language_mode(sections, response_language)):
             free_turn["retry_text"] = sections.strip()
-    understanding = normalize_understanding(parsed.get("problem_understanding"))
+    understanding = normalize_understanding(parsed.get("problem_understanding"),
+                                          normalize_language_preference(response_language))
     # The new response has one owner for route and question. Root-level fields
     # remain readable only for older saved responses/replays.
     raw_understanding = parsed.get("problem_understanding") or {}
@@ -2677,9 +2678,9 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
     })
     clarification_schemas = {
         "goal": obj({"kind": {**string, "enum": ["goal"]},
+            "context": ref('localized'),
             "alternatives": {**array(obj({"action": ref('localized'), "target": ref('localized')})),
-                             "maxItems": 3},
-            "question": {**string, "minLength": 1}}),
+                             "maxItems": 3}}),
         "condition": obj({"kind": {**string, "enum": ["condition"]},
             "question": {**string, "minLength": 1}}),
     }
@@ -2689,16 +2690,17 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
             # Establish givens and evidence of intent before committing to a
             # topic. Missing-condition questions cannot precede goal selection.
             "known_facts": strings,
-            "goal_evidence": {**strings, "minItems": 1} if clarification_kind == "condition" else strings,
+            "goal_evidence": ({**strings, "minItems": 1} if clarification_kind == "condition"
+                              else {**strings, "maxItems": 0} if clarification_kind == "goal" else strings),
             "topic": {**string, "enum": [""]} if clarification_kind == "goal" else string,
             "goal": {**string, "enum": [""]} if clarification_kind == "goal" else {**string, "minLength": 1},
             "route": {"type": "string", "enum": [route]},
             "turn_role": {"type": "string", "enum": ["task_update", "solution_attempt", "support_request", "other"]},
             "visual_request": {"type": "string", "enum": ["request", "withdraw", "unchanged"]},
             "basis": string,
-            "missing_information": strings if route == "clarify" else {**strings, "maxItems": 0},
+            "missing_information": strings if clarification_kind == "condition" else {**strings, "maxItems": 0},
             "assumption": {**string, "minLength": 1} if route == "provisional" else {**string, "enum": [""]},
-            "request": {**string, "minLength": 1},
+            "request": {**string, "enum": [""]} if clarification_kind == "goal" else {**string, "minLength": 1},
             "clarification": clarification_schemas[clarification_kind] if clarification_kind else {"type": "null"},
         })
 
