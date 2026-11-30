@@ -5363,7 +5363,9 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
         st.rerun()
         return
 
-    if _is_similar_problem_request(user_text):
+    # Resolve a pending clarification before generic chat shortcuts consume
+    # the reply. The existing router/Tutor can still accept an explicit new task.
+    if not clarification_followup and _is_similar_problem_request(user_text):
         t0 = time.perf_counter()
 
         st.session_state.session_saved = False
@@ -5486,7 +5488,8 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
         return
 
     if (
-        st.session_state.get("problem_solved")
+        not clarification_followup
+        and st.session_state.get("problem_solved")
         and _is_hint_or_next_step_request(user_text)
     ):
         t0 = time.perf_counter()
@@ -5615,6 +5618,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
                 and active_source_task
             ),
             recent_problem_turns=st.session_state.get("chat_history", []),
+            clarification_followup=clarification_followup,
         )
 
         st.session_state.last_problem_relationship = dict(
