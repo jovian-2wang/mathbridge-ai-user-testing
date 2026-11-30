@@ -6281,6 +6281,10 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
             for message in st.session_state.chat_history:
                 if message.get('visual_problem_text') == old_problem:
                     message['visual_problem_text'] = current_problem_text
+            # The current response was produced under old_problem too. Move
+            # its ungraded next-question focus together with saved progress;
+            # otherwise it is written after this migration with a stale owner.
+            for message in [*st.session_state.chat_history, response_payload]:
                 grade = message.get('free_grade_state')
                 if isinstance(grade, dict) and grade.get('problem') == old_problem:
                     message['free_grade_state'] = {**grade, 'problem': current_problem_text}

@@ -190,3 +190,24 @@ def test_task_update_keeps_next_question_without_accepting_model_verdicts():
     assert outcome == 'step'
     assert next_state['step_status'] == 'correct'
     assert next_state['parts'][0]['status'] == 'missing'
+
+
+def test_request_refinement_moves_saved_and_inflight_question_ownership_together():
+    block = next(n for n in ast.walk(TREE) if isinstance(n, ast.If)
+                 and isinstance(n.test, ast.BoolOp)
+                 and 'clarified_request.strip()' in ast.unparse(n.test)
+                 and 'not active_source_task' in ast.unparse(n.test))
+    old, new = 'The original wording', 'The clarified wording'
+    saved = {'free_grade_state': {'problem': old, 'focus': {'part': 1, 'kind': 'step'}}}
+    unrelated = {'free_grade_state': {'problem': 'Another task', 'focus': {'part': 2, 'kind': 'part'}}}
+    pending = {'free_grade_state': {'problem': old, 'focus': {'part': 1, 'kind': 'step'}}}
+    class Session(dict):
+        __getattr__ = dict.__getitem__
+        __setattr__ = dict.__setitem__
+    context = dict(clarified_request=new, active_source_task=None, current_problem_text=old,
+                   response_payload=pending,
+                   st=SimpleNamespace(session_state=Session(chat_history=[saved, unrelated])))
+    exec(compile(ast.Module(body=[block], type_ignores=[]), str(STUDENT), 'exec'), context)
+    assert saved['free_grade_state']['problem'] == pending['free_grade_state']['problem'] == new
+    assert pending['free_grade_state']['focus'] == {'part': 1, 'kind': 'step'}
+    assert unrelated['free_grade_state']['problem'] == 'Another task'
