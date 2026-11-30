@@ -127,7 +127,7 @@ def test_topic_is_open_text_and_understanding_precedes_existing_visual_contract(
     for variant, route in zip(variants, ['confirmed', 'provisional', 'clarify']):
         schema = variant['properties']
         assert schema['topic'] == ({'type': 'string', 'enum': ['']} if route == 'clarify' else {'type': 'string'})
-        assert list(schema)[:2] == ['known_facts', 'goal_evidence']
+        assert list(schema)[:3] == ['learner_request', 'known_facts', 'goal_evidence']
         assert schema['route']['enum'] == [route]
         if route != 'clarify':
             assert schema['missing_information']['maxItems'] == 0

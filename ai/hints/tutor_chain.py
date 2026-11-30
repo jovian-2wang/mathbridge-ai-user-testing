@@ -2693,8 +2693,13 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         unresolved_goal = clarification_kind in {"goal", "referent"}
         established_goal = clarification_kind in {"condition", "conflict"}
         return obj({
-            # Establish givens and evidence of intent before committing to a
-            # topic. Missing-condition questions cannot precede goal selection.
+            # Identify what the help refers to before asking about its goal.
+            # Missing referents cannot fall into the open-goal menu branch.
+            "learner_request": obj({
+                "purpose": string,
+                "referent": {"type": "null"} if clarification_kind == "referent" else {**string, "minLength": 1},
+                "evidence": strings,
+            }),
             "known_facts": strings,
             "goal_evidence": ({"type": "array", "items": {**string, "minLength": 1}, "minItems": 1} if established_goal
                               else {**strings, "maxItems": 0} if unresolved_goal else strings),

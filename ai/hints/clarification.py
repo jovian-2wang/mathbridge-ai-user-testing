@@ -4,7 +4,17 @@ INSTRUCTIONS = """
 UNDERSTAND, THEN ROUTE, IN THIS SAME RESPONSE:
 Write problem_understanding before choosing a formula, explanation or visual.
 Use the latest learner message, original task, course and conversation together.
-Start with known_facts: quantities, units, objects and relations actually given.
+First resolve learner_request: purpose is the kind of help actually requested;
+referent identifies the actual task, expression, step or concept this help is
+about, using the current task and conversation; evidence quotes the learner.
+These are different slots. A request to explain an error already has a purpose
+even when its work is absent. If the referent cannot be identified, set it to
+null and use kind=referent. Do not fill it with 'an unspecified problem', the
+learner's purpose, a request to supply the problem, or an invented example.
+If the actual object is available but what to find about it is open, use
+kind=goal. That branch requires an identified referent; it is not a fallback
+for every missing detail. Resolve the referent BEFORE selecting goal evidence.
+Then record known_facts: quantities, units, objects and relations actually given.
 Separately record goal_evidence: short exact learner/task quotations establishing
 WHAT IS TO BE FOUND. An object's name, a unit or a location is not a requested
 quantity. Retrieved topics, interests, Tutor examples, old options and your own
@@ -174,6 +184,14 @@ def normalize_understanding(value, response_language=None):
         if value['turn_role'] not in {'task_update', 'solution_attempt', 'support_request', 'other'}:
             raise ValueError('Invalid understanding turn role')
         result['turn_role'] = value['turn_role']
+    if 'learner_request' in value:
+        request = value['learner_request']
+        if (not isinstance(request, dict) or not isinstance(request.get('purpose'), str)
+                or request.get('referent') is not None and not isinstance(request['referent'], str)
+                or not isinstance(request.get('evidence'), list)
+                or any(not isinstance(item, str) for item in request['evidence'])):
+            raise ValueError('Invalid learner request')
+        result['learner_request'] = request
     for key in ('topic', 'goal', 'request', 'basis', 'assumption'):
         if not isinstance(value.get(key), str):
             raise ValueError('Invalid problem understanding text')
@@ -210,6 +228,9 @@ def normalize_understanding(value, response_language=None):
     if 'clarification' in value:
         result['clarification'] = normalize_clarification(value['clarification'], response_language)
         kind = (result['clarification'] or {}).get('kind')
+        if 'learner_request' in result and (
+                (result['learner_request']['referent'] is None) != (kind == 'referent')):
+            raise ValueError('Resolve the referent before choosing a goal or condition')
         if kind == 'condition' and (not result['goal'] or not result.get('goal_evidence')):
             # A condition cannot be required before its goal is established.
             # Retain the givens/support, but discard the unsupported branch and

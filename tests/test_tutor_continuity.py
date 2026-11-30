@@ -63,6 +63,7 @@ def test_absent_referent_requests_the_actual_missing_work_without_generic_goal_m
     question = 'Please share the original problem and the answer or step you want me to check.'
     state = understanding('clarify')
     state.update(topic='', goal='', request='', goal_evidence=[],
+                 learner_request={'purpose': 'Understand the error', 'referent': None, 'evidence': ['why is it wrong']},
                  known_facts=['The learner asks why their work is wrong.'],
                  premise_check={'status': 'incomplete', 'evidence': [], 'reason': 'No task or work was supplied.'},
                  clarification={'kind': 'referent', 'question': question}, teaching_plan=None)
@@ -73,6 +74,28 @@ def test_absent_referent_requests_the_actual_missing_work_without_generic_goal_m
     assert not payload['is_answer_attempt']
     assert not payload['tutor_visual_output']['show_visual']
     assert normalize_understanding(payload['problem_understanding']) == payload['problem_understanding']
+
+
+def test_missing_object_cannot_be_treated_as_unknown_goal():
+    state = understanding('clarify')
+    state.update(topic='', goal='', request='', goal_evidence=[],
+                 learner_request={'purpose': 'Check my work', 'referent': None, 'evidence': ['check my work']},
+                 clarification={'kind': 'goal', 'context': {}, 'alternatives': []})
+    with pytest.raises(ValueError, match='Resolve the referent'):
+        normalize_understanding(state)
+
+
+def test_wire_requires_a_real_referent_for_goal_selection():
+    from ai.hints import tutor_chain
+    variants = tutor_chain._tutor_response_format()['json_schema']['schema']['properties']['problem_understanding']['anyOf']
+    for v in variants:
+        if 'properties' not in v:
+            continue
+        props = v['properties']
+        clarification = props['clarification']
+        missing = clarification.get('properties', {}).get('kind', {}).get('enum') == ['referent']
+        reference = props['learner_request']['properties']['referent']
+        assert reference == ({'type':'null'} if missing else {'type':'string','minLength':1})
 
 
 @pytest.mark.parametrize('facts,reason,question', [
