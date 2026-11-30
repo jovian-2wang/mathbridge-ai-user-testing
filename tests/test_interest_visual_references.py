@@ -21,6 +21,18 @@ def test_complete_canvas_missing_only_root_close_preserves_authored_cakes():
     assert normalize_svg_syntax('<svg></svg><svg>')=='<svg></svg><svg>'
 
 
+def test_captured_fraction_underlay_does_not_hide_the_unselected_half():
+    payload=json.loads((Path(__file__).parent/'fixtures/interest_fraction_paint_live.json').read_text())
+    with patch('ai.visuals.visual_planner.record_svg_stages'):
+        result=validate_visual_candidate(payload)
+    assert result['needs_visual'],result
+    root=ET.fromstring(result['visual_data']['svg'])
+    assert root.find('.//*[@id="pie1_filling"]').get('fill')=='none'
+    assert root.find('.//*[@id="pie1_shaded"]').get('fill')=='#F6B44B'
+    assert root.find('.//*[@id="pie2_filling"]').get('fill')=='#FFF1C7'
+    assert root.find('.//*[@id="pie1_crust"]').get('stroke')=='#8C4F2B'
+
+
 def test_empty_transport_fragment_recovers_explicit_subject_instances_only():
     from ai.visuals.scene_contract import bind_example_region
     payload=json.loads((Path(__file__).parent/'fixtures/interest_embedded_example_live.json').read_text())

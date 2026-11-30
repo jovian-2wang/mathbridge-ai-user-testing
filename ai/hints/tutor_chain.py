@@ -2588,9 +2588,11 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         })),
         "example": {"anyOf":[
             obj({"scope":{"type":"string","enum":["none","current_problem"]},"text":ref("localized")}),
-            obj({"scope":{"type":"string","enum":["teaching_example"]},"text":ref("localized"),
-                 "svg":{"type":"string","minLength":1},
-                 "local_geometry":local_geometry_schema}),
+            obj({"scope":{"type":"string","enum":["teaching_example"]},
+                 "local_geometry":{**local_geometry_schema,"description":
+                    "Declare the example's mathematical construction before drawing it. "
+                    "Measured solids, fraction portions and counted layers use the same constructors as the original scene."},
+                 "svg":{"type":"string","minLength":1},"text":ref("localized")}),
         ]},
         "matched_hint": ref("hint"),
         "scene_layout": scene_layout_schema(), "svg": string,
@@ -2606,7 +2608,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
     # first and retrofit a mathematical explanation/constructor afterward.
     visual_order = ['show_visual','context','scene_subjects','representation_type',
                     'visual_summary','visible_relations','local_geometry',
-                    *source_fields,'scene_layout','svg','example','matched_hint',
+                    *source_fields,'scene_layout','example','svg','matched_hint',
                     'caption','reason','visual_variant_id','reveals_answer','alternatives']
     visual['properties'] = {key:visual['properties'][key] for key in visual_order}
     visual['required'] = visual_order

@@ -54,6 +54,14 @@ def repair_fraction_circle(target, spec):
     painted=[s for s in sectors if s[0].get('fill','').casefold()==fill]
     if not painted:
         raise ValueError('declared fraction paint is absent')
+    # The selected paint belongs to the declared sectors, never to the whole
+    # behind them. A same-painted full-circle underlay would visually turn any
+    # proper fraction into one whole despite correct sector angles. Remove
+    # only that competing fill; preserve the authored outline and palette.
+    for circle in work.iter(NS+'circle'):
+        if (circle.get('fill','').casefold()==fill
+                and max(abs(float(circle.get(k,'0'))-v) for k,v in [('cx',cx),('cy',cy),('r',radius)])<=tolerance):
+            circle.set('fill','none')
     origin=painted[0][1]
     # A diameter and two opposite radii express the same partition relation.
     # Resolve that relation before painting: the displayed partition can be a

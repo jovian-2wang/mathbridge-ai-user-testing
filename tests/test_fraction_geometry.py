@@ -26,6 +26,21 @@ def test_unowned_content_is_never_erased_on_a_failed_repair():
     assert ET.tostring(g)==before
 
 
+@pytest.mark.parametrize('n,d',[(1,2),(3,4),(2,5)])
+def test_selected_paint_cannot_cover_the_unselected_whole(n,d):
+    g=ET.fromstring('''<g xmlns="http://www.w3.org/2000/svg">
+      <circle id="whole" cx="0" cy="0" r="40" fill="#F6B44B" stroke="brown"/>
+      <circle id="rim" cx="0" cy="0" r="45" fill="none" stroke="brown"/>
+      <path id="part" d="M0 0 L0 -40 A40 40 0 0 1 0 40 Z" fill="#F6B44B" stroke="brown"/>
+    </g>''')
+    spec=dict(numerator=n,denominator=d,cx=0,cy=0,r=40,fill='#f6b44b')
+    repair_fraction_circle(g,spec)
+    assert g.find('.//*[@id="whole"]').get('fill')=='none'
+    assert g.find('.//*[@id="whole"]').get('stroke')=='brown'
+    assert g.find('.//*[@id="part"]').get('fill')=='#F6B44B'
+    before=ET.tostring(g);repair_fraction_circle(g,spec);assert ET.tostring(g)==before
+
+
 @pytest.mark.parametrize('n,d',[(1,2),(1,4),(3,4),(1,3)])
 def test_diameter_partition_is_a_refinement_not_an_invalid_chord(n,d):
     g=ET.fromstring('''<g xmlns="http://www.w3.org/2000/svg">

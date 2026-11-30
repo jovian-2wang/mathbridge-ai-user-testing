@@ -1,0 +1,68 @@
+{
+  "show_visual": true,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"pie_radius=75;pie1_cx=170;pie2_cx=490;pie_cy=170\"><rect id=\"background\" x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#FFF9F0\"/><g id=\"headings\" data-label-kind=\"fixed\"><text x=\"360\" y=\"30\" text-anchor=\"middle\" font-size=\"22\" fill=\"#493A2B\" data-label-kind=\"fixed\">Adding portions of equal-sized wholes</text></g><g id=\"pie1_scene\" data-scene-object=\"translate\"><g id=\"pie1_fraction\"><circle id=\"pie1_filling\" cx=\"170\" cy=\"170\" r=\"75\" fill=\"#F6B44B\" stroke=\"#B86B35\" stroke-width=\"2\"/><path id=\"pie1_shaded\" d=\"M 170 170 L 170 95 A 75 75 0 0 0 170 245 Z\" fill=\"#F6B44B\"/><line id=\"pie1_partition\" x1=\"170\" y1=\"95\" x2=\"170\" y2=\"245\" stroke=\"#6B4025\" stroke-width=\"2\"/></g><circle id=\"pie1_crust\" cx=\"170\" cy=\"170\" r=\"80\" fill=\"none\" stroke=\"#8C4F2B\" stroke-width=\"7\"/><text x=\"170\" y=\"275\" text-anchor=\"middle\" font-size=\"20\" fill=\"#493A2B\" data-label-kind=\"outside\" data-label-owner=\"pie1_scene\">1/2 of one whole</text></g><g id=\"pie2_scene\" data-scene-object=\"translate\"><g id=\"pie2_fraction\"><circle id=\"pie2_filling\" cx=\"490\" cy=\"170\" r=\"75\" fill=\"#FFF1C7\" stroke=\"#B86B35\" stroke-width=\"2\"/><path id=\"pie2_shaded\" d=\"M 490 170 L 490 95 A 75 75 0 0 1 565 170 Z\" fill=\"#76C7C0\"/><line id=\"pie2_partition_vertical\" x1=\"490\" y1=\"95\" x2=\"490\" y2=\"170\" stroke=\"#6B4025\" stroke-width=\"2\"/><line id=\"pie2_partition_horizontal\" x1=\"490\" y1=\"170\" x2=\"565\" y2=\"170\" stroke=\"#6B4025\" stroke-width=\"2\"/></g><circle id=\"pie2_crust\" cx=\"490\" cy=\"170\" r=\"80\" fill=\"none\" stroke=\"#8C4F2B\" stroke-width=\"7\"/><text x=\"490\" y=\"275\" text-anchor=\"middle\" font-size=\"20\" fill=\"#493A2B\" data-label-kind=\"outside\" data-label-owner=\"pie2_scene\">1/4 of one whole</text></g><text x=\"170\" y=\"330\" text-anchor=\"middle\" font-size=\"15\" fill=\"#493A2B\" data-label-kind=\"fixed\">orange: first portion</text><text x=\"490\" y=\"330\" text-anchor=\"middle\" font-size=\"15\" fill=\"#493A2B\" data-label-kind=\"fixed\">teal: second portion</text></svg>",
+  "scene_layout": {
+    "version": 2
+  },
+  "context": {
+    "source": "saved_interest",
+    "value": "Food / Cooking",
+    "reason": "Pies naturally show equal-sized wholes divided into fractional portions."
+  },
+  "scene_subjects": [
+    {
+      "scope": "current_problem",
+      "activity": "A cook slices two same-sized pies into equal portions before serving them.",
+      "name": "two pies",
+      "recognition": {
+        "similar_object": "two round cakes",
+        "structural_difference": "Each pie has a visible crust rim and filling surface, while a cake would usually have frosting layers rather than a pie crust.",
+        "structure_ids": [
+          "pie1_crust",
+          "pie1_filling",
+          "pie2_crust",
+          "pie2_filling"
+        ]
+      },
+      "features": [
+        "round crust rim",
+        "circular filling surface",
+        "equal-sized whole pies",
+        "visible fractional partitions"
+      ]
+    }
+  ],
+  "example": {
+    "scope": "current_problem",
+    "text": {
+      "en": "Imagine serving two same-sized pies. One portion is 1/2 of one pie, and another portion is 1/4 of an equal-sized pie. To add them, describe both portions using the same-sized pieces; then combine the counts of those pieces.",
+      "es": "",
+      "zh": ""
+    }
+  },
+  "local_geometry": [
+    {
+      "kind": "fraction_circle",
+      "target_id": "pie1_fraction",
+      "numerator": 1,
+      "denominator": 2,
+      "fill": "#F6B44B",
+      "comparison_id": "same_whole_size",
+      "cx": 170,
+      "cy": 170,
+      "r": 75
+    },
+    {
+      "kind": "fraction_circle",
+      "target_id": "pie2_fraction",
+      "numerator": 1,
+      "denominator": 4,
+      "fill": "#76C7C0",
+      "comparison_id": "same_whole_size",
+      "cx": 490,
+      "cy": 170,
+      "r": 75
+    }
+  ],
+  "reference_transforms": null
+}
