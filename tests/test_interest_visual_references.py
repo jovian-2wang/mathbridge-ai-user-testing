@@ -8,6 +8,21 @@ from xml.etree import ElementTree as ET
 from ai.visuals.visual_planner import _clean_svg, validate_visual_candidate
 
 
+def test_live_expression_pairs_feed_one_prism_boundary_and_retain_label_incidence():
+    from ai.hints.tutor_chain import _normalize_tutor_visual_candidate
+    payload=json.loads((Path(__file__).parent/'fixtures/interest_prism_expression_pairs_live.json').read_text())
+    with patch('ai.visuals.visual_planner.record_svg_stages'), patch('langchain_openai.ChatOpenAI.invoke',side_effect=AssertionError('No extra call')):
+        result=validate_visual_candidate(_normalize_tutor_visual_candidate(payload))
+    assert result['needs_visual'],result
+    root=ET.fromstring(result['visual_data']['svg'])
+    assert root.find('.//*[@id="block_top"]').get('points')=='135,149 263,149 318,209 190,209'
+    assert len(root.findall('.//{*}polygon'))==3
+    assert len(root.find('.//*[@data-layer-grid="true"]').findall('{*}line'))==5
+    assert len(root.find('.//*[@data-layer-sides="true"]').findall('{*}line'))==2
+    edges=[n for n in root.findall('.//{*}text') if n.get('data-label-kind')=='edge']
+    assert [(n.get('data-label-owner'),n.get('data-label-vertices')) for n in edges]==[('block_top','0,1'),('block_top','1,2')]
+
+
 def test_region_callout_keeps_its_actual_closed_shape_owner():
     from ai.hints.tutor_chain import _normalize_tutor_visual_candidate
     payload=json.loads((Path(__file__).parent/'fixtures/interest_segment_indices_live.json').read_text())

@@ -434,6 +434,15 @@ class SceneContractTests(unittest.TestCase):
             result=validate_visual_candidate({'show_visual':True,'svg':svg,'scene_layout':{'version':2}})
         self.assertFalse(result['needs_visual']);self.assertIn('no numeric relationship',result['scene_layout_failure'])
 
+    def test_explicit_expression_pairs_preserve_point_order_and_arithmetic_scope(self):
+        expected=[('10','{base.y0}'),('{ox + width}','{hypot(dx, dy)}'),('{ox}','{oy + depth}')]
+        for raw in ['10,base.y0; ox + width,hypot(dx, dy); ox,oy + depth',
+                    '(10,base.y0); (ox + width,hypot(dx, dy)); (ox,oy + depth)',
+                    '10,{base.y0}; {ox + width},{hypot(dx, dy)}; {ox},{oy + depth}']:
+            with self.subTest(raw=raw):self.assertEqual(point_template_pairs(raw,3,True),expected)
+        for raw in ['0,0;;1,1','0,0;1,1;', '0,0;1,1,2', '(0,0;1,1)', '0,0;1,(2']:
+            with self.subTest(raw=raw),self.assertRaises(ValueError):point_template_pairs(raw,2,True)
+
     def test_fixed_root_annotations_keep_their_own_frame_and_membership(self):
         svg=drawing('<g id="solid" data-scene-object="fixed"><rect id="box" x="100" y="80" width="100" height="150"/></g>'
                     '<text id="legend" x="55" y="330" data-label-kind="fixed">Whole stack</text>')

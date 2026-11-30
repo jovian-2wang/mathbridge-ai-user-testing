@@ -1,0 +1,54 @@
+{
+  "show_visual": true,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"scale=32;ox=135;oy=245;depthx=55;depthy=30;topw=128;topd=96;solidheight=110\"><rect id=\"background\" x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#f8fafc\"/><g id=\"heading\" data-label-kind=\"fixed\"><text x=\"28\" y=\"35\" font-family=\"Arial\" font-size=\"22\" font-weight=\"bold\" fill=\"#1f2937\" data-label-kind=\"fixed\">Building block model</text><text x=\"28\" y=\"60\" font-family=\"Arial\" font-size=\"14\" fill=\"#475569\" data-label-kind=\"fixed\">Rectangular prism: given dimensions</text></g><g id=\"block_scene\" data-scene-object=\"translate\"><g id=\"block_body\" data-scene-object=\"translate\"><polygon id=\"block_top\" points=\"135,149 263,149 318,179 190,179\" fill=\"#fbbf24\" stroke=\"#92400e\" stroke-width=\"2\" data-math-points=\"135,149;ox+topw,149;ox+topw+depthx,oy-66+depthy;ox+depthx,oy-66+depthy\"/><text x=\"192\" y=\"137\" font-family=\"Arial\" font-size=\"15\" fill=\"#1f2937\" data-label-kind=\"edge\" data-label-owner=\"block_top\" data-label-vertices=\"0,1\">4 units long</text><text x=\"274\" y=\"166\" font-family=\"Arial\" font-size=\"14\" fill=\"#1f2937\" data-label-kind=\"edge\" data-label-owner=\"block_top\" data-label-vertices=\"1,2\">3 units wide</text><text x=\"88\" y=\"220\" font-family=\"Arial\" font-size=\"15\" fill=\"#1f2937\" data-label-kind=\"outside\" data-label-owner=\"block_body\">2 units high</text><text x=\"174\" y=\"315\" font-family=\"Arial\" font-size=\"15\" fill=\"#92400e\" data-label-kind=\"outside\" data-label-owner=\"block_body\">wooden building block</text></g></g><g id=\"formula_note\" data-label-kind=\"fixed\"><text x=\"390\" y=\"135\" font-family=\"Arial\" font-size=\"18\" fill=\"#1f2937\" data-label-kind=\"fixed\">Volume relationship</text><text x=\"390\" y=\"175\" font-family=\"Arial\" font-size=\"22\" fill=\"#1d4ed8\" data-label-kind=\"fixed\">V = l \u00d7 w \u00d7 h</text><text x=\"390\" y=\"210\" font-family=\"Arial\" font-size=\"15\" fill=\"#475569\" data-label-kind=\"fixed\">Use matching units.</text><text x=\"390\" y=\"240\" font-family=\"Arial\" font-size=\"15\" fill=\"#475569\" data-label-kind=\"fixed\">V will be measured in cubic units.</text></g></svg>",
+  "scene_layout": {
+    "version": 2
+  },
+  "context": {
+    "source": "saved_interest",
+    "value": "Building Things",
+    "reason": "A rectangular prism can naturally model a wooden building block or crate while preserving the given dimensions."
+  },
+  "scene_subjects": [
+    {
+      "scope": "current_problem",
+      "activity": "A builder stacks and fits a rectangular wooden building block into a structure.",
+      "name": "wooden building block",
+      "recognition": {
+        "similar_object": "a flat wooden board",
+        "structural_difference": "The block has connected rectangular faces and thickness, while a board is mainly a thin flat surface.",
+        "structure_ids": [
+          "block_body"
+        ]
+      },
+      "features": [
+        "three-dimensional rectangular shape",
+        "visible top and side faces",
+        "length, width, and height dimensions"
+      ]
+    }
+  ],
+  "example": {
+    "scope": "current_problem",
+    "text": {
+      "en": "For example, imagine this prism as a wooden building block. The 4-unit by 3-unit bottom face is the base, and the 2-unit height tells how many layers of equal cubic units extend upward. Set up the volume relationship as V = l \u00d7 w \u00d7 h, using 4 units, 3 units, and 2 units, but leave the multiplication for you.",
+      "es": "",
+      "zh": ""
+    }
+  },
+  "local_geometry": [
+    {
+      "kind": "prism_layers",
+      "target_id": "block_body",
+      "count": 2,
+      "height": 110,
+      "boundary_id": "block_top",
+      "derived_ids": [],
+      "top_grid": {
+        "along_first_edge": 4,
+        "along_second_edge": 3
+      }
+    }
+  ],
+  "reference_transforms": null
+}

@@ -130,6 +130,33 @@ def validate_coordinate_literals(svg):
 def point_template_pairs(raw, count, closed):
     """Read equivalent point-list and absolute straight-path notations."""
     scalar=r'\{[^{}]+\}|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?'
+    # An explicitly separated pair list carries the same ordered vertices as
+    # SVG points. Keep expressions intact (including function argument commas)
+    # and hand them to the existing arithmetic evaluator as coordinate slots.
+    # Never split an expression by its variable names or invent missing pairs.
+    if ';' in raw:
+        def split_top_level(value, separator):
+            parts=[];start=0;stack=[]
+            for index,char in enumerate(value):
+                if char in '({':stack.append(char)
+                elif char in ')}':
+                    if not stack or stack.pop()!= {')':'(', '}':'{'}[char]:
+                        raise ValueError('unbalanced point binding')
+                elif char==separator and not stack:
+                    parts.append(value[start:index].strip());start=index+1
+            if stack:raise ValueError('unbalanced point binding')
+            parts.append(value[start:].strip())
+            if any(not part for part in parts):raise ValueError('empty point binding')
+            return parts
+        pairs=[]
+        for pair in split_top_level(raw,';'):
+            components=split_top_level(pair,',')
+            if len(components)==1 and pair.startswith('(') and pair.endswith(')'):
+                components=split_top_level(pair[1:-1],',')
+            if len(components)!=2:raise ValueError('point binding needs two coordinates')
+            pairs.append(tuple(c if re.fullmatch(scalar,c) else '{'+c+'}' for c in components))
+        if len(pairs)!=count:raise ValueError('point binding changed vertex identity')
+        return pairs
     # Parenthesized coordinate pairs carry the same vertex identities as SVG
     # pairs. Normalize only complete pairs; unmatched/nested punctuation is
     # still invalid, and arithmetic inside a binding remains untouched.
