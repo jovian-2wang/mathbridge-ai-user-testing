@@ -236,3 +236,42 @@ def test_first_turn_can_check_a_supplied_argument_without_forcing_an_extra_step(
     assert payload['free_grade_outcome'] == 'complete'
     assert payload['is_correct_answer']
     assert payload['free_grade_state']['focus'] == {}
+
+
+def test_corrected_result_given_does_not_become_student_solution_evidence():
+    task = 'Find the total from equal groups.'
+    state = understanding()
+    state.update(turn_role='solution_attempt', learner_contribution={
+        'role': 'task_update', 'task_updates': ['The stated total was copied incorrectly.'],
+        'solution_evidence': [],
+    })
+    payload, _ = call(response(state, free_turn={
+        'action': 'answer', 'updates': [{'part': 1, 'quote': 'A corrected total', 'verdict': 'correct'}],
+        'next_focus': None,
+    }), {'free_grading': {'opening': False, 'previous': {}}}, current_problem_text=task)
+    assert payload['problem_understanding']['turn_role'] == 'task_update'
+    assert not payload['is_answer_attempt']
+    assert not payload['is_correct_answer']
+    assert payload['answer_status'] == 'understanding_updated'
+
+
+@pytest.mark.parametrize('contribution', [
+    {'role': 'solution_attempt', 'task_updates': ['Correct the given'], 'solution_evidence': []},
+    {'role': 'task_update', 'task_updates': [], 'solution_evidence': ['An answer']},
+    {'role': 'solution_attempt', 'task_updates': ['The total is corrected'],
+     'solution_evidence': ['The total is corrected']},
+])
+def test_contribution_ownership_rejects_missing_or_reused_solution_evidence(contribution):
+    state = understanding()
+    state['learner_contribution'] = contribution
+    with pytest.raises(ValueError):
+        normalize_understanding(state)
+
+
+def test_mixed_correction_keeps_independent_work_eligible_for_grading():
+    state = understanding()
+    state['learner_contribution'] = {
+        'role': 'solution_attempt', 'task_updates': ['Use the corrected length.'],
+        'solution_evidence': ['I multiplied the corrected dimensions to find the area.'],
+    }
+    assert normalize_understanding(state)['turn_role'] == 'solution_attempt'

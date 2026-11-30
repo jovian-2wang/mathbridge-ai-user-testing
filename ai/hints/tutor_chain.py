@@ -235,7 +235,7 @@ First-turn unsolved-problem rule:
 - When the tutor-facing message contains ``NEW_UNSOLVED_PROBLEM``, treat the
   turn as a new task boundary. First check whether the learner also supplied
   an independent answer or mathematical argument in that same message.
-- If so, problem_understanding.turn_role is solution_attempt: evaluate the
+- If so, problem_understanding.learner_contribution.role is solution_attempt: evaluate the
   submitted work, including a complete argument, instead of withholding its
   evaluation just because this is the first turn. Do not invent another step
   after the submitted reasoning already settles the requested question.
@@ -2725,6 +2725,17 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
                 "referent": {"type": "null"} if clarification_kind == "referent" else {**string, "minLength": 1},
                 "evidence": strings,
             }),
+            # Assign source ownership before merging corrected task facts.
+            # Only independently submitted work may enter the grading flow.
+            "learner_contribution": {"anyOf": [obj({
+                "task_updates": strings,
+                "solution_evidence": {**array({**string, "minLength": 1}), "minItems": 1},
+                "role": {**string, "enum": ["solution_attempt"]},
+            }), obj({
+                "task_updates": strings,
+                "solution_evidence": {**strings, "maxItems": 0},
+                "role": {**string, "enum": ["task_update", "support_request", "other"]},
+            })]},
             "known_facts": strings,
             "goal_evidence": ({"type": "array", "items": {**string, "minLength": 1}, "minItems": 1} if established_goal
                               else {**strings, "maxItems": 0} if unresolved_goal else strings),
@@ -2737,7 +2748,6 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
             "topic": {**string, "enum": [""]} if unresolved_goal else string,
             "goal": {**string, "enum": [""]} if unresolved_goal else {**string, "minLength": 1},
             "route": {"type": "string", "enum": [route]},
-            "turn_role": {"type": "string", "enum": ["task_update", "solution_attempt", "support_request", "other"]},
             "visual_request": {"type": "string", "enum": ["request", "withdraw", "unchanged"]},
             "basis": string,
             "missing_information": strings if clarification_kind in {"condition", "referent", "conflict"} else {**strings, "maxItems": 0},

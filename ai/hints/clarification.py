@@ -17,6 +17,19 @@ learner's purpose, a request to supply the problem, or an invented example.
 If the actual object is available but what to find about it is open, use
 kind=goal. That branch requires an identified referent; it is not a fallback
 for every missing detail. Resolve the referent BEFORE selecting goal evidence.
+Before combining the task facts, assign the latest message's evidence in
+learner_contribution. task_updates quotes introduced/corrected givens or intent;
+solution_evidence quotes the learner's independently submitted answer, operation,
+or argument. These are different sources even if they contain the same value.
+A value explicitly supplied to repair a copied condition belongs ONLY to
+task_updates, including when that condition names the requested result. Its
+consistency with the other givens does not turn it into assessed student work.
+After removing the task-update spans, choose solution_attempt only if independent
+solution evidence remains. Otherwise use task_update, support_request, or other
+with solution_evidence empty. A mixed correction and independently submitted
+calculation can be solution_attempt. Never invent a request to confirm an answer
+from a correction alone. A correction updates givens, not the original goal;
+acknowledge consistency and resume the remaining task without a correctness badge.
 Then record known_facts: quantities, units, objects and relations actually given.
 Separately record goal_evidence: short exact learner/task quotations establishing
 WHAT IS TO BE FOUND. An object's name, a unit or a location is not a requested
@@ -167,7 +180,7 @@ This rule takes precedence over providing an example, formula or diagram.
 For other routes, clarification=null. Return problem_understanding=null for
 non-math/platform-only requests.
 
-Record turn_role for the latest message: task_update introduces or clarifies a
+Record learner_contribution.role for the latest message: task_update introduces or clarifies a
 task, supplies a requested given or corrects intent; solution_attempt independently
 attempts the mathematics; support_request asks for help on an established task;
 other is non-math/platform conversation. A requested given is task_update even
@@ -217,7 +230,23 @@ def normalize_understanding(value, response_language=None):
         result['visual_request'] = value['visual_request']
     if isinstance(value.get('visual_requested'), bool):
         result['visual_requested'] = value['visual_requested']
-    if 'turn_role' in value:
+    if 'learner_contribution' in value:
+        contribution = value['learner_contribution']
+        if not isinstance(contribution, dict) or contribution.get('role') not in {
+                'task_update', 'solution_attempt', 'support_request', 'other'}:
+            raise ValueError('Invalid learner contribution')
+        for key in ('task_updates', 'solution_evidence'):
+            spans = contribution.get(key)
+            if not isinstance(spans, list) or any(not isinstance(s, str) or not s.strip() for s in spans):
+                raise ValueError('Invalid learner contribution evidence')
+        submitted = contribution['solution_evidence']
+        if bool(submitted) != (contribution['role'] == 'solution_attempt'):
+            raise ValueError('Solution attempt requires independent learner evidence')
+        if set(submitted) & set(contribution['task_updates']):
+            raise ValueError('Task updates cannot also be solution evidence')
+        result['learner_contribution'] = contribution
+        result['turn_role'] = contribution['role']
+    elif 'turn_role' in value:
         if value['turn_role'] not in {'task_update', 'solution_attempt', 'support_request', 'other'}:
             raise ValueError('Invalid understanding turn role')
         result['turn_role'] = value['turn_role']
