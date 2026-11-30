@@ -1575,6 +1575,14 @@ rectangle's actual boundary through data-math-*; they cannot keep stale literal
 coordinates when its dimensions are evaluated.
 For paired quantity axes, derive every marker from its numeric value through
 data-axis-range/source/value; correspondence guides read those final markers.
+Linked quantity axes MUST declare their shared calibration: give the source
+axis data-axis-range, and the dependent axis data-axis-calibration="source_id"
+plus data-axis-pairs="source_value target_value;source_value target_value".
+Use two known corresponding pairs (including the origin for a proportional
+relationship). The dependent range is derived from these pairs, never chosen
+independently. Both axes use corresponding start/end positions. A larger
+internal range does not reveal an answer: only given values receive printed
+labels. Bind connector endpoints with data-math-* to the final tick coordinates.
 An unknown marker may use a known corresponding time coordinate, not a guessed
 distance answer or a separately estimated horizontal position.
 Before drawing a quantitative segment, decide which quantity its length

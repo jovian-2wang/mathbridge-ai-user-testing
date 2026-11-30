@@ -246,6 +246,42 @@ class SceneContractTests(unittest.TestCase):
         root,_=self.render(svg);jump=root.find('.//*[@id="jump"]')
         self.assertEqual(tuple(float(jump.get(k)) for k in ('x1','y1','x2','y2')),(160,80,160,160))
 
+    def test_linked_axes_share_calibration_before_members_and_guides(self):
+        # Different units, nonzero origins and a derived axis declared first.
+        for low,high,pairs,value,expected in [
+            (0,3,'0 0;2 60',60,2/3),
+            (-4,8,'-2 7;4 25',16,5/12),
+            (0,10,'0 32;5 41',41,.5),
+        ]:
+            with self.subTest(pairs=pairs):
+                svg=drawing('<g id="object" data-scene-object="fixed">'
+                    '<line id="output" x1="80" y1="240" x2="560" y2="240" '
+                    f'data-axis-range="0 1" data-axis-calibration="input" data-axis-pairs="{pairs}"/>'
+                    '<line id="input" x1="80" y1="120" x2="560" y2="120" '
+                    f'data-axis-range="{low} {high}"/>'
+                    '<line id="mark" x1="81" y1="230" x2="81" y2="250" '
+                    f'data-axis-source="output" data-axis-value="{value}"/>'
+                    '<line id="connector" x1="90" y1="130" x2="90" y2="230" '
+                    'data-math-x1="mark.x1" data-math-x2="mark.x1"/></g>')
+                root,_=self.render(svg)
+                for key in ('mark','connector'):
+                    node=root.find('.//*[@id="'+key+'"]')
+                    self.assertAlmostEqual(float(node.get('x1')),80+480*expected)
+                    self.assertAlmostEqual(float(node.get('x2')),80+480*expected)
+
+    def test_axis_calibration_rejects_missing_cyclic_and_degenerate_sources(self):
+        for source,pairs,reverse in [('missing','0 0;2 60',False),
+                                     ('a','0 0;2 60',True),
+                                     ('a','1 2;1 4',False),
+                                     ('a','0 0;2 nan',False)]:
+            with self.subTest(source=source,pairs=pairs,reverse=reverse):
+                svg=drawing('<g id="object" data-scene-object="fixed">'
+                    '<line id="a" x1="80" y1="120" x2="560" y2="120" data-axis-range="0 3" '
+                    +('data-axis-calibration="b" data-axis-pairs="0 0;60 2"' if reverse else '')+'/>'
+                    '<line id="b" x1="80" y1="240" x2="560" y2="240" '
+                    f'data-axis-calibration="{source}" data-axis-pairs="{pairs}"/></g>')
+                with self.assertRaises(ValueError):lower_scene(svg,{'version':2},[])
+
     def test_axis_unknown_relation_is_not_guessed_from_caption(self):
         svg=drawing('<g id="object" data-scene-object="fixed"><line id="axis" x1="80" y1="240" x2="580" y2="240" data-axis-range="-5 5"/>'
                     '<line id="jump" x1="100" y1="140" x2="355" y2="140" data-axis-source="axis" data-axis-from="missing" data-axis-delta="5"/></g>')

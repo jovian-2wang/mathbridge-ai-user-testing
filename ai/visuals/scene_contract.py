@@ -717,11 +717,34 @@ def lower_scene(svg, value, descriptors):
                 raise ValueError('conflicting numeric displacement relation')
             node.set(attr,value)
     specs=[d for d in specs if d.get('kind')!='axis_displacement']
-    numeric_axes={identity(n):n for n in root.iter() if n.get('data-axis-range') is not None}
-    for axis_id,axis in numeric_axes.items():
-        limits=list(map(float,axis.get('data-axis-range').split()))
+    numeric_axes={identity(n):n for n in root.iter()
+                  if n.get('data-axis-range') is not None or n.get('data-axis-calibration') is not None}
+    # Corresponding quantity axes share one affine calibration. Resolve this
+    # numeric relationship before either axis projects its members; an authored
+    # endpoint range on a dependent axis is only a seed, not a second authority.
+    calibrated=set();calibrating=set()
+    def calibrate(key):
+        if key in calibrated:return
+        if key in calibrating:raise ValueError('cyclic axis calibration')
+        axis=numeric_axes[key];source=axis.get('data-axis-calibration')
+        if source is not None:
+            if source not in numeric_axes or object_of(axis) is not object_of(numeric_axes[source]):
+                raise ValueError('axis calibration needs a source in the same scene object')
+            calibrating.add(key);calibrate(source)
+            pairs=[list(map(float,p.split())) for p in axis.get('data-axis-pairs','').split(';')]
+            if len(pairs)!=2 or any(len(p)!=2 for p in pairs) or not all(math.isfinite(v) for p in pairs for v in p):
+                raise ValueError('axis calibration needs two finite corresponding pairs')
+            (a,b),(c,d)=pairs
+            if c==a or (d-b)/(c-a)<=0:raise ValueError('axis calibration needs an increasing affine relation')
+            limits=list(map(float,numeric_axes[source].get('data-axis-range').split()))
+            derived=[b+(v-a)*(d-b)/(c-a) for v in limits]
+            axis.set('data-axis-range',' '.join(f'{v:.12g}' for v in derived))
+            calibrating.remove(key)
+        limits=list(map(float,axis.get('data-axis-range','').split()))
         if tag(axis)!='line' or len(limits)!=2 or not all(math.isfinite(v) for v in limits) or limits[1]<=limits[0]:
             raise ValueError('axis needs two increasing endpoint values')
+        calibrated.add(key)
+    for axis_id in numeric_axes:calibrate(axis_id)
     for d in specs:
         if d.get('kind')!='number_line_ticks' or d.get('target_id') not in numeric_axes:continue
         for tick in d.get('ticks',[]):
