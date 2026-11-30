@@ -47,6 +47,11 @@ def test_source_task_support_retains_its_existing_boundary():
 def test_latest_explanation_keeps_its_question_and_new_task_excludes_it():
     last_reply = 'A longer conceptual explanation. ' * 70 + 'Which two quantities stay equal?'
     old_plan = {'approach': 'Compare by subtracting', 'next_step': 'Find the difference'}
+    old_plan['mathematical_basis'] = {
+        'relationship': 'The unmatched amount is the difference after equal portions are removed.',
+        'required_conditions': ['The quantities use the same unit.'],
+        'support': ['The supplied quantities share a unit.'],
+    }
     latest_plan = {'approach': 'Match equal portions', 'next_step': 'Identify the equal portions'}
     history = [dict(role='user', content='Current task', turn_type='new_problem'),
                dict(role='assistant', content='Earlier difference method.',
@@ -154,6 +159,10 @@ def test_teaching_plan_persists_with_task_and_reaches_same_call():
     prior = understanding()
     prior['teaching_plan'] = dict(learner_need='Understand a comparison', prior_approach='',
                                   approach='Subtract the magnitudes', next_step='Write the subtraction')
+    prior['teaching_plan']['mathematical_basis'] = {
+        'relationship': 'Subtracting the common amount leaves the unmatched amount.',
+        'required_conditions': ['A shared unit'], 'support': ['The problem uses one unit'],
+    }
     history = [dict(role='assistant', problem_understanding=prior, understanding_problem='task')]
     saved = understanding_from_history(history, 'task')
     current = understanding()
@@ -165,6 +174,7 @@ def test_teaching_plan_persists_with_task_and_reaches_same_call():
     }
     payload, messages = call(response(current), {'previous_problem_understanding': saved, 'same_problem_followup': True})
     assert prior['teaching_plan']['next_step'] in messages[0].content
+    assert prior['teaching_plan']['mathematical_basis']['relationship'] in messages[0].content
     assert payload['problem_understanding']['teaching_plan'] == current['teaching_plan']
     assert understanding_from_history(history + [dict(role='user', turn_type='new_problem')], 'task') is None
 
@@ -302,3 +312,16 @@ def test_first_work_after_referent_clarification_keeps_specific_error_feedback()
         curriculum_answer_text='My calculation is wrong.')
     assert payload['free_grade_outcome'] != 'clarify'
     assert 'part size' in payload['answer']
+
+
+@pytest.mark.parametrize('basis', [
+    {'relationship': '', 'required_conditions': [], 'support': []},
+    {'relationship': 'A mathematical relation', 'required_conditions': None, 'support': []},
+    {'relationship': 'A mathematical relation', 'required_conditions': [], 'support': ['']},
+])
+def test_teaching_basis_is_structured_evidence_not_an_approach_label(basis):
+    state = understanding()
+    state['teaching_plan'] = dict(learner_need='Help', prior_approach='', approach='Explain',
+                                  next_step='Identify a quantity', mathematical_basis=basis)
+    with pytest.raises(ValueError, match='mathematical teaching basis'):
+        normalize_understanding(state)

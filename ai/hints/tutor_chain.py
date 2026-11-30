@@ -90,15 +90,16 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
   whole bilingual reply in a single language field. The language mode selects
   which fields to fill; its whole-message English/Spanish/Chinese text template
   does NOT apply inside this structured object.
-- explanation: first teach the relevant mathematical definition, then the
+- explanation: on introducing a concept, teach the relevant mathematical definition, then the
   applicable formula or rule and what its symbols/units mean. Use short
   paragraphs (separate the formula with a blank line if useful), then connect
   this meaning to the current scene. Reading order alone is not a definition.
   Do not introduce another numbered example, story or analogy in explanation;
   all example prose belongs to visual_output.example.text and its owned scene.
   When textbook reference DATA is supplied, select the reference that actually
-  fits the current learning goal and use its definition, formula/rule, symbols
-  and conditions in BOTH answer and visual_output.matched_hint. Do not replace
+  fits the current learning goal. Its definition, formula/rule, symbols and
+  conditions constrain correctness in BOTH answer and visual_output.matched_hint;
+  follow-ups include only the content needed by the current teaching_plan. Do not replace
   this mathematical content with a description of the picture. A rule-only
   reference needs no invented formula. Explain only the relevant formula, not
   the whole candidate list. Set the top-level JSON field formula_reference_id
@@ -133,11 +134,10 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
   Its translations
   must ask the same task. Do not put questions or learner instructions in the
   explanation or example fields. Do not reveal a protected answer.
-- On a repeated explanation or redraw, explain the new view or the learner's
-  specific difficulty and connect it to the same mathematical rule. A previous
-  display is not evidence the learner understood it. Briefly restate the rule
-  when the learner is confused; omit a definition only when understanding is
-  supported by their work. Do not mechanically repeat a whole lesson.
+- On a follow-up, render the current teaching_plan; do not independently restart
+  the definition/formula/symbol sequence. An earlier display is not proof of
+  understanding, but confusion is not a requirement to repeat that display.
+  The plan's mathematical_basis and next_step decide what explanation is needed.
 - visual_output.matched_hint uses the SAME object structure and response
   languages. For the first explanation, supply nonempty explanation/question
   and one concrete visual_output.example.text; the runtime assembles all three
@@ -1229,13 +1229,9 @@ def _build_messages(
             "\n\nACTIVE-PROBLEM FOLLOW-UP GUIDANCE:\n"
             "Read the latest learner message together with the prior Tutor replies "
             "listed below. They include the first response, whether or not that "
-            "turn was marked as a hint. If the learner offers "
-            "an answer or reasoning, respond to that attempt. If they ask for "
-            "another explanation, choose a suitable approach that is materially "
-            "different from the earlier explanation when one fits. If they only "
-            "say they are confused, identify the unclear step and make it smaller "
-            "or simpler; a method change is optional when it would not help. Do "
-            "not mechanically repeat the earlier explanation. For a request for "
+            "turn was marked as a hint. The shared problem_understanding and its "
+            "teaching_plan own the response to this evidence; this history block "
+            "does not select another teaching method. For a request for "
             "help on an unsolved problem, give a hint or next step without stating "
             "the final answer or completing the solution. Preserve the current "
             "problem and follow any reviewed task workflow.\n"
@@ -1253,18 +1249,10 @@ def _build_messages(
         system += (
             "\n\nFREE HINT RESPONSE RULES (take precedence over generic method-variety advice):\n"
             "Interpret the latest learner message in the active problem context. "
-            "A why/how question about the preceding explanation asks for its rationale: "
-            "stay with that approach, explain why its step works in simpler terms, "
-            "and leave one small step for the learner. Do not switch methods merely "
-            "because the message is short. The same-problem Tutor replies supplied "
+            "Use the shared teaching_plan's adaptation and mathematical_basis; do not "
+            "make a second pedagogy decision from the wording of the latest message. "
+            "The same-problem Tutor replies supplied "
             "above are newest first, so the first is the immediate explanation. "
-            "When the learner explicitly asks for another method, or says the "
-            "explanation was not understood without asking about a particular step, "
-            "choose a materially different suitable conceptual approach using the "
-            "supplied approach history. Changing only wording, objects or arithmetic "
-            "multiples is not a different approach. Do not follow a fixed method "
-            "cycle; if no suitable alternative exists, make the difficult step "
-            "more concrete rather than inventing invalid mathematics. "
             "For a new problem, prefer a suitable approach not used on earlier "
             "problems; carry over methods only, never their numbers or answers. "
             "On an unsolved help turn, do not state the target answer, final "
@@ -2761,6 +2749,10 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
             "request": {**string, "enum": [""]} if unresolved_goal else {**string, "minLength": 1},
             "clarification": clarification_schemas[clarification_kind] if clarification_kind else {"type": "null"},
             "teaching_plan": {"type": "null"} if route == "clarify" else optional(obj({
+                "mathematical_basis": obj({
+                    "relationship": {**string, "minLength": 1},
+                    "required_conditions": strings, "support": strings,
+                }),
                 "adaptation": obj({
                     "mode": {**string, "enum": ['introduce', 'explain_reason', 'reduce_step',
                                                    'change_method', 'respond_to_attempt', 'continue']},

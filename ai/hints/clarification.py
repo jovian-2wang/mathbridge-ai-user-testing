@@ -105,6 +105,16 @@ For a ready instructional turn, write teaching_plan before generating the
 explanation: learner_need, prior_approach, approach, next_step. Use short concrete
 descriptions, not hidden reasoning. Read the previous understanding's plan AND
 the latest COMPLETE Tutor reply, especially its final learner question.
+Record mathematical_basis first: relationship is the mathematical identity,
+construction or inference actually used (including its justification, not a
+method name); required_conditions are what makes it valid; support identifies
+the supplied facts or applicable mathematical rule establishing those conditions.
+Every part of the explanation and example must use this supported basis. Do not
+assume an unstated special case, extra geometric property, or altered givens to
+make a construction work. A simpler illustrative object is not evidence that the
+original object has those properties. Compare this basis with ALL stored prior
+bases, including justifications already mentioned with a formula. A new image or
+elaborating that same justification is not a new mathematical method.
 First write adaptation: mode, previous_step, mathematical_change. Mode is
 introduce, explain_reason, reduce_step, change_method, respond_to_attempt, or
 continue. previous_step records the action the learner was LAST asked to do,
@@ -143,6 +153,12 @@ Do not claim a specific misconception from 'I do not understand' alone.
 The explanation and matched_hint must enact this ONE plan and next_step, using
 the existing visual pipeline unchanged; a new picture alone is not a new
 explanation. The plan is null during clarification or a completion acknowledgment.
+This plan is the sole owner of follow-up pedagogy. Layout instructions determine
+where text appears; they must not independently select a method, restart a lesson,
+or demand a definition/formula that this turn does not need. When no different
+supported argument fits, say plainly that you will break the difficult step down
+instead, use reduce_step, and ask a prerequisite distinct from the unanswered
+calculation. Do not call that fallback a different method.
 
 CLARIFICATION CHOICES ARE MEANINGS, NOT DRAFT LABELS:
 For kind=goal, write context as a short localized statement of the learner's
@@ -296,6 +312,14 @@ def normalize_understanding(value, response_language=None):
                     or any(not isinstance(adaptation.get(key), str)
                            for key in ('previous_step', 'mathematical_change'))):
                 raise ValueError('Invalid teaching adaptation')
+        if plan is not None and 'mathematical_basis' in plan:
+            basis = plan['mathematical_basis']
+            if (not isinstance(basis, dict) or not isinstance(basis.get('relationship'), str)
+                    or not basis['relationship'].strip()
+                    or any(not isinstance(basis.get(key), list)
+                           or any(not isinstance(s, str) or not s.strip() for s in basis[key])
+                           for key in ('required_conditions', 'support'))):
+                raise ValueError('Invalid mathematical teaching basis')
         if plan is not None and plan.get('next_focus') is not None:
             focus = plan['next_focus']
             if (not isinstance(focus, dict) or focus.get('kind') not in {'step', 'part'}

@@ -4168,6 +4168,8 @@ def _teaching_approach_history(
             if isinstance(plan, dict):
                 used_plan = {key: plan[key] for key in ("approach", "next_step")
                              if isinstance(plan.get(key), str) and plan[key].strip()}
+                if isinstance(plan.get("mathematical_basis"), dict):
+                    used_plan["mathematical_basis"] = plan["mathematical_basis"]
                 if used_plan and used_plan not in grouped["same_problem_teaching_plans"]:
                     grouped["same_problem_teaching_plans"].append(used_plan)
             if not grouped.get("previous_formula"):
