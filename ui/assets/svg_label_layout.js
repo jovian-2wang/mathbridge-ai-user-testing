@@ -116,10 +116,19 @@
           if(l.kind==='edge') {
             const a=anchors[0],v=sub(anchors[1],a),old=sub(original[1],original[0]),oldU=norm(old),u=norm(v),n={x:-u.y,y:u.x};
             const t=Math.max(0,Math.min(1,dot(sub(origin,original[0]),old)/dot(old,old))),anchor=add(a,{x:t*v.x,y:t*v.y});
-            const d=cross(oldU,sub(origin,original[0])),side=d<0?-1:1;
+            const d=cross(oldU,sub(origin,original[0]));
             preferred=add(anchor,{x:n.x*d,y:n.y*d});
-            valid=c=>Math.abs(dot(sub(center(c),anchor),u))<1e-5&&side*dot(sub(center(c),anchor),n)>=-1e-5;
-            options=[0,.5,1,1.5,2,3,4,6,8].map(k=>add(preferred,{x:n.x*side*k*unit,y:n.y*side*k*unit}));
+            // The edge owns the projected anchor, not the authored side or a
+            // finite offset ring. Solve along its normal using actual obstacle
+            // extents; a changed solid can occupy the original label side.
+            valid=c=>Math.abs(dot(sub(center(c),anchor),u))<1e-5;
+            const offsets=new Set([d,0]);
+            const frontier=(r,g)=>{const mid=dot(sub(center(r),anchor),n),
+              extent=(Math.abs(n.x)*(r.w+b.w)+Math.abs(n.y)*(r.h+b.h))/2+g;
+              offsets.add(mid-extent);offsets.add(mid+extent);};
+            for(const o of obs)frontier(o.b,o.gap+1);
+            for(const r of otherLabelBounds)frontier(r,3);
+            options=[...offsets].map(k=>add(anchor,{x:n.x*k,y:n.y*k}));
           }
           if(l.kind==='angle') {
             const vertex=anchors[1],u=norm(sub(anchors[0],vertex)),v=norm(sub(anchors[2],vertex)),sign=cross(u,v)>0?1:-1;

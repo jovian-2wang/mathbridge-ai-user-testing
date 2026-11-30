@@ -3,6 +3,19 @@ import pytest
 from xml.etree import ElementTree as ET
 from ai.visuals.fraction_geometry import repair_fraction_circle,NS,WEDGE
 
+@pytest.mark.parametrize('n,d',[(1,4),(3,4),(2,5)])
+def test_explicit_center_closure_has_the_same_sector_ownership(n,d):
+    source='<g xmlns="http://www.w3.org/2000/svg"><path d="M13 27 L13 7 A20 20 0 0 1 13 47{close} Z" fill="gold" stroke="brown"/></g>'
+    spec=dict(numerator=n,denominator=d,cx=13,cy=27,r=20,fill='gold')
+    implicit=ET.fromstring(source.format(close=''))
+    explicit=ET.fromstring(source.format(close=' L13 27'))
+    repair_fraction_circle(implicit,spec);repair_fraction_circle(explicit,spec)
+    assert ET.tostring(explicit)==ET.tostring(implicit)
+    bad=ET.fromstring(source.format(close=' L14 27'));before=ET.tostring(bad)
+    with pytest.raises(ValueError,match='unsupported sector'):
+        repair_fraction_circle(bad,spec)
+    assert ET.tostring(bad)==before
+
 @pytest.mark.parametrize('n,d',[(1,3),(2,3),(2,7),(5,7),(7,11),(11,13)])
 @pytest.mark.parametrize('direction',[0,1])
 def test_combined_arc_uses_actual_fraction_and_preserves_scene(n,d,direction):

@@ -1,0 +1,68 @@
+{
+  "show_visual": true,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"pizza_r=72\"><rect id=\"background\" x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#FFF8E7\"/><g id=\"heading\" data-label-kind=\"fixed\"><text x=\"360\" y=\"28\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"20\" fill=\"#333\" data-label-kind=\"fixed\">Same-sized pizza wholes</text></g><g id=\"pizza1_scene\" data-scene-object=\"translate\"><g id=\"pizza1_fraction\"><path id=\"pizza1_shaded\" d=\"M180 190 L180 118 A72 72 0 0 0 180 262 Z\" fill=\"#F6C453\"/><path id=\"pizza1_unshaded\" d=\"M180 190 L180 262 A72 72 0 0 0 180 118 Z\" fill=\"#FFF1C7\"/><line id=\"pizza1_divider\" x1=\"180\" y1=\"118\" x2=\"180\" y2=\"262\" stroke=\"#8B5E34\" stroke-width=\"2\"/></g><circle id=\"pizza1_crust\" cx=\"180\" cy=\"190\" r=\"72\" fill=\"none\" stroke=\"#C96F32\" stroke-width=\"8\"/><g id=\"pizza1_toppings\" fill=\"#D94B3D\"><circle cx=\"155\" cy=\"165\" r=\"5\"/><circle cx=\"205\" cy=\"215\" r=\"5\"/></g><text x=\"180\" y=\"292\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"18\" fill=\"#333\" data-label-kind=\"outside\" data-label-owner=\"pizza1_fraction\">1/2</text></g><g id=\"pizza2_scene\" data-scene-object=\"translate\"><g id=\"pizza2_fraction\"><path id=\"pizza2_shaded\" d=\"M540 190 L540 118 A72 72 0 0 0 468 190 Z\" fill=\"#F6C453\"/><path id=\"pizza2_unshaded\" d=\"M540 190 L468 190 A72 72 0 0 0 540 262 L540 190 Z\" fill=\"#FFF1C7\"/><line id=\"pizza2_vline\" x1=\"540\" y1=\"118\" x2=\"540\" y2=\"262\" stroke=\"#8B5E34\" stroke-width=\"2\"/><line id=\"pizza2_hline\" x1=\"468\" y1=\"190\" x2=\"612\" y2=\"190\" stroke=\"#8B5E34\" stroke-width=\"2\"/></g><circle id=\"pizza2_crust\" cx=\"540\" cy=\"190\" r=\"72\" fill=\"none\" stroke=\"#C96F32\" stroke-width=\"8\"/><g id=\"pizza2_toppings\" fill=\"#D94B3D\"><circle cx=\"515\" cy=\"165\" r=\"5\"/><circle cx=\"565\" cy=\"215\" r=\"5\"/></g><text x=\"540\" y=\"292\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"18\" fill=\"#333\" data-label-kind=\"outside\" data-label-owner=\"pizza2_fraction\">1/4</text></g><text x=\"180\" y=\"335\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"14\" fill=\"#555\" data-label-kind=\"outside\" data-label-owner=\"pizza1_scene\">one whole</text><text x=\"540\" y=\"335\" text-anchor=\"middle\" font-family=\"Arial\" font-size=\"14\" fill=\"#555\" data-label-kind=\"outside\" data-label-owner=\"pizza2_scene\">one whole</text></svg>",
+  "scene_layout": {
+    "version": 2
+  },
+  "context": {
+    "source": "saved_interest",
+    "value": "Food / Cooking",
+    "reason": "A pizza is a natural same-sized whole for showing fractional parts of food."
+  },
+  "scene_subjects": [
+    {
+      "scope": "current_problem",
+      "activity": "A person cuts two same-sized pizzas into equal slices and serves some of the slices.",
+      "name": "two same-sized pizzas",
+      "recognition": {
+        "similar_object": "round cakes",
+        "structural_difference": "Each pizza has a visible crust, triangular cut lines meeting at the center, and small topping shapes on its surface.",
+        "structure_ids": [
+          "pizza1_crust",
+          "pizza1_toppings",
+          "pizza2_crust",
+          "pizza2_toppings"
+        ]
+      },
+      "features": [
+        "round crust",
+        "center-cut slices",
+        "small topping shapes",
+        "same-sized circular surfaces"
+      ]
+    }
+  ],
+  "example": {
+    "scope": "current_problem",
+    "text": {
+      "en": "Think of each pizza as one same-sized whole. The first pizza shows 1/2 shaded, and the second pizza shows 1/4 shaded. To add them, use equal-sized parts first: rewrite the half in fourths, then combine the counts of fourths.",
+      "es": "",
+      "zh": ""
+    }
+  },
+  "local_geometry": [
+    {
+      "kind": "fraction_circle",
+      "target_id": "pizza1_fraction",
+      "numerator": 1,
+      "denominator": 2,
+      "fill": "#F6C453",
+      "comparison_id": null,
+      "cx": 180,
+      "cy": 190,
+      "r": 72
+    },
+    {
+      "kind": "fraction_circle",
+      "target_id": "pizza2_fraction",
+      "numerator": 1,
+      "denominator": 4,
+      "fill": "#F6C453",
+      "comparison_id": null,
+      "cx": 540,
+      "cy": 190,
+      "r": 72
+    }
+  ],
+  "reference_transforms": null
+}

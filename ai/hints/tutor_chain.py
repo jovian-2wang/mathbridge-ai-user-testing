@@ -110,7 +110,14 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
   the requested language codes. Each value is a short meaning for THIS problem,
   including its given value and localized unit if known, or what the unknown
   measures. For a factor explain what it changes and what stays equal. The app
-  displays these readings with the equation in both answer and matched_hint;
+  uses the exact selected formula's variable convention: bind the numerical
+  magnitude in that convention, keeping a quantity and its unit separate.
+  If the formula already applies a unit/scale conversion, do not apply it
+  again in the variable's value. A percent-number variable in p/100 is the
+  number before the percent sign; a proportional-rate variable is the fraction
+  of the whole. Carry this same convention into explanation, caption and the
+  learner's requested substitution, without revealing the computed answer.
+  The app displays these readings with the equation in both answer and matched_hint;
   use the explanation for the concept and the example for how the rule works.
   Tie the final question to the same quantity visible in the picture.
   A general formula is instructional knowledge, not the student's computed

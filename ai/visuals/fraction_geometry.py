@@ -8,6 +8,9 @@ NS = '{http://www.w3.org/2000/svg}'
 NUMBER = r'([-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?)'
 WEDGE = re.compile(r'[\s,]*'.join(['[Mm]',NUMBER,NUMBER,'[Ll]',NUMBER,NUMBER,
                                 '[Aa]',NUMBER,NUMBER,NUMBER,'([01])','([01])',NUMBER,NUMBER,'[zZ]']))
+EXPLICIT_CLOSED_WEDGE = re.compile(r'[\s,]*'.join(['M',NUMBER,NUMBER,'L',NUMBER,NUMBER,
+                                'A',NUMBER,NUMBER,NUMBER,'([01])','([01])',NUMBER,NUMBER,
+                                'L',NUMBER,NUMBER,'[zZ]']))
 
 
 def repair_fraction_circle(target, spec):
@@ -34,7 +37,18 @@ def repair_fraction_circle(target, spec):
     tolerance=max(.02,radius*.003)
     sectors=[]
     for e in paths:
-        match=WEDGE.fullmatch(e.get('d','').strip())
+        path=e.get('d','').strip()
+        match=WEDGE.fullmatch(path)
+        if not match:
+            # An explicit final line to the move point is the same closure as
+            # Z. Resolve that equivalence before checking the sector relation;
+            # a line to any other point is still unrelated authored geometry.
+            closed=EXPLICIT_CLOSED_WEDGE.fullmatch(path)
+            if closed:
+                values=list(map(float,closed.groups()))
+                if values[-2:]==values[:2]:
+                    path=re.sub(r'L[\s,]*'+NUMBER+r'[\s,]*'+NUMBER+r'[\s,]*[zZ]$', 'Z', path)
+                    match=WEDGE.fullmatch(path)
         # Relative path commands need their own coordinate resolution; do not
         # reinterpret them as absolute geometry.
         if not match or re.search('[mla]',e.get('d','')):

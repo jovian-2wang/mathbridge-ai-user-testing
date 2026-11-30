@@ -19,6 +19,66 @@ def tag(node):
     return node.tag.rsplit('}', 1)[-1]
 
 
+def _prism_authored_members(target, spec, root):
+    """Resolve an already declared extrusion by incidence, never by node names.
+
+    A complete prism sometimes arrives with its derived faces authored too.
+    Only a unique footprint whose other faces are exact downward extrusions
+    may transfer those members to the existing constructor. Unrelated shapes
+    and referenced derived identities cannot be silently replaced.
+    """
+    from ai.visuals.geometry_handoff import shape_vertices
+    polygons=[n for n in target if tag(n)=='polygon']
+    height=float(spec.get('height',0))
+    if not math.isfinite(height) or height<=0:return None,[]
+    if any(n.get('transform') or any(k.startswith('data-math-') for k in n.attrib)
+           for n in polygons):return None,[]
+    points={n:shape_vertices(n) for n in polygons}
+    def same(a,b):
+        return len(a)==len(b)==4 and all(any(math.dist(p,q)<1e-6 for q in b) for p in a)
+    candidates=[]
+    for base,vertices in points.items():
+        if len(vertices)!=4:continue
+        edges=list(zip(vertices,vertices[1:]+vertices[:1]))
+        faces=[[a,b,(b[0],b[1]+height),(a[0],a[1]+height)] for a,b in edges if abs(a[0]-b[0])>1e-6]
+        others=[n for n in polygons if n is not base]
+        if others and all(any(same(points[n],f) for f in faces) for n in others):candidates.append((base,others,edges))
+    if len(candidates)!=1:return None,[]
+    base,derived,edges=candidates[0]
+    def cross(a,b,c):return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
+    vertices=points[base]
+    envelope=sorted(set(vertices+[(x,y+height) for x,y in vertices]))
+    chains=[]
+    for order in (envelope,list(reversed(envelope))):
+        chain=[]
+        for point in order:
+            while len(chain)>1 and cross(chain[-2],chain[-1],point)<=0:chain.pop()
+            chain.append(point)
+        chains.append(chain[:-1])
+    hull=chains[0]+chains[1]
+    lines=[n for n in target if tag(n)=='line']
+    grid=spec.get('top_grid') or {}
+    expected=sum(int(grid.get(k,1))-1 for k in ('along_first_edge','along_second_edge'))
+    expected+=len(derived)*(int(spec.get('count',1))-1)
+    if len(lines)!=expected:return None,[]
+    for line in lines:
+        if line.get('transform') or any(k.startswith('data-math-') for k in line.attrib):return None,[]
+        a=(float(line.get('x1')),float(line.get('y1')))
+        b=(float(line.get('x2')),float(line.get('y2')))
+        if math.dist(a,b)<1e-6 or any(cross(c,d,p)<-1e-6 for p in (a,b) for c,d in zip(hull,hull[1:]+hull[:1])):return None,[]
+        if not any(abs((b[0]-a[0])*(d[1]-c[1])-(b[1]-a[1])*(d[0]-c[0]))<1e-6 for c,d in edges):return None,[]
+    derived+=lines
+    lost={n.get('id') for n in derived if n.get('id')}
+    for node in root.iter():
+        if node in derived:continue
+        for key,value in node.attrib.items():
+            if key in {'data-label-owner','data-grid-source','data-dimension-source'} and value in lost:
+                raise ValueError('derived prism member has a separately referenced identity')
+            if key.startswith('data-math-') and any(re.search(r'(?<![\w-])'+re.escape(i)+r'\.',value) for i in lost):
+                raise ValueError('derived prism member has a separately referenced identity')
+    return base,derived
+
+
 def axis_path(node):
     """An open authored Bezier guide, with endpoints separate from controls."""
     raw=node.get('d','');pattern=r'[MLQC]|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?'
@@ -612,6 +672,11 @@ def lower_scene(svg, value, descriptors):
         if tag(target)=='polygon':boundary=target
         elif tag(target)=='g':
             boundaries=[n for n in target if tag(n)=='polygon']
+            if len(boundaries)>1 and d.get('kind')=='prism_layers':
+                boundary,derived=_prism_authored_members(target,d,root)
+                if boundary is not None:
+                    for member in derived:target.remove(member)
+                    boundaries=[boundary]
             if len(boundaries)!=1:raise ValueError('construction needs one explicit boundary')
             boundary=boundaries[0]
         else:raise ValueError('construction target must identify its boundary')

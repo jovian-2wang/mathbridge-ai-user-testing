@@ -8,6 +8,37 @@ from xml.etree import ElementTree as ET
 from ai.visuals.visual_planner import _clean_svg, validate_visual_candidate
 
 
+def test_captured_prism_transfers_exact_extruded_faces_to_one_constructor():
+    from ai.hints.tutor_chain import _normalize_tutor_visual_candidate
+    payload=json.loads((Path(__file__).parent/'fixtures/interest_prism_owned_faces_live.json').read_text())
+    with patch('ai.visuals.visual_planner.record_svg_stages'):
+        result=validate_visual_candidate(_normalize_tutor_visual_candidate(payload))
+    assert result['needs_visual'],result
+    root=ET.fromstring(result['visual_data']['svg'])
+    assert len(root.findall('.//{*}polygon'))==3
+    assert len(root.find('.//*[@data-layer-grid="true"]').findall('{*}line'))==5
+    assert len(root.find('.//*[@data-layer-sides="true"]').findall('{*}line'))==2
+    assert root.find('.//*[@id="top_face"]').get('points')=='210,105 440,105 515,147 285,147'
+    assert root.find('.//*[@id="front_face"]') is None
+    assert root.find('.//*[@id="heading"]') is not None
+    bad={**payload,'svg':payload['svg'].replace('data-label-owner="top_face"','data-label-owner="front_face"')}
+    with patch('ai.visuals.visual_planner.record_svg_stages'):
+        rejected=validate_visual_candidate(_normalize_tutor_visual_candidate(bad))
+    assert not rejected['needs_visual']
+
+
+def test_captured_explicit_sector_closure_keeps_pizza_structure():
+    from ai.hints.tutor_chain import _normalize_tutor_visual_candidate
+    payload=json.loads((Path(__file__).parent/'fixtures/interest_explicit_sector_closure_live.json').read_text())
+    with patch('ai.visuals.visual_planner.record_svg_stages'):
+        result=validate_visual_candidate(_normalize_tutor_visual_candidate(payload))
+    assert result['needs_visual'],result
+    root=ET.fromstring(result['visual_data']['svg'])
+    assert root.find('.//*[@id="pizza2_unshaded"]').get('d').endswith(' Z')
+    assert root.find('.//*[@id="pizza1_crust"]').get('r')=='72'
+    assert len(root.find('.//*[@id="pizza2_toppings"]'))==2
+
+
 def test_complete_canvas_missing_only_root_close_preserves_authored_cakes():
     from ai.visuals.visual_planner import normalize_svg_syntax
     payload=json.loads((Path(__file__).parent/'fixtures/interest_complete_root_live.json').read_text())

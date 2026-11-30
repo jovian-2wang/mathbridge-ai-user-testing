@@ -1,0 +1,56 @@
+{
+  "show_visual": true,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 720 360\" data-math-vars=\"x0=210;y0=105;topW=230;depthX=75;depthY=42;prismH=100\"><rect id=\"background\" x=\"0\" y=\"0\" width=\"720\" height=\"360\" fill=\"#F7FAFC\"/><g id=\"heading\" data-label-kind=\"fixed\"><text x=\"28\" y=\"35\" font-family=\"Arial\" font-size=\"22\" font-weight=\"bold\" fill=\"#203040\" data-label-kind=\"fixed\">Building-block rectangular prism</text><text x=\"28\" y=\"61\" font-family=\"Arial\" font-size=\"14\" fill=\"#405060\" data-label-kind=\"fixed\">The picture keeps the given dimensions visible.</text></g><g id=\"prism_body\" data-scene-object=\"translate\"><polygon id=\"top_face\" points=\"210,105 440,105 515,147 285,147\" fill=\"#8ED1FC\" stroke=\"#245B78\" stroke-width=\"3\"/><polygon id=\"front_face\" points=\"210,105 440,105 440,205 210,205\" fill=\"#63B3ED\" stroke=\"#245B78\" stroke-width=\"3\"/><polygon id=\"side_face\" points=\"440,105 515,147 515,247 440,205\" fill=\"#4299E1\" stroke=\"#245B78\" stroke-width=\"3\"/><line id=\"layer_line_front\" x1=\"210\" y1=\"155\" x2=\"440\" y2=\"155\" stroke=\"#245B78\" stroke-width=\"2\"/><line id=\"layer_line_side\" x1=\"440\" y1=\"155\" x2=\"515\" y2=\"197\" stroke=\"#245B78\" stroke-width=\"2\"/><line id=\"top_grid_1\" x1=\"267.5\" y1=\"105\" x2=\"342.5\" y2=\"147\" stroke=\"#245B78\" stroke-width=\"1.5\"/><line id=\"top_grid_2\" x1=\"325\" y1=\"105\" x2=\"400\" y2=\"147\" stroke=\"#245B78\" stroke-width=\"1.5\"/><line id=\"top_grid_3\" x1=\"382.5\" y1=\"105\" x2=\"457.5\" y2=\"147\" stroke=\"#245B78\" stroke-width=\"1.5\"/><line id=\"top_grid_depth_1\" x1=\"210\" y1=\"119\" x2=\"440\" y2=\"119\" stroke=\"#245B78\" stroke-width=\"1.5\"/><line id=\"top_grid_depth_2\" x1=\"210\" y1=\"133\" x2=\"440\" y2=\"133\" stroke=\"#245B78\" stroke-width=\"1.5\"/><text x=\"302\" y=\"92\" font-family=\"Arial\" font-size=\"18\" font-weight=\"bold\" fill=\"#17324D\" data-label-kind=\"edge\" data-label-owner=\"top_face\" data-label-vertices=\"0 1\">4 units long</text><text x=\"474\" y=\"132\" font-family=\"Arial\" font-size=\"17\" font-weight=\"bold\" fill=\"#17324D\" transform=\"rotate(29 474 132)\" data-label-kind=\"edge\" data-label-owner=\"top_face\" data-label-vertices=\"1 2\">3 units wide</text><text x=\"525\" y=\"190\" font-family=\"Arial\" font-size=\"17\" font-weight=\"bold\" fill=\"#17324D\" data-label-kind=\"outside\" data-label-owner=\"prism_body\">2 units high</text><text x=\"250\" y=\"285\" font-family=\"Arial\" font-size=\"17\" fill=\"#304050\" data-label-kind=\"outside\" data-label-owner=\"prism_body\">V = l \u00d7 w \u00d7 h</text></g></svg>",
+  "scene_layout": {
+    "version": 2
+  },
+  "context": {
+    "source": "saved_interest",
+    "value": "Building Things",
+    "reason": "Rectangular building blocks naturally model a rectangular prism while preserving all given dimensions."
+  },
+  "scene_subjects": [
+    {
+      "scope": "current_problem",
+      "activity": "A builder places rectangular building blocks into equal layers to make a solid block.",
+      "name": "stack of rectangular building blocks",
+      "recognition": {
+        "similar_object": "a flat rectangular board",
+        "structural_difference": "The building block stack has solid rectangular faces, visible depth, and equal layers joined into one three-dimensional solid.",
+        "structure_ids": [
+          "prism_body",
+          "top_face",
+          "front_face",
+          "side_face"
+        ]
+      },
+      "features": [
+        "solid rectangular faces",
+        "visible length, width, and height",
+        "two equal height layers",
+        "a top surface divided into 4 by 3 unit positions"
+      ]
+    }
+  ],
+  "example": {
+    "scope": "current_problem",
+    "text": {
+      "en": "For this building-block prism, one horizontal layer has a 4-unit length and a 3-unit width, so the base area is represented by 4 \u00d7 3 square units. The prism has 2 equal layers, so the volume relationship is V = (base area) \u00d7 height, or V = l \u00d7 w \u00d7 h. Leave the multiplication unfinished so you can calculate it.",
+      "es": "",
+      "zh": ""
+    }
+  },
+  "local_geometry": [
+    {
+      "kind": "prism_layers",
+      "target_id": "prism_body",
+      "count": 2,
+      "height": 100,
+      "top_grid": {
+        "along_first_edge": 4,
+        "along_second_edge": 3
+      }
+    }
+  ],
+  "reference_transforms": null
+}
