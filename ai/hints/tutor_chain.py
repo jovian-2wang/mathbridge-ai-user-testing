@@ -2306,7 +2306,13 @@ def _parse_json_response(raw_content: Any, response_language: str | None = None,
               and _already_matches_language_mode(sections, response_language)):
             free_turn["retry_text"] = sections.strip()
     understanding = normalize_understanding(parsed.get("problem_understanding"))
-    clarification = normalize_clarification(parsed.get("clarification"), normalize_language_preference(response_language))
+    # The new response has one owner for route and question. Root-level fields
+    # remain readable only for older saved responses/replays.
+    raw_understanding = parsed.get("problem_understanding") or {}
+    clarification = normalize_clarification(
+        raw_understanding.get("clarification", parsed.get("clarification")),
+        normalize_language_preference(response_language),
+    )
     clarified_request = parsed.get("clarified_request") if isinstance(parsed.get("clarified_request"), str) else None
     if understanding:
         if understanding["route"] == "clarify":
@@ -2669,20 +2675,27 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         "next_focus": optional(obj({"kind": {"type": "string", "enum": ["part", "step"]},
                                     "part": part_id, "asked_calculation": optional(string)})),
     })
+    clarification_schema = obj({"question": {**string, "minLength": 1},
+        "draft_options": {**array(ref('localized')), "minItems": 0, "maxItems": 3},
+        "options": {**array(obj({"goals": {**array(ref('localized')), "minItems": 1, "maxItems": 3}})),
+                    "minItems": 0, "maxItems": 3}})
+
+    def interpretation(route):
+        return obj({
+            "route": {"type": "string", "enum": [route]},
+            "topic": string, "goal": string, "known_facts": strings,
+            "basis": string,
+            "missing_information": strings if route == "clarify" else {**strings, "maxItems": 0},
+            "assumption": {**string, "minLength": 1} if route == "provisional" else {**string, "enum": [""]},
+            "request": {**string, "minLength": 1},
+            "clarification": clarification_schema if route == "clarify" else {"type": "null"},
+        })
+
     schema = obj({
         # Decide the student's meaning before committing tokens to a solution
         # or SVG. All fields still belong to the same existing Tutor call.
-        "problem_understanding": optional(obj({
-            "route": {"type": "string", "enum": ["confirmed", "provisional", "clarify"]},
-            "topic": string, "goal": string, "known_facts": strings,
-            "basis": string, "missing_information": strings, "assumption": string,
-            "request": string,
-        })),
-        "clarification": optional(obj({"question": string,
-            "draft_options": {**array(ref('localized')), "minItems": 0, "maxItems": 3}, "options": {
-            **array(obj({"goals": {**array(ref('localized')), "minItems": 1, "maxItems": 3}})),
-            "minItems": 0, "maxItems": 3}})),
-        "clarified_request": optional(string),
+        "problem_understanding": {"anyOf": [interpretation(route) for route in
+                                  ("confirmed", "provisional", "clarify")] + [{"type": "null"}]},
         "formula_reference_id": string,
         "formula_bindings": obj({key: optional(ref("localized")) for key in symbols}),
         # The chosen objects and SVG precede prose so the example describes

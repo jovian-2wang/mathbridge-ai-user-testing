@@ -123,6 +123,20 @@ def test_existing_relationship_call_receives_tentative_context_once():
 def test_topic_is_open_text_and_understanding_precedes_existing_visual_contract():
     props = tutor_chain._tutor_response_format()['json_schema']['schema']['properties']
     assert next(iter(props)) == 'problem_understanding'
-    schema = props['problem_understanding']['anyOf'][0]['properties']
-    assert schema['topic'] == {'type': 'string'}
-    assert schema['route']['enum'] == ['confirmed', 'provisional', 'clarify']
+    variants = props['problem_understanding']['anyOf'][:3]
+    for variant, route in zip(variants, ['confirmed', 'provisional', 'clarify']):
+        schema = variant['properties']
+        assert schema['topic'] == {'type': 'string'}
+        assert schema['route']['enum'] == [route]
+        if route != 'clarify':
+            assert schema['missing_information']['maxItems'] == 0
+            assert schema['clarification'] == {'type': 'null'}
+
+
+def test_clarification_question_and_route_have_a_single_owner():
+    state = understanding('clarify')
+    state['missing_information'] = ['The second length']
+    state['clarification'] = {'question': 'What is the other length?', 'options': [], 'draft_options': []}
+    payload, _ = call(response(state, clarification={'question': 'Stale question?', 'options': []}))
+    assert payload['answer'] == 'What is the other length?'
+    assert not payload['tutor_visual_output']['show_visual']

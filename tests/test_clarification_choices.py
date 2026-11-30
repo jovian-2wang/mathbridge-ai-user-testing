@@ -92,14 +92,14 @@ def test_choices_expire_after_reply_switch_task_or_switch_problem():
 
 def test_schema_uses_nullable_dynamic_choices_not_a_math_topic_enum():
     props = tutor_chain._tutor_response_format()['json_schema']['schema']['properties']
-    assert list(props)[:3] == ['problem_understanding', 'clarification', 'clarified_request']
-    choice = props['clarification']['anyOf'][0]
+    assert list(props)[0] == 'problem_understanding'
+    assert 'clarification' not in props and 'clarified_request' not in props
+    choice = props['problem_understanding']['anyOf'][2]['properties']['clarification']
     options = choice['properties']['options']
     goals = options['items']['properties']['goals']
     assert goals['items'] == {'$ref': '#/$defs/localized'}
     assert goals['minItems'] == 1
     assert options['minItems'] == 0 and options['maxItems'] == 3
-    assert props['clarified_request']['anyOf'][1] == {'type': 'null'}
 
 
 def test_alternative_intentions_become_separate_buttons_without_keyword_rules():
