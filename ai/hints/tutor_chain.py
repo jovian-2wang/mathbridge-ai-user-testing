@@ -2589,9 +2589,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         "example": {"anyOf":[
             obj({"scope":{"type":"string","enum":["none","current_problem"]},"text":ref("localized")}),
             obj({"scope":{"type":"string","enum":["teaching_example"]},
-                 "local_geometry":{**local_geometry_schema,"description":
-                    "Declare the example's mathematical construction before drawing it. "
-                    "Measured solids, fraction portions and counted layers use the same constructors as the original scene."},
+                 "local_geometry":local_geometry_schema,
                  "svg":{"type":"string","minLength":1},"text":ref("localized")}),
         ]},
         "matched_hint": ref("hint"),
