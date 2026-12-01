@@ -6919,16 +6919,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
                 "",
             )
 
-            if change_visual_request:
-                explicit_visual_fallback = plan_visual(
-                    user_text=visual_user_text,
-                    student_message=user_text,
-                    tutor_reply=answer,
-                    curriculum_context=free_visual_curriculum_context,
-                    hint_level=current_hint_level,
-                )
-            else:
-                explicit_visual_fallback = plan_deterministic_visual(
+            explicit_visual_fallback = plan_deterministic_visual(
                     problem_text=visual_user_text,
                     representation_hint=tutor_visual_representation,
                     tutor_reply=answer,
@@ -6957,22 +6948,6 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
                     tutor_reply=answer,
                 )
 
-            if not change_visual_request and not (
-                explicit_visual_fallback.get("needs_visual")
-                or explicit_visual_fallback.get(
-                    "fraction_bar_applicable"
-                )
-            ):
-                explicit_visual_fallback = plan_visual(
-                    user_text=visual_user_text,
-                    student_message=user_text,
-                    tutor_reply=answer,
-                    curriculum_context=retrieval.get(
-                        "context",
-                        "",
-                    ),
-                    hint_level=current_hint_level,
-                )
 
             visual_plan = explicit_visual_fallback
             visual_plan["course_missing_contract_fallback"] = True

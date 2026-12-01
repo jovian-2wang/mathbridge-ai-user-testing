@@ -47,6 +47,17 @@ def test_restored_visual_wire_keeps_understanding_and_grading_contracts():
     assert {'explanation', 'example', 'question'} == schema['$defs']['hint']['properties'].keys()
 
 
+@pytest.mark.parametrize('svg', ['', '<svg viewBox="0 0 720 360"><circle cx="80" cy="80" r="20"/></svg>'])
+def test_course_review_never_retries_a_model_when_old_ownership_is_absent(svg):
+    from ai.visuals.tutor_visual_review import review_tutor_visual_candidate
+    with patch('ai.visuals.visual_planner.record_svg_stages'), \
+         patch('ai.visuals.tutor_visual_review._repair', side_effect=AssertionError('No repair call')), \
+         patch.dict('os.environ', {'OPENAI_API_KEY': 'test'}):
+        result = review_tutor_visual_candidate({'show_visual': True, 'svg': svg})
+    assert result['visual_review']['repair_attempts'] == 0
+    assert result['needs_visual'] is bool(svg)
+
+
 @pytest.mark.parametrize('numerator,denominator', [(1, 4), (3, 4), (5, 6), (7, 3)])
 def test_baseline_fraction_bars_preserve_numerator_and_equal_wholes(numerator, denominator):
     payload = dict(show_visual=True,

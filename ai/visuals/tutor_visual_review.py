@@ -1,4 +1,4 @@
-"""One bounded visual-only repair; tutoring, answers and grading stay unchanged."""
+"""Local Tutor SVG review; no additional drawing or repair request."""
 import json
 import os
 import re
@@ -89,53 +89,18 @@ def _repair(payload, issues, problem_text, student_message, reference_context=No
 
 
 def review_tutor_visual_candidate(payload, *, problem_text='', student_message='', hint_level=0, reference_context=None, reference_images=None):
-    original = validate_visual_candidate(payload, hint_level, problem_text=problem_text, reference_context=reference_context)
-    ownership_issues = unowned_triangle_arcs(payload)
-    if reference_context:
-        from ai.visuals.course_reference_flow import triangle_handoff_issues
-        ownership_issues += triangle_handoff_issues(payload)
-    if ownership_issues:
-        original = {**original, 'needs_visual':False, 'reason':ownership_issues[0], 'visual_data':{}}
-    if payload.get('scene_layout') is not None:
-        # Geometry and presentation have explicit owners. Do not introduce a
-        # second model writer when the ownership contract is invalid or pending.
-        original['visual_review'] = {'repair_attempts': 0,
-            'status': original.get('scene_layout_status', 'failed'),
-            'remaining_issues': [] if original.get('needs_visual') else [original.get('reason')]}
-        return original
-    issues = presentation_issues(original) if original.get('needs_visual') else [original.get('reason','invalid candidate')]
-    if original.get('needs_visual') and issues:
-        # Font-width estimates are not mathematical errors. The iframe now
-        # measures actual glyphs and places labels after geometry transforms.
-        # Keep these diagnostics for measured display QA, without another
-        # drawing pass or discarding an otherwise valid figure.
-        original['visual_review'] = {'repair_attempts':0, 'remaining_issues':[],
-                                     'browser_layout_checks':issues}
-        return original
-    if not original.get('needs_visual'):
-        issues += [d.get('reason','') for d in original.get('local_repair_diagnostics',[]) if d.get('status')=='invalid']
-    if not issues or not payload.get('show_visual') or not os.getenv('OPENAI_API_KEY'):
-        return original
-    print('[TUTOR_VISUAL_REVIEW]', json.dumps({'issues':issues,'repair_attempts':1}), flush=True)
-    try:
-        # Issues are measured on the completed SVG. Carry that exact candidate
-        # alongside the authored parameters so the existing repair does not
-        # operate on stale coordinates from before local geometry completion.
-        repair_payload={**payload,
-            'completed_svg':(original.get('visual_data') or {}).get('svg',''),
-            'local_repair_diagnostics':original.get('local_repair_diagnostics',[])}
-        raw = _repair(repair_payload, issues, problem_text, student_message, reference_context, reference_images)
-        candidate = validate_visual_candidate(raw, hint_level, problem_text=problem_text, reference_context=reference_context)
-        if unowned_triangle_arcs(raw) or (reference_context and triangle_handoff_issues(raw)):
-            candidate = {**candidate, 'needs_visual':False, 'reason':'triangle ownership checks failed', 'visual_data':{}}
-        remaining = presentation_issues(candidate) if candidate.get('needs_visual') else [candidate.get('reason','invalid repair')]
-        # Never substitute a geometrically invalid repair. When a valid original
-        # has only presentation issues, keep it if the single repair is worse.
-        if candidate.get('needs_visual') and (not original.get('needs_visual') or len(remaining) < len(issues)):
-            candidate['visual_review'] = {'repair_attempts':1,'remaining_issues':[],
-                                          'browser_layout_checks':remaining}
-            return candidate
-    except Exception as exc:
-        print('[TUTOR_VISUAL_REPAIR_FAILED]', type(exc).__name__, flush=True)
-    original['visual_review'] = {'repair_attempts':1,'remaining_issues':issues}
-    return original
+    """Consume the existing Tutor SVG; review never invokes another model.
+
+    The report-era drawing contract has no later ownership declarations. Keep
+    presentation findings as diagnostics instead of triggering that retired
+    contract's separate repair call.
+    """
+    result = validate_visual_candidate(payload, hint_level, problem_text=problem_text,
+                                       reference_context=reference_context)
+    issues = presentation_issues(result) if result.get('needs_visual') else []
+    result['visual_review'] = {
+        'repair_attempts': 0,
+        'browser_layout_checks': issues,
+        'remaining_issues': [] if result.get('needs_visual') else [result.get('reason', 'invalid SVG')],
+    }
+    return result
