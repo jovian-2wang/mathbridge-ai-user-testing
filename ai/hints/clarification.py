@@ -1,5 +1,4 @@
 """Problem understanding and clarification in the existing Tutor response."""
-import re
 
 INSTRUCTIONS = """
 UNDERSTAND, THEN ROUTE, IN THIS SAME RESPONSE:
@@ -17,6 +16,13 @@ explicitly named), relative (a position, demonstrative or unnamed part), or
 collective (the learner explicitly asks about the objects together). A convention
 does not turn a relative reference into a named reference. Multiple supplied
 objects plus a relative reference require clarification; the runtime enforces it.
+For a named reference, selected_name is the exact object name/span shared by
+the object's source quote and the learner's actual request for help. Quote the
+name, not incidental connecting words or a name mentioned only in the setup.
+Use an empty selected_name for relative/collective references. When a learner
+answers a pending referent clarification, update learner_request.evidence and
+goal_evidence to that CURRENT selection; do not keep the old ambiguous request
+as the sole target evidence. This resolves the pending referent in the same task.
 Use mode=explicit only when those words establish the intended object AND goal;
 mode=context only when an established object in the ACTIVE task resolves them.
 Quote the source that establishes that meaning, not merely the words being
@@ -469,7 +475,8 @@ def meaning_grounding_schema(source_ids, route=None, clarification_kind=None):
              ('explicit', 'context', 'tentative', 'unresolved'))
     return {'anyOf': [obj({
         'referent_scope': obj({'objects':{'type':'array', 'items':quote},
-                               'reference':{'type':'string', 'enum':['named','relative','collective']}}),
+                               'reference':{'type':'string', 'enum':['named','relative','collective']},
+                               'selected_name':string}),
         'mode': {'type': 'string', 'enum': [mode]},
         'evidence': {'type': 'array', 'items': selected_source, 'minItems': 1 if mode in {'explicit', 'context'} else 0},
         'notice': localized if mode == 'tentative' else {'type': 'null'},
@@ -519,15 +526,20 @@ lets the existing clarification/grade gates consume the same route.
     # the model's "named" label cannot bypass the multiple-object gate.
     goal_quotes = [q for q in current.get('goal_evidence') or []
                    if isinstance(q, str) and any(q in s for s in sources.values())]
-    # A learner may select a source object by its distinguishing words instead
-    # of repeating its entire description. These aliases come from the actual
-    # candidates, with words shared by other candidates removed; no topic list.
-    tokens = [set(re.findall(r'\w+', name.casefold())) for name in objects]
-    distinct = [words - set().union(*(other for j, other in enumerate(tokens) if j != i))
-                for i, words in enumerate(tokens)]
+    # The existing Tutor supplies a source-bound name, rather than local code
+    # guessing semantic identity from individual words (including articles).
+    selected_name = scope.get('selected_name', '').strip()
     def named_by(quotes):
-        mentioned = set(re.findall(r'\w+', ' '.join(quotes).casefold()))
-        return [name for name, words in zip(objects, distinct) if words & mentioned]
+        return [name for name in objects if any(name in q for q in quotes)
+                or (selected_name and selected_name in name
+                    and any(selected_name in q for q in quotes))]
+    request_quotes = (current.get('learner_request') or {}).get('evidence', [])
+    if (previous.get('clarification') or {}).get('kind') == 'referent':
+        current_quotes = [q for q in request_quotes if isinstance(q, str)
+                          and q and q in sources.get('current', '')]
+        if len(named_by(current_quotes)) == 1:
+            goal_quotes = current_quotes
+            current['goal_evidence'] = current_quotes
     selection = grounding.get('resolution_quote', '')
     if selection and selection in sources.get('current', '') and len(named_by([selection])) == 1:
         goal_quotes = [selection]

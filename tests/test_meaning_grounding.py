@@ -184,10 +184,27 @@ def test_current_short_selection_resolves_the_existing_full_object_description()
     p=payload('context',quote=original,source='original',resolution=current)
     p['problem_understanding']['goal_evidence']=['What does the lower number mean?']
     p['problem_understanding']['meaning_grounding']['referent_scope']={
-        'reference':'named','objects':[{'source_id':'original','quote':q} for q in
+        'reference':'named','selected_name':'vertical axis','objects':[{'source_id':'original','quote':q} for q in
             ('a fraction 2/7','a vertical axis labeled 10, 20, 30')]}
     out=apply_meaning_grounding(p,{'original':original,'current':current},language='English')
     assert out['problem_understanding']['route']=='confirmed'
+
+
+def test_pending_referent_uses_current_selection_not_old_goal_or_common_words():
+    original='I see the fraction 3/5 and a vertical graph axis labeled 0, 5, 10.'
+    current='I mean the 0 at the bottom of the vertical graph axis.'
+    p=payload('context',quote=current)
+    p['problem_understanding']['goal_evidence']=['What does the bottom number mean?']
+    p['problem_understanding']['learner_request']={'referent':'vertical graph axis',
+        'purpose':'understand the bottom label', 'evidence':[current]}
+    p['problem_understanding']['meaning_grounding']['referent_scope']={
+        'reference':'named','selected_name':'vertical graph axis','objects':[
+            {'source_id':'original','quote':q} for q in
+            ('the fraction 3/5','a vertical graph axis labeled 0, 5, 10')]}
+    out=apply_meaning_grounding(p,{'original':original,'current':current},
+        {'route':'clarify','clarification':{'kind':'referent'}},'English')
+    assert out['problem_understanding']['route']=='confirmed'
+    assert out['problem_understanding']['goal_evidence']==[current]
 
 
 @pytest.mark.parametrize('language,notice', [('English/Chinese','我先按这个意思理解'),('English/Spanish','Por ahora')])
