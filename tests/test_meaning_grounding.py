@@ -2,7 +2,7 @@ import json
 from copy import deepcopy
 import pytest
 from ai.hints.clarification import apply_meaning_grounding, normalize_understanding, understanding_sources
-from ai.hints.task_state import new_task, support_for_task, finish_turn
+from ai.hints.task_state import new_task, support_for_task, finish_turn, accept_understanding
 from test_problem_understanding import understanding, response, call
 
 
@@ -15,6 +15,20 @@ def test_source_identity_and_text_are_selected_together_not_regenerated():
     assert [(c['properties']['source_id']['enum'][0],c['properties']['quote']['enum'][0])
             for c in candidates]==list(sources.items())
     assert schema['resolution_quote']['enum']==['',sources['current']]
+
+
+def test_resolved_goal_updates_shared_state_even_when_learner_asks_for_help():
+    state=new_task('I do not understand this.')
+    state['understanding']={'route':'clarify','goal':'','known_facts':['length 6 cm','width 4 cm'],
+                            'clarification':{'kind':'goal','question':'What would you like to find?'}}
+    current=understanding(goal_evidence=['both the area and the perimeter'],
+        learner_contribution={'role':'support_request','task_updates':[], 'solution_evidence':[]})
+    current.update(goal='Find both area and perimeter',known_facts=['length 6 cm','width 4 cm'])
+    result,out=accept_understanding(state,{'problem_understanding':current},
+        student_text='I want both the area and the perimeter. Please give a hint.')
+    assert result['id']==state['id']
+    assert result['understanding']['goal']=='Find both area and perimeter'
+    assert 'Find both area and perimeter' in out['clarified_request']
 
 
 def grounded(mode='tentative', quote='', source='current', resolution=''):

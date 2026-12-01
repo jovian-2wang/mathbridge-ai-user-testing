@@ -77,7 +77,8 @@ the original facts/goals. Only supplied task information may revise the task.
             raise ValueError('Reusing a mathematical basis cannot claim a new method')
     updates_task = bool(contribution.get('task_updates')) or current.get('turn_role') == 'task_update'
     resolves_task = bool(previous.get('route') == 'clarify' and (
-        updates_task or current.get('turn_role') == 'solution_attempt'))
+        updates_task or current.get('turn_role') == 'solution_attempt'
+        or current.get('route') in {'confirmed', 'provisional'}))
     resolves_assumption = bool(previous.get('route') == 'provisional'
                               and current.get('route') == 'confirmed'
                               and (current.get('meaning_grounding') or {}).get('resolution_quote'))
