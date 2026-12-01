@@ -47,6 +47,11 @@ not established. Refer to the learner's own part description and ask where it
 appears. Only offer named referents when those candidates actually occur in the
 active learner/task sources. A likely interpretation is not a confirmed scope
 for a question any more than it is for an explanation.
+For referent clarification, write referent_query using source-addressed quotes:
+anchor is the learner's own short description of the unresolved part; candidates
+are distinct possible objects explicitly present in the active sources, or [].
+Do not populate candidates with conventional guesses. The runtime composes the
+question from these verified spans, so no invented category restricts the reply.
 If the actual object is available but what to find about it is open, use
 kind=goal. That branch requires an identified referent; it is not a fallback
 for every missing detail. Resolve the referent BEFORE selecting goal evidence.
@@ -447,6 +452,8 @@ def meaning_grounding_schema(source_ids, route=None, clarification_kind=None):
         'evidence': {'type': 'array', 'items': quote, 'minItems': 1 if mode in {'explicit', 'context'} else 0},
         'notice': localized if mode == 'tentative' else {'type': 'null'},
         'resolution_quote': string,
+        'referent_query': (obj({'anchor': quote, 'candidates': {'type':'array', 'items':quote}})
+                           if clarification_kind == 'referent' else {'type':'null'}),
     }) for mode in modes]}
 
 
@@ -497,6 +504,29 @@ lets the existing clarification/grade gates consume the same route.
         notice = grounding.get('notice') or {}
         valid = valid and all(isinstance(notice.get(c), str) and notice[c].strip()
                               for c in _language_codes(language))
+    query = grounding.get('referent_query')
+    if query is not None and (current.get('clarification') or {}).get('kind') == 'referent':
+        def source_quote(item):
+            if not isinstance(item, dict):
+                return ''
+            quote = item.get('quote', '')
+            return quote if (isinstance(quote, str) and quote.strip()
+                             and quote in sources.get(item.get('source_id'), '')) else ''
+        anchor = source_quote(query.get('anchor'))
+        candidates = list(dict.fromkeys(filter(None, (source_quote(q) for q in query.get('candidates', [])))))
+        valid = valid and bool(anchor)
+        if anchor:
+            templates = {'en': 'Where does “{anchor}” appear? Please share that part or describe its location.',
+                         'zh': '你说的“{anchor}”出现在哪里？请提供那一部分，或说明它的位置。',
+                         'es': '¿Dónde aparece “{anchor}”? Comparte esa parte o describe dónde está.'}
+            if len(candidates) >= 2:
+                templates = {'en': 'By “{anchor}”, which of these do you mean: {candidates}?',
+                             'zh': '你说的“{anchor}”指下面哪一个：{candidates}？',
+                             'es': 'Al decir “{anchor}”, ¿a cuál te refieres: {candidates}?'}
+            question = '\n\n'.join(templates[c].format(anchor=anchor,
+                candidates=' / '.join('“'+x+'”' for x in candidates)) for c in _language_codes(language))
+            current['clarification'] = {**current['clarification'], 'question':question, 'options':[]}
+            current.update(request=question, missing_information=[question])
     if not valid:
         questions = {'en': 'Please share the expression, diagram, or exact part you mean so I can check the interpretation.',
                      'zh': '请提供你指的算式、图或具体部分，以便确认题意。',

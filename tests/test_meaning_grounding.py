@@ -93,6 +93,30 @@ def test_invalid_authority_uses_same_call_clarification_gate_without_image_or_gr
     assert not out['tutor_visual_output']['show_visual'] and not out['is_answer_attempt']
 
 
+def test_unresolved_question_cannot_import_an_unsupported_mathematical_category():
+    p=payload()
+    p['problem_understanding'].update(route='clarify', assumption='',
+        clarification={'kind':'referent','question':'Which fraction?', 'options':[]})
+    p['problem_understanding']['meaning_grounding']={**grounded('unresolved'),
+        'referent_query':{'anchor':{'source_id':'current','quote':'lower number'},
+                          'candidates':[{'source_id':'current','quote':'fraction'}]}}
+    out=apply_meaning_grounding(p,{'current':'What is the lower number?'},language='English')
+    assert 'lower number' in out['clarification']['question']
+    assert 'fraction' not in out['clarification']['question']
+    assert out['problem_understanding']['missing_information']==[out['clarification']['question']]
+
+
+def test_multiple_referents_are_drawn_from_actual_sources():
+    p=payload()
+    p['problem_understanding'].update(route='clarify', assumption='',
+        clarification={'kind':'referent','question':'Which fraction?', 'options':[]})
+    p['problem_understanding']['meaning_grounding']={**grounded('unresolved'),
+        'referent_query':{'anchor':{'source_id':'current','quote':'lower number'},
+          'candidates':[{'source_id':'current','quote':s} for s in ('chart A','table B')]}}
+    out=apply_meaning_grounding(p,{'current':'I have chart A and table B. What is the lower number?'},language='English')
+    assert 'chart A' in out['clarification']['question'] and 'table B' in out['clarification']['question']
+
+
 @pytest.mark.parametrize('language,notice', [('English/Chinese','我先按这个意思理解'),('English/Spanish','Por ahora')])
 def test_assumption_disclosure_uses_requested_languages(language,notice):
     out=apply_meaning_grounding(payload(),{'current':'Question'},language=language)
