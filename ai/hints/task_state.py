@@ -113,6 +113,19 @@ the original facts/goals. Only supplied task information may revise the task.
                'clarification': current.get('clarification'),
                'clarified_request': result['problem'] if current['route'] != 'clarify' else None,
                'task_state': result}
+    if plan and current['route'] != 'clarify':
+        # One already-normalized teaching response owns both the visible text
+        # and the next reply's focus. Do not reconstruct a second reply from
+        # legacy raw-answer shape/punctuation tests in the grading envelope.
+        report = deepcopy(payload.get('free_turn') or {})
+        report['next_focus'] = deepcopy(plan.get('next_focus'))
+        report['retry_text'] = str(payload.get('answer') or '').strip()
+        # The evidence ledger trims exact quotes. All consumers must compare
+        # that same representation; boundary whitespace is not new evidence.
+        for update in report.get('updates') or []:
+            if isinstance(update, dict) and isinstance(update.get('quote'), str):
+                update['quote'] = update['quote'].strip()
+        payload['free_turn'] = report
     return result, payload
 
 

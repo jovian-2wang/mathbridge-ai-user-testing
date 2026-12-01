@@ -174,3 +174,24 @@ def test_boundary_for_another_task_is_not_silently_applied():
             latest_student_message='Correct the original conditions.',active_task_state=state)
     invoke.assert_called_once()
     assert result['classifier_status']=='fallback' and not result['relationship_type']
+
+
+def test_clarification_to_wrong_work_keeps_one_normalized_instruction_and_focus():
+    s = new_task('Please check my work.')
+    s['understanding'] = meaning(route='clarify', known_facts=[], goal='', teaching_plan=None)
+    s['revision'] = 1
+    s['pending'] = {'kind':'referent','question':'Share the problem and work.'}
+    m = meaning('solution_attempt', known_facts=['All addends use the same unit.'])
+    # A valid instruction can end with an imperative, not a question mark.
+    instruction = 'The submitted operation combines different quantities. Use the common unit and combine only the counts.'
+    payload,_ = call(response(m, answer=instruction, free_turn={'action':'revise',
+        'updates':[{'part':1,'quote':' My computed total. ','verdict':'incorrect'}]}),
+        support_for_task(s),current_problem_text=s['problem'],
+        curriculum_answer_text=' My computed total. ')
+    assert payload['free_grade_outcome']=='incomplete'
+    assert payload['answer']==instruction
+    assert payload['free_grade_state']['focus']=={'kind':'step','part':1}
+    committed=finish_turn(s,payload,payload['answer'])
+    assert committed['pending'] is None
+    assert committed['teaching'][-1]['reply']==instruction
+    assert not committed['completed']
