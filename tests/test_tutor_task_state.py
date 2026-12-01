@@ -11,6 +11,21 @@ BASIS = {'relationship': 'The whole is the sum of non-overlapping parts.',
          'required_conditions': ['The parts do not overlap.'],
          'support': ['Disjoint parts are supplied.']}
 
+
+def test_false_arithmetic_cannot_complete_shared_task_even_with_model_correct_verdict():
+    s, _ = turn(new_task('Find both requested quantities.'), meaning('task_update'))
+    original_id = s['id']
+    work = 'The second quantity is 8 + 5 + 8 + 5 = 24.'
+    m = meaning('solution_attempt', learner_contribution={
+        'role':'solution_attempt', 'task_updates':[], 'solution_evidence':[work]})
+    s, p = turn(s, m, {'action':'answer', 'updates':[
+        {'part':1, 'quote':'24', 'verdict':'correct'}]}, raw=work)
+    assert s['id'] == original_id and not s['completed']
+    assert p['free_grade_outcome'] == 'incomplete'
+    assert not p['is_correct_answer'] and not p['should_stop_hinting'] and not p['turn_complete']
+    assert s['grade']['parts'][0]['status'] == 'incorrect'
+    assert '8 + 5 + 8 + 5 = 24' in p['answer']
+
 def meaning(role='support_request', **changes):
     x=understanding()
     x.update(goal='Find both the total and the mean.', known_facts=['The measurements share a unit.'],

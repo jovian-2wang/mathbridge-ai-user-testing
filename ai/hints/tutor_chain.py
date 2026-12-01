@@ -3112,6 +3112,7 @@ def get_tutor_response_payload_with_context(
             opening=bool(ungraded_turn or (free_grading.get("opening", False) and not supplied_work)),
             solved=free_grading.get("solved", False),
             step_validation=scaffold_validation,
+            solution_evidence=((payload.get('problem_understanding') or {}).get('learner_contribution') or {}).get('solution_evidence'),
         )
         payload["free_grade_state"] = grade
         payload["free_grade_outcome"] = outcome

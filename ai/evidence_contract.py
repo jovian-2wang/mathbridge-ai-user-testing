@@ -426,6 +426,61 @@ def _free_focus(value, count):
     return {}
 
 
+def _closed_numeric_value(expression):
+    """Evaluate bounded, closed arithmetic exactly; unsupported notation abstains."""
+    if '÷' in expression:
+        # A written fraction is one operand of the elementary division sign.
+        # Replacing ÷ with / first would turn a ÷ b/c into (a/b)/c.
+        expression = re.sub(r'(?<![\w./])(\d+(?:\.\d+)?\s*/\s*\d+(?:\.\d+)?)(?![\w./])',
+                            r'(\1)', expression)
+    expression = expression.translate(str.maketrans({'×': '*', '÷': '/', '−': '-'})).strip()
+    if not expression or len(expression) > 200:
+        return None
+    try:
+        tree = ast.parse(expression, mode='eval')
+        if sum(1 for _ in ast.walk(tree)) > 80:
+            return None
+
+        def value(node):
+            if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+                return Fraction(ast.get_source_segment(expression, node))
+            if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+                v = value(node.operand)
+                return -v if isinstance(node.op, ast.USub) else v
+            if isinstance(node, ast.BinOp):
+                a, b = value(node.left), value(node.right)
+                if isinstance(node.op, ast.Add):
+                    return a + b
+                if isinstance(node.op, ast.Sub):
+                    return a - b
+                if isinstance(node.op, ast.Mult):
+                    return a * b
+                if isinstance(node.op, ast.Div):
+                    return a / b
+            raise ValueError('Not closed arithmetic')
+
+        return value(tree.body)
+    except (SyntaxError, ValueError, TypeError, ZeroDivisionError, OverflowError, RecursionError):
+        return None
+
+
+def _numeric_equality_failure(quote):
+    # Inspect maximal mathematical runs, never a convenient suffix of a
+    # symbolic, percentage, approximate, or otherwise unsupported expression.
+    for match in re.finditer(r'[\d.,\s()+*/×÷−=^%<>!≈~\-]+', quote):
+        if ((match.start() and quote[match.start()-1].isalnum() and not match.group()[0].isspace()) or
+                (match.end() < len(quote) and quote[match.end()].isalnum() and not match.group()[-1].isspace())):
+            continue
+        claim = match.group().strip().rstrip('.').strip()
+        if '=' not in claim or claim.startswith(('+', '-', '−', '=', '/', '*', '×', '÷')):
+            continue
+        sides = claim.split('=')
+        values = [_closed_numeric_value(side) for side in sides]
+        if all(v is not None for v in values) and any(v != values[0] for v in values[1:]):
+            return {'kind': 'numeric_equality', 'claim': claim}
+    return None
+
+
 _ANSWER_LABEL = re.compile(
     r"(?:[(（]([1-9]\d*|[a-z])[)）]|\b(?:part|parte)\s+([1-9]\d*|[a-z])\b|"
     r"第\s*([1-9]\d*)\s*问|(?<![\w.])([1-9]\d*|[a-z])[.)](?=\s))", re.I)
@@ -471,10 +526,13 @@ def _labelled_submission(text, parts, report):
     return updates
 
 
-def free_attempt_state(problem, previous, report, student_text, *, opening=False, solved=False, step_validation=None):
+def free_attempt_state(problem, previous, report, student_text, *, opening=False, solved=False, step_validation=None,
+                       solution_evidence=None):
     """Merge evidence from this submission only. Earlier replies remain immutable."""
     previous = previous if isinstance(previous, dict) and previous.get("problem") == problem else {}
     report = report if isinstance(report, dict) else {}
+    evidence = [q for q in (solution_evidence or [])
+                if isinstance(q, str) and q.strip() and q in student_text]
     parts = [dict(p) for p in previous.get("parts", [])]
     if not parts:
         explicit = _numbered_free_parts(problem)
@@ -522,6 +580,12 @@ def free_attempt_state(problem, previous, report, student_text, *, opening=False
         # submission to the original question. Resolve scope before verdict.
         if bare and isinstance(step_validation,dict) and step_validation.get('handled'):
             verdict = 'correct' if step_validation.get('correct') else 'incorrect'
+        failure = next((f for q in evidence if (f := _numeric_equality_failure(q))), None)
+        if failure:
+            verdict = 'incorrect'
+            state['validation_failure'] = failure
+        elif verdict == 'correct':
+            parts[i-1].pop('validation_failure', None)
         state["step_status"] = verdict if verdict in ("correct", "incorrect") else "uncertain"
         pending = parts[i-1]["status"] != "correct"
         state["focus"] = {"kind": "part", "part": i} if pending else {}
@@ -563,7 +627,12 @@ def free_attempt_state(problem, previous, report, student_text, *, opening=False
             verdict = "correct" if number == calc[0] else "incorrect"
         if verdict not in ("correct", "incorrect"):
             return state, "clarify"
-        changes[i] = {"quote": quote.strip(), "status": verdict}
+        # A verdict is constrained by the student's attributed work. Extend a
+        # short answer quote only when its ownership is unambiguous (one update).
+        owned = [quote] + ([q for q in evidence if quote in q] if len(updates) == 1 else [])
+        failure = next((f for q in owned if (f := _numeric_equality_failure(q))), None)
+        changes[i] = {"quote": quote.strip(), "status": 'incorrect' if failure else verdict,
+                      'validation_failure': failure}
     for i, change in changes.items():
         parts[i-1].update(change)
     pending = next((i for i,p in enumerate(parts, 1) if p["status"] != "correct"), None)
@@ -581,6 +650,8 @@ def free_retry_focus(state, outcome, report, student_text):
     A correct intermediate step advances the teaching focus, not the problem's
     completion state. An explicit request for help has no verdict to override.
     """
+    if state.get('validation_failure') or any(p.get('validation_failure') for p in state['parts']):
+        return {}
     focus = _free_focus(report.get("next_focus"), len(state["parts"]))
     if not report.get("retry_text") or not focus or focus["part"] != state["focus"].get("part"):
         return {}
@@ -610,6 +681,15 @@ def free_attempt_feedback(state, outcome, language, *, retry_text=""):
         if language == "English/Spanish":
             return "English: " + en + "\n\nEspañol: " + es
         return en
+
+    failure = state.get('validation_failure') or next(
+        (p['validation_failure'] for p in state.get('parts', []) if p.get('validation_failure')), None)
+    if failure:
+        claim = failure['claim']
+        return pair(
+            f'The two sides of “{claim}” are not equal. Recalculate the expression and send the corrected equality.',
+            f'“{claim}”的两边不相等。请重新计算，并写出修正后的等式。',
+            f'Los dos lados de «{claim}» no son iguales. Vuelve a calcular y escribe la igualdad corregida.')
 
     if outcome == "skip":
         return pair("You can start a new question.", "你可以开始一道新题。", "Puedes empezar otra pregunta.")
