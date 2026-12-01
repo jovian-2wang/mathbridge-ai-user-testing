@@ -165,6 +165,19 @@ def test_explicit_collective_request_is_not_split_into_competing_referents():
     assert out['problem_understanding']['route']=='confirmed'
 
 
+@pytest.mark.parametrize('goal,route', [('What is the lower number?','clarify'),
+                                      ('What is the lower number in chart A?','confirmed')])
+def test_named_label_requires_a_unique_target_in_goal_evidence(goal,route):
+    text='I have chart A and table B. '+goal
+    p=payload('explicit',quote=text)
+    p['problem_understanding']['goal_evidence']=[goal]
+    p['problem_understanding']['meaning_grounding']['referent_scope']={
+        'reference':'named','objects':[
+        {'source_id':'current','quote':x} for x in ('chart A','table B')]}
+    out=apply_meaning_grounding(p,{'current':text},language='English')
+    assert out['problem_understanding']['route']==route
+
+
 @pytest.mark.parametrize('language,notice', [('English/Chinese','我先按这个意思理解'),('English/Spanish','Por ahora')])
 def test_assumption_disclosure_uses_requested_languages(language,notice):
     out=apply_meaning_grounding(payload(),{'current':'Question'},language=language)

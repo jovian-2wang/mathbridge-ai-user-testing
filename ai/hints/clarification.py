@@ -512,7 +512,16 @@ lets the existing clarification/grade gates consume the same route.
         return quote if (isinstance(quote, str) and quote.strip()
                          and quote in sources.get(item.get('source_id'), '')) else ''
     scope = grounding.get('referent_scope') or {}
-    raw_candidates = (scope.get('objects', []) if scope.get('reference') == 'relative'
+    objects = list(dict.fromkeys(filter(None, (source_quote(q) for q in scope.get('objects', [])))))
+    # Naming objects in the setup does not select one in the learner's request.
+    # The same goal evidence must identify the claimed named target; otherwise
+    # the model's "named" label cannot bypass the multiple-object gate.
+    goal_quotes = current.get('goal_evidence') or []
+    named_targets = [name for name in objects if any(
+        name.casefold() in q.casefold() for q in goal_quotes if isinstance(q, str))]
+    ambiguous_scope = scope.get('reference') == 'relative' or (
+        scope.get('reference') == 'named' and len(objects) > 1 and len(named_targets) != 1)
+    raw_candidates = (scope.get('objects', []) if ambiguous_scope
                       else grounding.get('unresolved_referents', []))
     candidates = list(dict.fromkeys(filter(None, (source_quote(q) for q in raw_candidates))))
     if len(candidates) >= 2:
