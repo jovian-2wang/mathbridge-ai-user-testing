@@ -41,6 +41,12 @@ These are different slots. A request to explain an error already has a purpose
 even when its work is absent. If the referent cannot be identified, set it to
 null and use kind=referent. Do not fill it with 'an unspecified problem', the
 learner's purpose, a request to supply the problem, or an invented example.
+The clarification must preserve that same uncertainty: do not name a containing
+object or restrict the answer to a mathematical category that the sources have
+not established. Refer to the learner's own part description and ask where it
+appears. Only offer named referents when those candidates actually occur in the
+active learner/task sources. A likely interpretation is not a confirmed scope
+for a question any more than it is for an explanation.
 If the actual object is available but what to find about it is open, use
 kind=goal. That branch requires an identified referent; it is not a fallback
 for every missing detail. Resolve the referent BEFORE selecting goal evidence.
