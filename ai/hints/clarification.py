@@ -13,7 +13,12 @@ distinct mathematical objects actually supplied in the active learner/task
 sources, using source-addressed short names. Inventory them before deciding
 which one the question is about; do not omit an object as irrelevant based on
 your preferred interpretation. Measurements/parts of one object are not separate
-objects. Then classify the learner's reference as named (the requested object is
+objects. Each object entry has object_id: a stable identity reused across
+turns from the active task's earlier referent_scope. Repeated descriptions,
+selected parts and corrected labels of that SAME object reuse its object_id;
+they are source mentions of one object, never additional competing objects.
+A genuinely different supplied object gets a different object_id. Then classify
+the learner's reference as named (the requested object is
 explicitly named), relative (a position, demonstrative or unnamed part), or
 collective (the learner explicitly asks about the objects together). A convention
 does not turn a relative reference into a named reference. Multiple supplied
@@ -476,7 +481,8 @@ def meaning_grounding_schema(source_ids, route=None, clarification_kind=None):
              ('explicit', 'context', 'unresolved') if route == 'clarify' else
              ('explicit', 'context', 'tentative', 'unresolved'))
     return {'anyOf': [obj({
-        'referent_scope': obj({'objects':{'type':'array', 'items':quote},
+        'referent_scope': obj({'objects':{'type':'array', 'items':obj({
+            'object_id':{'type':'string','minLength':1}, **quote['properties']})},
                                'reference':{'type':'string', 'enum':['named','relative','collective']},
                                'selected_name':string}),
         'mode': {'type': 'string', 'enum': [mode]},
@@ -522,7 +528,12 @@ lets the existing clarification/grade gates consume the same route.
         return quote if (isinstance(quote, str) and quote.strip()
                          and quote in sources.get(item.get('source_id'), '')) else ''
     scope = grounding.get('referent_scope') or {}
-    objects = list(dict.fromkeys(filter(None, (source_quote(q) for q in scope.get('objects', [])))))
+    identities = {}
+    for entry in scope.get('objects', []):
+        name = source_quote(entry)
+        if name:
+            identities.setdefault(entry.get('object_id') or name, []).append(name)
+    objects = [names[0] for names in identities.values()]
     # Naming objects in the setup does not select one in the learner's request.
     # The same goal evidence must identify the claimed named target; otherwise
     # the model's "named" label cannot bypass the multiple-object gate.
@@ -543,8 +554,9 @@ lets the existing clarification/grade gates consume the same route.
         right = re.findall(r'\w+', name.casefold())
         return SequenceMatcher(None, left, right, autojunk=False).find_longest_match().size >= 2
     def named_by(quotes):
-        return [name for name in objects if any(name in q for q in quotes)
-                or names_object(name, quotes)]
+        return [names[0] for names in identities.values()
+                if any(any(name in q for q in quotes) or names_object(name, quotes)
+                       for name in names)]
     request_quotes = (current.get('learner_request') or {}).get('evidence', [])
     if (previous.get('clarification') or {}).get('kind') == 'referent':
         current_quotes = [q for q in request_quotes if isinstance(q, str)
@@ -558,9 +570,8 @@ lets the existing clarification/grade gates consume the same route.
     named_targets = named_by(goal_quotes)
     ambiguous_scope = scope.get('reference') == 'relative' or (
         scope.get('reference') == 'named' and len(objects) > 1 and len(named_targets) != 1)
-    raw_candidates = (scope.get('objects', []) if ambiguous_scope
-                      else grounding.get('unresolved_referents', []))
-    candidates = list(dict.fromkeys(filter(None, (source_quote(q) for q in raw_candidates))))
+    candidates = (objects if ambiguous_scope else list(dict.fromkeys(filter(None,
+        (source_quote(q) for q in grounding.get('unresolved_referents', []))))))
     if len(candidates) >= 2:
         templates = {'en':'Which part are you asking about: {candidates}?',
                      'zh':'你问的是哪一部分：{candidates}？',

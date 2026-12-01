@@ -218,6 +218,23 @@ def test_shared_article_cannot_bind_an_unnamed_target():
     assert apply_meaning_grounding(p,{'current':text},language='English')['problem_understanding']['route']=='clarify'
 
 
+def test_selected_part_and_containing_object_share_one_identity():
+    original='I see the fraction 3/5 and a vertical graph axis labeled 0, 5, 10.'
+    current='I mean the 0 at the bottom of the vertical graph axis.'
+    p=payload('context',quote=current)
+    p['problem_understanding']['learner_request']={'referent':'vertical graph axis',
+        'purpose':'understand its bottom label','evidence':[current]}
+    p['problem_understanding']['meaning_grounding']['referent_scope']={
+        'reference':'named','selected_name':'0 at the bottom of the vertical graph axis',
+        'objects':[{'object_id':'f','source_id':'original','quote':'the fraction 3/5'},
+                   {'object_id':'g','source_id':'original','quote':'a vertical graph axis labeled 0, 5, 10'},
+                   {'object_id':'g','source_id':'current','quote':'the 0 at the bottom of the vertical graph axis'}]}
+    out=apply_meaning_grounding(p,{'original':original,'current':current},
+        {'route':'clarify','clarification':{'kind':'referent'}},'English')
+    assert out['problem_understanding']['route']=='confirmed'
+    assert out['problem_understanding']['goal_evidence']==[current]
+
+
 @pytest.mark.parametrize('language,notice', [('English/Chinese','我先按这个意思理解'),('English/Spanish','Por ahora')])
 def test_assumption_disclosure_uses_requested_languages(language,notice):
     out=apply_meaning_grounding(payload(),{'current':'Question'},language=language)
