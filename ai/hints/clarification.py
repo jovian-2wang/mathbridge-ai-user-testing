@@ -27,7 +27,10 @@ meaning. Asking why, requesting another explanation, doing a calculation under
 the assumption, or merely continuing the conversation does not confirm it.
 Use an empty resolution_quote until it is resolved. A direct confirmation or
 correction can establish meaning even without changing numeric givens.
-All evidence quotes must occur verbatim in their named understanding_sources.
+For meaning_grounding.evidence select the source entries supplied by the schema;
+their full text is fixed, not a paraphrase to regenerate. resolution_quote is
+either the complete CURRENT learner message when it resolves meaning, or empty.
+The shorter referent_query anchors must occur verbatim in their named sources.
 Do not cite interests, retrieved illustrative examples or generated task summaries
 as authority for the learner's intended meaning. These provenance decisions,
 not independent confidence labels, control confirmed/provisional routing.
@@ -442,6 +445,12 @@ def meaning_grounding_schema(source_ids, route=None, clarification_kind=None):
     string = {'type': 'string'}
     quote = obj({'source_id': {'type': 'string', 'enum': list(source_ids) or ['current']},
                  'quote': {**string, 'minLength': 1}})
+    # Source selection and source text are coupled in the output contract.
+    # Rephrasing a genuine source cannot trigger a false missing-object query.
+    selected_source = ({'anyOf': [obj({
+        'source_id': {'type':'string', 'enum':[key]},
+        'quote': {'type':'string', 'enum':[text]},
+    }) for key, text in source_ids.items()]} if isinstance(source_ids, dict) else quote)
     localized = obj({code: string for code in ('en', 'es', 'zh')})
     modes = (('explicit', 'context') if route == 'confirmed' else ('tentative',) if route == 'provisional'
              else ('unresolved',) if clarification_kind == 'referent' else
@@ -449,9 +458,10 @@ def meaning_grounding_schema(source_ids, route=None, clarification_kind=None):
              ('explicit', 'context', 'tentative', 'unresolved'))
     return {'anyOf': [obj({
         'mode': {'type': 'string', 'enum': [mode]},
-        'evidence': {'type': 'array', 'items': quote, 'minItems': 1 if mode in {'explicit', 'context'} else 0},
+        'evidence': {'type': 'array', 'items': selected_source, 'minItems': 1 if mode in {'explicit', 'context'} else 0},
         'notice': localized if mode == 'tentative' else {'type': 'null'},
-        'resolution_quote': string,
+        'resolution_quote': ({'type':'string', 'enum':list(dict.fromkeys(['', source_ids.get('current','')]))}
+                             if isinstance(source_ids, dict) else string),
         'referent_query': (obj({'anchor': quote, 'candidates': {'type':'array', 'items':quote}})
                            if clarification_kind == 'referent' else {'type':'null'}),
     }) for mode in modes]}

@@ -6,6 +6,17 @@ from ai.hints.task_state import new_task, support_for_task, finish_turn
 from test_problem_understanding import understanding, response, call
 
 
+def test_source_identity_and_text_are_selected_together_not_regenerated():
+    from ai.hints.clarification import meaning_grounding_schema
+    sources={'turn:2':'It is a rectangle with length 6 cm and width 4 cm.',
+             'current':'I want both the area and the perimeter.'}
+    schema=meaning_grounding_schema(sources, 'confirmed')['anyOf'][0]['properties']
+    candidates=schema['evidence']['items']['anyOf']
+    assert [(c['properties']['source_id']['enum'][0],c['properties']['quote']['enum'][0])
+            for c in candidates]==list(sources.items())
+    assert schema['resolution_quote']['enum']==['',sources['current']]
+
+
 def grounded(mode='tentative', quote='', source='current', resolution=''):
     return {'mode':mode, 'evidence':[{'source_id':source,'quote':quote}] if quote else [],
             'notice':{'en':'You mean the number below the fraction bar.',

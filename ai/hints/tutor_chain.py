@@ -2604,7 +2604,7 @@ def _call_tutor(
         focus_kind = (previous_grade.get('focus') or {}).get('kind')
         response_format = _tutor_response_format(textbook_references, formula_focus=formula_focus, formula_required=formula_required, conditional_formula=conditional_formula,reference_points=source_points,free_part_count=part_count,free_focus_kind=focus_kind,
             used_basis_revisions=[x['revision'] for x in support.get('teaching_basis_registry', [])],
-            understanding_source_ids=list(sources))
+            understanding_source_ids=sources)
         print("[TUTOR_OUTPUT_CONTRACT]", json.dumps({"version": "strict-envelope-v1", "strict": True}), flush=True)
         response = llm.invoke(tutor_messages, response_format=response_format)
         payload = _parse_json_response(response.content, response_language, textbook_references,
