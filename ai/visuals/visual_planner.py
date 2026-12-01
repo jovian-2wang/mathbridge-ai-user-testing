@@ -1839,6 +1839,10 @@ def validate_visual_candidate(
     svg = str((normalized.get("visual_data") or {}).get("svg") or "")
     diagnostics = []
     repaired, actions = _complete_local_geometry(svg, payload.get("local_geometry"), diagnostics)
+    from ai.visuals.number_line_scale import complete_number_line_scales
+    repaired, scale_diagnostics = complete_number_line_scales(repaired)
+    diagnostics.extend(scale_diagnostics)
+    actions.extend(item['kind'] for item in scale_diagnostics)
     normalized["visual_data"]["svg"] = _clean_svg(repaired)
     record_svg_stages({
         "candidate_input": str(payload.get("svg") or ""),
