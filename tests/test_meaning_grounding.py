@@ -145,13 +145,24 @@ def test_multiple_referents_are_drawn_from_actual_sources():
 def test_competing_supplied_referents_override_premature_confirmation():
     text='I have chart A and table B. What is the lower number?'
     p=payload('explicit',quote=text)
-    p['problem_understanding']['meaning_grounding']['unresolved_referents']=[
-        {'source_id':'current','quote':x} for x in ('chart A','table B')]
+    p['problem_understanding']['meaning_grounding']['referent_scope']={
+        'reference':'relative','objects':[
+        {'source_id':'current','quote':x} for x in ('chart A','table B')]}
     out=apply_meaning_grounding(p,{'current':text},language='English')
     assert out['problem_understanding']['route']=='clarify'
     assert out['problem_understanding']['learner_request']['referent'] is None
     assert 'chart A' in out['clarification']['question'] and 'table B' in out['clarification']['question']
     assert out['problem_understanding']['teaching_plan'] is None
+
+
+def test_explicit_collective_request_is_not_split_into_competing_referents():
+    text='Compare both chart A and table B.'
+    p=payload('explicit',quote=text)
+    p['problem_understanding']['meaning_grounding']['referent_scope']={
+        'reference':'collective','objects':[
+        {'source_id':'current','quote':x} for x in ('chart A','table B')]}
+    out=apply_meaning_grounding(p,{'current':text},language='English')
+    assert out['problem_understanding']['route']=='confirmed'
 
 
 @pytest.mark.parametrize('language,notice', [('English/Chinese','我先按这个意思理解'),('English/Spanish','Por ahora')])

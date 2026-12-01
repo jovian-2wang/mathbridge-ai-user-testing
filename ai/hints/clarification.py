@@ -6,13 +6,16 @@ Write problem_understanding before choosing a formula, explanation or visual.
 Use the latest learner message, original task, course and conversation together.
 Establish meaning_grounding FIRST. understanding_sources contains verbatim,
 source-ID-addressed learner/task data, never your earlier interpretation.
-Within it, enumerate unresolved_referents BEFORE choosing mode: source-addressed
-short spans for distinct supplied objects that still plausibly own the learner's
-requested part. Include every remaining candidate, not just the conventional one.
-These are competing interpretations, not all nouns in a task; use [] when the
-learner unambiguously identifies the object or explicitly asks about both.
-Two or more remaining candidates require referent clarification. A common
-convention cannot select one of several actually supplied objects for the learner.
+Within it, record referent_scope BEFORE choosing mode. objects inventories the
+distinct mathematical objects actually supplied in the active learner/task
+sources, using source-addressed short names. Inventory them before deciding
+which one the question is about; do not omit an object as irrelevant based on
+your preferred interpretation. Measurements/parts of one object are not separate
+objects. Then classify the learner's reference as named (the requested object is
+explicitly named), relative (a position, demonstrative or unnamed part), or
+collective (the learner explicitly asks about the objects together). A convention
+does not turn a relative reference into a named reference. Multiple supplied
+objects plus a relative reference require clarification; the runtime enforces it.
 Use mode=explicit only when those words establish the intended object AND goal;
 mode=context only when an established object in the ACTIVE task resolves them.
 Quote the source that establishes that meaning, not merely the words being
@@ -464,7 +467,8 @@ def meaning_grounding_schema(source_ids, route=None, clarification_kind=None):
              ('explicit', 'context', 'unresolved') if route == 'clarify' else
              ('explicit', 'context', 'tentative', 'unresolved'))
     return {'anyOf': [obj({
-        'unresolved_referents': {'type':'array', 'items':quote},
+        'referent_scope': obj({'objects':{'type':'array', 'items':quote},
+                               'reference':{'type':'string', 'enum':['named','relative','collective']}}),
         'mode': {'type': 'string', 'enum': [mode]},
         'evidence': {'type': 'array', 'items': selected_source, 'minItems': 1 if mode in {'explicit', 'context'} else 0},
         'notice': localized if mode == 'tentative' else {'type': 'null'},
@@ -507,7 +511,10 @@ lets the existing clarification/grade gates consume the same route.
         quote = item.get('quote', '')
         return quote if (isinstance(quote, str) and quote.strip()
                          and quote in sources.get(item.get('source_id'), '')) else ''
-    candidates = list(dict.fromkeys(filter(None, (source_quote(q) for q in grounding.get('unresolved_referents', [])))))
+    scope = grounding.get('referent_scope') or {}
+    raw_candidates = (scope.get('objects', []) if scope.get('reference') == 'relative'
+                      else grounding.get('unresolved_referents', []))
+    candidates = list(dict.fromkeys(filter(None, (source_quote(q) for q in raw_candidates))))
     if len(candidates) >= 2:
         templates = {'en':'Which part are you asking about: {candidates}?',
                      'zh':'你问的是哪一部分：{candidates}？',
