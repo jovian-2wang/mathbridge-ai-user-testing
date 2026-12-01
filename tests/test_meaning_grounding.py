@@ -142,6 +142,18 @@ def test_multiple_referents_are_drawn_from_actual_sources():
     assert 'chart A' in out['clarification']['question'] and 'table B' in out['clarification']['question']
 
 
+def test_competing_supplied_referents_override_premature_confirmation():
+    text='I have chart A and table B. What is the lower number?'
+    p=payload('explicit',quote=text)
+    p['problem_understanding']['meaning_grounding']['unresolved_referents']=[
+        {'source_id':'current','quote':x} for x in ('chart A','table B')]
+    out=apply_meaning_grounding(p,{'current':text},language='English')
+    assert out['problem_understanding']['route']=='clarify'
+    assert out['problem_understanding']['learner_request']['referent'] is None
+    assert 'chart A' in out['clarification']['question'] and 'table B' in out['clarification']['question']
+    assert out['problem_understanding']['teaching_plan'] is None
+
+
 @pytest.mark.parametrize('language,notice', [('English/Chinese','我先按这个意思理解'),('English/Spanish','Por ahora')])
 def test_assumption_disclosure_uses_requested_languages(language,notice):
     out=apply_meaning_grounding(payload(),{'current':'Question'},language=language)

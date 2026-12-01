@@ -6,6 +6,13 @@ Write problem_understanding before choosing a formula, explanation or visual.
 Use the latest learner message, original task, course and conversation together.
 Establish meaning_grounding FIRST. understanding_sources contains verbatim,
 source-ID-addressed learner/task data, never your earlier interpretation.
+Within it, enumerate unresolved_referents BEFORE choosing mode: source-addressed
+short spans for distinct supplied objects that still plausibly own the learner's
+requested part. Include every remaining candidate, not just the conventional one.
+These are competing interpretations, not all nouns in a task; use [] when the
+learner unambiguously identifies the object or explicitly asks about both.
+Two or more remaining candidates require referent clarification. A common
+convention cannot select one of several actually supplied objects for the learner.
 Use mode=explicit only when those words establish the intended object AND goal;
 mode=context only when an established object in the ACTIVE task resolves them.
 Quote the source that establishes that meaning, not merely the words being
@@ -457,6 +464,7 @@ def meaning_grounding_schema(source_ids, route=None, clarification_kind=None):
              ('explicit', 'context', 'unresolved') if route == 'clarify' else
              ('explicit', 'context', 'tentative', 'unresolved'))
     return {'anyOf': [obj({
+        'unresolved_referents': {'type':'array', 'items':quote},
         'mode': {'type': 'string', 'enum': [mode]},
         'evidence': {'type': 'array', 'items': selected_source, 'minItems': 1 if mode in {'explicit', 'context'} else 0},
         'notice': localized if mode == 'tentative' else {'type': 'null'},
@@ -493,6 +501,26 @@ lets the existing clarification/grade gates consume the same route.
     previous = previous or {}
     current = dict(current)
     grounding = dict(grounding)
+    def source_quote(item):
+        if not isinstance(item, dict):
+            return ''
+        quote = item.get('quote', '')
+        return quote if (isinstance(quote, str) and quote.strip()
+                         and quote in sources.get(item.get('source_id'), '')) else ''
+    candidates = list(dict.fromkeys(filter(None, (source_quote(q) for q in grounding.get('unresolved_referents', [])))))
+    if len(candidates) >= 2:
+        templates = {'en':'Which part are you asking about: {candidates}?',
+                     'zh':'你问的是哪一部分：{candidates}？',
+                     'es':'¿Por cuál parte preguntas: {candidates}?'}
+        question = '\n\n'.join(templates[c].format(candidates=' / '.join('“'+x+'”' for x in candidates))
+                              for c in _language_codes(language))
+        clarification = {'kind':'referent', 'question':question, 'options':[]}
+        current.update(route='clarify',topic='',goal='',goal_evidence=[],assumption='',
+                       request=question,missing_information=[question],clarification=clarification,
+                       teaching_plan=None,premise_check={'status':'incomplete',
+                           'reason':'More than one supplied referent remains unresolved.','evidence':candidates})
+        current['learner_request']={**current.get('learner_request',{}),'referent':None}
+        grounding.update(mode='unresolved',notice=None,resolution_quote='',referent_query=None)
     evidence = grounding['evidence']
     valid = all(q['source_id'] in sources and q['quote'] in sources[q['source_id']] for q in evidence)
     if grounding['mode'] in {'explicit', 'context'}:
@@ -516,12 +544,6 @@ lets the existing clarification/grade gates consume the same route.
                               for c in _language_codes(language))
     query = grounding.get('referent_query')
     if query is not None and (current.get('clarification') or {}).get('kind') == 'referent':
-        def source_quote(item):
-            if not isinstance(item, dict):
-                return ''
-            quote = item.get('quote', '')
-            return quote if (isinstance(quote, str) and quote.strip()
-                             and quote in sources.get(item.get('source_id'), '')) else ''
         anchor = source_quote(query.get('anchor'))
         candidates = list(dict.fromkeys(filter(None, (source_quote(q) for q in query.get('candidates', [])))))
         valid = valid and bool(anchor)
