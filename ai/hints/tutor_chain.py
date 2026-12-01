@@ -1053,6 +1053,14 @@ def _build_messages(
             "\nFREE PROBLEM GRADING. Return free_turn in the SAME JSON response. "
             "action is help (including not knowing), answer, revise, step, or clarify. "
             "Only use step when a saved previous.focus owns the earlier teaching question. "
+            "FIRST complete scope_review against the SAME active understood original goal. "
+            "required_outcome is what that task actually asks; submitted_work summarizes the "
+            "student's current work plus retained same-task work; unmet_requirements lists "
+            "only original requirements still absent. If the response to a teaching question "
+            "already fulfills the original goal, use answer/revise with its part update. "
+            "Do not require the learner to restate an already complete explanation as a "
+            "separate final answer. Step requires at least one genuinely unmet original "
+            "requirement, not merely an earlier focus label or the words 'original question'. "
             "A request to supply missing task/work is a clarification, not a graded teaching "
             "step. When the learner then supplies a problem and an attempted answer, evaluate "
             "that submitted work with answer/revise and the original part ID. The next_focus "
@@ -1078,7 +1086,8 @@ def _build_messages(
             "contiguous exact span containing all the submitted quantities; do not concatenate "
             "separate fragments into an invented quote. Include only addressed parts; omit earlier answers. "
             "A bare reply to the last teaching question belongs to its stated focus. "
-            "A reply to an intermediate question is step, even if its number happens to be the final answer. "
+            "A reply to an intermediate question is step when original requirements remain, "
+            "even if its number happens to match a final value. "
             "If the learner explicitly submits an original answer while a step is open, "
             "use action=answer/revise and return all addressed updates. A numbered submission itself "
             "identifies the original parts; it does not require the words 'final answer'. "
@@ -2371,14 +2380,21 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
     if free_part_count:updates['maxItems']=free_part_count
     next_focus = obj({"kind": {"type": "string", "enum": ["part", "step"]},
                       "part": part_id, "asked_calculation": optional(string)})
-    free_turn = obj({
-        "action": {"type": "string", "enum": ["help", "answer", "revise",
-                    *(["step"] if free_focus_kind in {"step", "part"} else []), "clarify"]},
+    free_turn_fields = {
         "parts": {**strings,'maxItems':0} if free_part_count else strings,
         "updates": updates,
         "step_verdict": optional(verdict),
         "next_focus": optional(next_focus),
-    })
+    }
+    def grading_branch(actions, *, partial=False):
+        return obj({
+            "scope_review":obj({"required_outcome":string,"submitted_work":string,
+                "unmet_requirements":{**strings, 'minItems':1 if partial else 0}}),
+            "action":{**string,"enum":actions}, **free_turn_fields})
+    grading_branches = ([grading_branch(['step'],partial=True)]
+                       if free_focus_kind in {'step','part'} else [])
+    grading_branches += [grading_branch(['help','answer','revise','clarify']), {'type':'null'}]
+    free_turn = {'anyOf':grading_branches}
     clarification_schemas = {
         "goal": obj({"kind": {**string, "enum": ["goal"]},
             "context": ref('localized'),
@@ -2473,7 +2489,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
                                          "answer_status": string}),
         "grade_scope": obj({"request_type": string, "scope_status": string, "confidence": string,
                             "estimated_min_grade": optional(integer), "reason": string}),
-        "free_turn": optional(free_turn), "curriculum_evidence_signal": string,
+        "free_turn": free_turn, "curriculum_evidence_signal": string,
         "course_action_evidence": array(obj({
             "action_id": string, "evidence_state": string, "evidence_span": string,
             "satisfied_criteria": strings, "confidence": number,
