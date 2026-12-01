@@ -570,7 +570,23 @@ lets the existing clarification/grade gates consume the same route.
     if selection and selection in sources.get('current', '') and len(named_by([selection])) == 1:
         goal_quotes = [selection]
     named_targets = named_by(goal_quotes)
-    ambiguous_scope = scope.get('reference') == 'relative' or (
+    retained_target = False
+    contribution = current.get('learner_contribution') or {}
+    if (not named_targets and current.get('route') == 'confirmed'
+            and previous.get('route') == 'confirmed'
+            and current.get('turn_role') in {'solution_attempt', 'support_request'}
+            and not contribution.get('task_updates')):
+        prior_quotes = list((previous.get('learner_request') or {}).get('evidence', []))
+        prior_quotes += previous.get('goal_evidence') or []
+        prior_quotes = [q for q in prior_quotes if isinstance(q, str) and q
+                        and any(q in source for source in sources.values())]
+        named_targets = named_by(prior_quotes)
+        retained_target = len(named_targets) == 1
+        if retained_target:
+            current['goal_evidence'] = prior_quotes
+            current['learner_request'] = {**current.get('learner_request', {}),
+                                         'evidence': prior_quotes}
+    ambiguous_scope = (scope.get('reference') == 'relative' and not retained_target) or (
         scope.get('reference') == 'named' and len(objects) > 1 and len(named_targets) != 1)
     candidates = (objects if ambiguous_scope else list(dict.fromkeys(filter(None,
         (source_quote(q) for q in grounding.get('unresolved_referents', []))))))

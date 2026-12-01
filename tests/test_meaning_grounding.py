@@ -252,6 +252,24 @@ def test_solution_attempt_keeps_the_active_request_selection_evidence():
     assert out['problem_understanding']['goal_evidence']==[selection]
 
 
+def test_answer_evidence_does_not_replace_prior_confirmed_request_ownership():
+    original='I see the fraction 3/5 and a vertical graph axis labeled 0, 5, 10.'
+    selection='I mean the 0 at the bottom of the vertical graph axis.'
+    answer='The next tick shows 5; the bottom label is zero.'
+    p=payload('context',quote=selection,source='turn:2')
+    p['problem_understanding'].update(goal_evidence=[answer],turn_role='solution_attempt',
+        learner_request={'referent':'vertical graph axis','purpose':'read the label','evidence':[answer]},
+        learner_contribution={'task_updates':[],'solution_evidence':[answer],'role':'solution_attempt'})
+    p['problem_understanding']['meaning_grounding']['referent_scope']={
+        'reference':'named','selected_name':'the 0 at the bottom of the vertical graph axis',
+        'objects':[{'object_id':'f','source_id':'original','quote':'the fraction 3/5'},
+                   {'object_id':'g','source_id':'original','quote':'a vertical graph axis labeled 0, 5, 10'}]}
+    previous={'route':'confirmed','learner_request':{'evidence':[selection]}}
+    out=apply_meaning_grounding(p,{'original':original,'turn:2':selection,'current':answer},previous,'English')
+    assert out['problem_understanding']['route']=='confirmed'
+    assert out['problem_understanding']['learner_request']['evidence']==[selection]
+
+
 @pytest.mark.parametrize('language,notice', [('English/Chinese','我先按这个意思理解'),('English/Spanish','Por ahora')])
 def test_assumption_disclosure_uses_requested_languages(language,notice):
     out=apply_meaning_grounding(payload(),{'current':'Question'},language=language)
