@@ -190,7 +190,8 @@ def test_current_short_selection_resolves_the_existing_full_object_description()
     assert out['problem_understanding']['route']=='confirmed'
 
 
-def test_pending_referent_uses_current_selection_not_old_goal_or_common_words():
+@pytest.mark.parametrize('selected_name', ['vertical graph axis', '0 at the bottom of the vertical graph axis'])
+def test_pending_referent_uses_current_selection_not_old_goal_or_common_words(selected_name):
     original='I see the fraction 3/5 and a vertical graph axis labeled 0, 5, 10.'
     current='I mean the 0 at the bottom of the vertical graph axis.'
     p=payload('context',quote=current)
@@ -198,13 +199,23 @@ def test_pending_referent_uses_current_selection_not_old_goal_or_common_words():
     p['problem_understanding']['learner_request']={'referent':'vertical graph axis',
         'purpose':'understand the bottom label', 'evidence':[current]}
     p['problem_understanding']['meaning_grounding']['referent_scope']={
-        'reference':'named','selected_name':'vertical graph axis','objects':[
+        'reference':'named','selected_name':selected_name,'objects':[
             {'source_id':'original','quote':q} for q in
             ('the fraction 3/5','a vertical graph axis labeled 0, 5, 10')]}
     out=apply_meaning_grounding(p,{'original':original,'current':current},
         {'route':'clarify','clarification':{'kind':'referent'}},'English')
     assert out['problem_understanding']['route']=='confirmed'
     assert out['problem_understanding']['goal_evidence']==[current]
+
+
+def test_shared_article_cannot_bind_an_unnamed_target():
+    text='I see the fraction 3/5 and a vertical graph axis. What is the bottom number?'
+    p=payload('explicit',quote=text)
+    p['problem_understanding']['goal_evidence']=['What is the bottom number?']
+    p['problem_understanding']['meaning_grounding']['referent_scope']={
+        'reference':'named','selected_name':'the bottom number','objects':[
+            {'source_id':'current','quote':q} for q in ('the fraction 3/5','a vertical graph axis')]}
+    assert apply_meaning_grounding(p,{'current':text},language='English')['problem_understanding']['route']=='clarify'
 
 
 @pytest.mark.parametrize('language,notice', [('English/Chinese','我先按这个意思理解'),('English/Spanish','Por ahora')])

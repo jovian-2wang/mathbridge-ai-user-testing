@@ -1,4 +1,6 @@
 """Problem understanding and clarification in the existing Tutor response."""
+import re
+from difflib import SequenceMatcher
 
 INSTRUCTIONS = """
 UNDERSTAND, THEN ROUTE, IN THIS SAME RESPONSE:
@@ -529,10 +531,20 @@ lets the existing clarification/grade gates consume the same route.
     # The existing Tutor supplies a source-bound name, rather than local code
     # guessing semantic identity from individual words (including articles).
     selected_name = scope.get('selected_name', '').strip()
+    def names_object(name, quotes):
+        if not selected_name or not any(selected_name in q for q in quotes):
+            return False
+        if selected_name in name:
+            return True
+        # The requested part may wrap the object name in a longer phrase.
+        # Preserve a contiguous source phrase; never combine scattered words
+        # or let a shared article alone establish ownership.
+        left = re.findall(r'\w+', selected_name.casefold())
+        right = re.findall(r'\w+', name.casefold())
+        return SequenceMatcher(None, left, right, autojunk=False).find_longest_match().size >= 2
     def named_by(quotes):
         return [name for name in objects if any(name in q for q in quotes)
-                or (selected_name and selected_name in name
-                    and any(selected_name in q for q in quotes))]
+                or names_object(name, quotes)]
     request_quotes = (current.get('learner_request') or {}).get('evidence', [])
     if (previous.get('clarification') or {}).get('kind') == 'referent':
         current_quotes = [q for q in request_quotes if isinstance(q, str)
