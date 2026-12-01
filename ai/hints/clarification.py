@@ -558,12 +558,14 @@ lets the existing clarification/grade gates consume the same route.
                 if any(any(name in q for q in quotes) or names_object(name, quotes)
                        for name in names)]
     request_quotes = (current.get('learner_request') or {}).get('evidence', [])
-    if (previous.get('clarification') or {}).get('kind') == 'referent':
-        current_quotes = [q for q in request_quotes if isinstance(q, str)
-                          and q and q in sources.get('current', '')]
-        if len(named_by(current_quotes)) == 1:
-            goal_quotes = current_quotes
-            current['goal_evidence'] = current_quotes
+    # Understanding, clarification and grading use the same active request.
+    # Its validated evidence remains authoritative after the selection turn;
+    # a solution attempt need not restate the established object name.
+    request_quotes = [q for q in request_quotes if isinstance(q, str) and q
+                      and any(q in source for source in sources.values())]
+    if len(named_by(request_quotes)) == 1:
+        goal_quotes = request_quotes
+        current['goal_evidence'] = request_quotes
     selection = grounding.get('resolution_quote', '')
     if selection and selection in sources.get('current', '') and len(named_by([selection])) == 1:
         goal_quotes = [selection]
