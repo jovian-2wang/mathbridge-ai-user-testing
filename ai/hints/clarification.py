@@ -4,6 +4,33 @@ INSTRUCTIONS = """
 UNDERSTAND, THEN ROUTE, IN THIS SAME RESPONSE:
 Write problem_understanding before choosing a formula, explanation or visual.
 Use the latest learner message, original task, course and conversation together.
+Establish meaning_grounding FIRST. understanding_sources contains verbatim,
+source-ID-addressed learner/task data, never your earlier interpretation.
+Use mode=explicit only when those words establish the intended object AND goal;
+mode=context only when an established object in the ACTIVE task resolves them.
+Quote the source that establishes that meaning, not merely the words being
+interpreted. A location, relative position, vague name or demonstrative can
+identify a PART without establishing what object/system it belongs to. A common
+convention can favor an interpretation but cannot supply that missing authority.
+Use mode=tentative if one conventional meaning permits useful conceptual help
+without inventing necessary givens. Put the unconfirmed interpretation in notice
+in the requested languages. The runtime displays this notice before BOTH normal
+and visual explanations; do not write a second assumption notice in the hint.
+Use mode=unresolved and clarify when no meaning is sufficiently supported or the
+missing information changes what can be validly explained/calculated.
+The notice is a routing disclosure, not a replacement for the existing hint.
+Keep assumed meaning OUT of known_facts. Record only actual givens there.
+An earlier Tutor explanation, example, or provisional interpretation is NEVER
+confirmation. While a previous interpretation is tentative, set resolution_quote
+only to exact words in the CURRENT learner message that confirm or replace that
+meaning. Asking why, requesting another explanation, doing a calculation under
+the assumption, or merely continuing the conversation does not confirm it.
+Use an empty resolution_quote until it is resolved. A direct confirmation or
+correction can establish meaning even without changing numeric givens.
+All evidence quotes must occur verbatim in their named understanding_sources.
+Do not cite interests, retrieved illustrative examples or generated task summaries
+as authority for the learner's intended meaning. These provenance decisions,
+not independent confidence labels, control confirmed/provisional routing.
 First resolve learner_request: purpose is the kind of help actually requested;
 referent identifies the actual task, expression, step or concept this help is
 about, using the current task and conversation; evidence quotes the learner.
@@ -71,8 +98,10 @@ not a separate verifier, retry, topic rule or extra model request.
 Choose one route in the same Tutor call:
 - confirmed: the goal and necessary information are established; explain normally.
 - provisional: context favors one meaning without confirming it, and no necessary
-  fact is missing. State the assumption at the START of the explanation and paired
-  visual hint, then continue. Do not invent probability scores or measurements.
+  fact is missing. Use meaning_grounding.mode=tentative and its localized notice;
+  the runtime displays that assumption first, then the unchanged hint. Do not
+  invent probability scores or measurements. Do not grade or complete a task
+  under an unconfirmed interpretation.
 - clarify, kind=goal: the requested meaning/quantity is unresolved. Leave topic
   and goal EMPTY instead of committing to one interpretation. Also leave request
   empty and goal_evidence/missing_information empty: no selected goal exists yet
@@ -246,6 +275,21 @@ def normalize_understanding(value, response_language=None):
     if not isinstance(value, dict) or value.get('route') not in {'confirmed', 'provisional', 'clarify'}:
         raise ValueError('Invalid problem understanding route')
     result = {'route': value['route']}
+    grounding = value.get('meaning_grounding')
+    if grounding is not None:
+        if (not isinstance(grounding, dict) or grounding.get('mode') not in
+                {'explicit', 'context', 'tentative', 'unresolved'}
+                or not isinstance(grounding.get('evidence'), list)
+                or not isinstance(grounding.get('resolution_quote'), str)
+                or any(not isinstance(q, dict) or not isinstance(q.get('source_id'), str)
+                       or not isinstance(q.get('quote'), str) or not q['quote'].strip()
+                       for q in grounding['evidence'])):
+            raise ValueError('Invalid meaning grounding')
+        result['meaning_grounding'] = grounding
+        if result['route'] != 'clarify':
+            if grounding['mode'] == 'unresolved':
+                raise ValueError('Unresolved meaning requires clarification')
+            result['route'] = 'provisional' if grounding['mode'] == 'tentative' else 'confirmed'
     if 'visual_request' in value:
         if value['visual_request'] not in {'request', 'withdraw', 'unchanged'}:
             raise ValueError('Invalid visual request update')
@@ -281,9 +325,14 @@ def normalize_understanding(value, response_language=None):
             raise ValueError('Invalid learner request')
         result['learner_request'] = request
     for key in ('topic', 'goal', 'request', 'basis', 'assumption'):
-        if not isinstance(value.get(key), str):
+        text = value.get(key)
+        if key == 'assumption' and grounding is not None:
+            notice = grounding.get('notice')
+            text = ' / '.join(notice.get(c, '').strip() for c in _language_codes(response_language)
+                              if isinstance(notice, dict) and isinstance(notice.get(c), str))
+        if not isinstance(text, str):
             raise ValueError('Invalid problem understanding text')
-        result[key] = value[key].strip()
+        result[key] = text.strip()
     for key in ('known_facts', 'missing_information'):
         items = value.get(key)
         if not isinstance(items, list) or any(not isinstance(item, str) for item in items):
@@ -367,6 +416,110 @@ def normalize_understanding(value, response_language=None):
     if not result['request'] or (result['route'] == 'provisional' and not result['assumption']):
         raise ValueError('Incomplete problem understanding')
     return result
+
+
+def _language_codes(language):
+    return {'Chinese': ('zh',), 'Spanish': ('es',), 'English/Chinese': ('en', 'zh'),
+            'English/Spanish': ('en', 'es')}.get(language, ('en',))
+
+
+def meaning_grounding_schema(source_ids, route=None, clarification_kind=None):
+    """The same Tutor declares the source of meaning before composing content."""
+    def obj(properties):
+        return {'type': 'object', 'properties': properties, 'required': list(properties),
+                'additionalProperties': False}
+    string = {'type': 'string'}
+    quote = obj({'source_id': {'type': 'string', 'enum': list(source_ids) or ['current']},
+                 'quote': {**string, 'minLength': 1}})
+    localized = obj({code: string for code in ('en', 'es', 'zh')})
+    modes = (('explicit', 'context') if route == 'confirmed' else ('tentative',) if route == 'provisional'
+             else ('unresolved',) if clarification_kind == 'referent' else
+             ('explicit', 'context', 'unresolved') if route == 'clarify' else
+             ('explicit', 'context', 'tentative', 'unresolved'))
+    return {'anyOf': [obj({
+        'mode': {'type': 'string', 'enum': [mode]},
+        'evidence': {'type': 'array', 'items': quote, 'minItems': 1 if mode in {'explicit', 'context'} else 0},
+        'notice': localized if mode == 'tentative' else {'type': 'null'},
+        'resolution_quote': string,
+    }) for mode in modes]}
+
+
+def understanding_sources(latest, task_state=None, course_context=''):
+    """Only verbatim input has authority; generated summaries are not sources."""
+    state = task_state or {}
+    sources = dict(state.get('learner_sources') or {})
+    if state.get('original_text'):
+        sources['original'] = state['original_text']
+    if course_context and not state:
+        sources['course'] = course_context
+    sources['current'] = str(latest)
+    return sources
+
+
+def apply_meaning_grounding(payload, sources, previous=None, language=None):
+    """Enforce source authority and assumption lifetime, without inferring math.
+
+The Tutor interprets meaning in its existing call. Local code validates quotes,
+prevents self-confirmation, exposes tentative meaning in both display paths, and
+lets the existing clarification/grade gates consume the same route.
+"""
+    current = payload.get('problem_understanding') or {}
+    grounding = current.get('meaning_grounding')
+    if not grounding:
+        return payload  # Legacy saved replies retain their original contract.
+    previous = previous or {}
+    current = dict(current)
+    grounding = dict(grounding)
+    evidence = grounding['evidence']
+    valid = all(q['source_id'] in sources and q['quote'] in sources[q['source_id']] for q in evidence)
+    if grounding['mode'] in {'explicit', 'context'}:
+        valid = valid and bool(evidence)
+    resolution = grounding.get('resolution_quote', '').strip()
+    resolved = bool(resolution and resolution in sources.get('current', ''))
+    if previous.get('route') == 'provisional' and current['route'] == 'confirmed' and not resolved:
+        # A new response cannot promote the Tutor's own previous interpretation.
+        grounding = dict(previous.get('meaning_grounding') or {
+            'mode': 'tentative', 'notice': {code: previous.get('assumption', '')
+                                         for code in _language_codes(language)},
+            'evidence': [], 'resolution_quote': '',
+        })
+        grounding['resolution_quote'] = ''
+        current.update(route='provisional', assumption=previous.get('assumption', ''))
+    if resolution and not resolved:
+        valid = False
+    if current['route'] == 'provisional':
+        notice = grounding.get('notice') or {}
+        valid = valid and all(isinstance(notice.get(c), str) and notice[c].strip()
+                              for c in _language_codes(language))
+    if not valid:
+        questions = {'en': 'Please share the expression, diagram, or exact part you mean so I can check the interpretation.',
+                     'zh': '请提供你指的算式、图或具体部分，以便确认题意。',
+                     'es': 'Comparte la expresión, el diagrama o la parte exacta a la que te refieres para confirmar su significado.'}
+        question = '\n\n'.join(questions[c] for c in _language_codes(language))
+        clarification = {'kind': 'referent', 'question': question, 'options': []}
+        current.update(route='clarify', topic='', goal='', goal_evidence=[], assumption='',
+                       request=question, missing_information=[question], clarification=clarification,
+                       teaching_plan=None, premise_check={'status':'incomplete',
+                           'reason':'The claimed interpretation lacks a valid learner/task source.', 'evidence':[]})
+        current['learner_request'] = {**current.get('learner_request', {}), 'referent': None}
+        grounding = {'mode':'unresolved', 'evidence':[], 'notice':None, 'resolution_quote':''}
+    current['meaning_grounding'] = grounding
+    payload = {**payload, 'problem_understanding': current,
+               'clarification': current.get('clarification'),
+               'clarified_request': current['request'] if current['route'] != 'clarify' else None}
+    if current['route'] == 'provisional':
+        templates = {'en': 'For now, I am assuming: {meaning} Please tell me if you mean something else.',
+                     'zh': '我先按这个意思理解：{meaning} 如果你指的是别的意思，请告诉我。',
+                     'es': 'Por ahora, supongo lo siguiente: {meaning} Dime si te refieres a otra cosa.'}
+        prefix = '\n\n'.join(templates[c].format(meaning=grounding['notice'][c].strip())
+                             for c in _language_codes(language))
+        current['assumption'] = ' / '.join(grounding['notice'][c].strip() for c in _language_codes(language))
+        payload['answer'] = prefix + '\n\n' + str(payload.get('answer') or '')
+        visual = dict(payload.get('tutor_visual_output') or {})
+        if visual.get('matched_hint'):
+            visual['matched_hint'] = prefix + '\n\n' + visual['matched_hint']
+        payload['tutor_visual_output'] = visual
+    return payload
 
 
 def merge_understanding_support(value, previous=None):

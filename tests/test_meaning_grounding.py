@@ -1,0 +1,99 @@
+import json
+from copy import deepcopy
+import pytest
+from ai.hints.clarification import apply_meaning_grounding, normalize_understanding, understanding_sources
+from ai.hints.task_state import new_task, support_for_task, finish_turn
+from test_problem_understanding import understanding, response, call
+
+
+def grounded(mode='tentative', quote='', source='current', resolution=''):
+    return {'mode':mode, 'evidence':[{'source_id':source,'quote':quote}] if quote else [],
+            'notice':{'en':'You mean the number below the fraction bar.',
+                      'zh':'你指的是分数线下面的数。','es':'Te refieres al número bajo la barra de fracción.'}
+                     if mode=='tentative' else None,
+            'resolution_quote':resolution}
+
+
+def payload(mode='tentative', **kwargs):
+    u=understanding('provisional' if mode=='tentative' else 'confirmed')
+    u['meaning_grounding']=grounded(mode,**kwargs)
+    return {'problem_understanding':normalize_understanding(u,'English'),
+            'answer':'Existing concept, formula and hint.',
+            'tutor_visual_output':{'show_visual':True,'svg':'unchanged SVG',
+                                  'matched_hint':'Existing paired hint.'}}
+
+
+def test_grounding_owns_route_and_notice_in_both_paths_without_rewriting_svg():
+    p=payload();p['problem_understanding']['route']='confirmed'
+    # Normalization derives a tentative route from its source ownership.
+    p['problem_understanding']=normalize_understanding(p['problem_understanding'],'English')
+    out=apply_meaning_grounding(p,{'current':'What does the lower number mean?'},language='English')
+    assert out['problem_understanding']['route']=='provisional'
+    assert out['answer'].startswith('For now, I am assuming:')
+    assert out['answer'].endswith(p['answer'])
+    assert out['tutor_visual_output']['matched_hint'].endswith('Existing paired hint.')
+    assert out['tutor_visual_output']['svg']=='unchanged SVG'
+
+
+@pytest.mark.parametrize('source,quote', [('current','not in the learner text'), ('old_hint','a fraction')])
+def test_generated_or_fabricated_sources_cannot_authorize_confirmed_teaching(source,quote):
+    out=apply_meaning_grounding(payload('explicit',quote=quote,source=source),
+                               {'current':'What does this mean?'},language='English')
+    assert out['problem_understanding']['route']=='clarify'
+    assert out['clarification']['kind']=='referent'
+    assert out['clarified_request'] is None
+
+
+def test_old_assumption_does_not_self_confirm_after_a_followup():
+    previous=payload()['problem_understanding']
+    out=apply_meaning_grounding(payload('context',quote='the lower number',source='original'),
+        {'current':'Why?', 'original':'What does the lower number mean?'},previous,'English')
+    assert out['problem_understanding']['route']=='provisional'
+    assert out['problem_understanding']['assumption']==previous['assumption']
+    assert 'For now, I am assuming:' in out['answer']
+
+
+@pytest.mark.parametrize('current', ['Yes, I mean the fraction 3/5.', 'No, I mean the vertical axis.'])
+def test_current_learner_confirmation_or_correction_can_resolve_assumption(current):
+    out=apply_meaning_grounding(payload('explicit',quote=current,resolution=current),
+                               {'current':current},payload()['problem_understanding'],'English')
+    assert out['problem_understanding']['route']=='confirmed'
+    assert out['answer']=='Existing concept, formula and hint.'
+
+
+def test_source_ledger_contains_original_and_learner_turns_not_generated_task_summary():
+    s=new_task('What does this mean?')
+    s['problem']='Generated interpretation of a fraction.'
+    s['learner_sources']={'turn:2':'It is the scale beside a chart.'}
+    sources=understanding_sources('The axis, yes.',s)
+    assert sources=={'current':'The axis, yes.','original':'What does this mean?',
+                     'turn:2':'It is the scale beside a chart.'}
+    assert 'Generated interpretation' not in json.dumps(sources)
+
+
+def test_existing_single_call_rejects_assumption_based_completion_and_keeps_hint():
+    s=new_task('What does that number mean?')
+    u=understanding('provisional',meaning_grounding=grounded(),turn_role='solution_attempt')
+    u['learner_contribution']={'role':'solution_attempt','task_updates':[], 'solution_evidence':['My next reply']}
+    raw=response(u,free_turn={'action':'answer','updates':[{'part':1,'quote':'My next reply','verdict':'correct'}]},
+                 curriculum_evidence_signal='correct',turn_complete=True)
+    out,messages=call(raw,support_for_task(s),current_problem_text=s['problem'])
+    assert 'understanding_sources' in messages[0].content
+    assert out['answer_status']=='understanding_tentative'
+    assert not out['is_answer_attempt'] and not out['is_correct_answer'] and not out['turn_complete']
+    committed=finish_turn(s,out,out['answer'])
+    assert not committed['completed'] and not committed['work'][0]['valid_for_current_conditions']
+    assert committed['learner_sources']['turn:1']=='My next reply'
+
+
+def test_invalid_authority_uses_same_call_clarification_gate_without_image_or_grading():
+    u=understanding(meaning_grounding=grounded('explicit',quote='invented referent'))
+    out,_=call(response(u,free_turn={'action':'answer','updates':[]}))
+    assert out['answer_status']=='clarification_needed'
+    assert not out['tutor_visual_output']['show_visual'] and not out['is_answer_attempt']
+
+
+@pytest.mark.parametrize('language,notice', [('English/Chinese','我先按这个意思理解'),('English/Spanish','Por ahora')])
+def test_assumption_disclosure_uses_requested_languages(language,notice):
+    out=apply_meaning_grounding(payload(),{'current':'Question'},language=language)
+    assert notice in out['answer'] and notice in out['tutor_visual_output']['matched_hint']

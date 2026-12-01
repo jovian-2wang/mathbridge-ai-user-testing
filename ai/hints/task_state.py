@@ -51,7 +51,7 @@ def _task_text(understanding):
                       understanding.get('goal', '')]).strip()
 
 
-def accept_understanding(state, payload):
+def accept_understanding(state, payload, *, student_text=None):
     """Apply one same-call understanding before either teaching or grading.
 
 Follow-ups may change the requested help and teaching focus, but cannot erase
@@ -61,6 +61,8 @@ the original facts/goals. Only supplied task information may revise the task.
     current = deepcopy(payload.get('problem_understanding'))
     if not current:
         return result, payload
+    if student_text is not None:
+        result.setdefault('learner_sources', {})[f"turn:{state['revision'] + 1}"] = str(student_text)
     previous = state.get('understanding') or {}
     contribution = current.get('learner_contribution') or {}
     plan = current.get('teaching_plan')
@@ -76,7 +78,10 @@ the original facts/goals. Only supplied task information may revise the task.
     updates_task = bool(contribution.get('task_updates')) or current.get('turn_role') == 'task_update'
     resolves_task = bool(previous.get('route') == 'clarify' and (
         updates_task or current.get('turn_role') == 'solution_attempt'))
-    can_revise = not previous or updates_task or resolves_task
+    resolves_assumption = bool(previous.get('route') == 'provisional'
+                              and current.get('route') == 'confirmed'
+                              and (current.get('meaning_grounding') or {}).get('resolution_quote'))
+    can_revise = not previous or updates_task or resolves_task or resolves_assumption
     if previous and not can_revise:
         for key in ('known_facts', 'goal', 'goal_evidence', 'topic'):
             current[key] = deepcopy(previous.get(key, current.get(key)))
@@ -137,6 +142,8 @@ def finish_turn(previous, payload, reply):
     state['revision'] += 1
     state['last_reply'] = str(reply)
     understanding = state.get('understanding') or {}
+    if understanding.get('route') == 'provisional':
+        state['completed'] = False
     clarification = payload.get('clarification')
     if clarification and understanding.get('route') == 'clarify':
         state['pending'] = {**clarification, 'problem': state['problem'],
@@ -154,7 +161,8 @@ def finish_turn(previous, payload, reply):
     if contribution.get('role') == 'solution_attempt' and contribution.get('solution_evidence'):
         state.setdefault('work', []).append({
             'revision': state['revision'], 'evidence': deepcopy(contribution['solution_evidence']),
-            'outcome': payload.get('free_grade_outcome'), 'valid_for_current_conditions': True,
+            'outcome': payload.get('free_grade_outcome'),
+            'valid_for_current_conditions': understanding.get('route') != 'provisional',
         })
     plan = understanding.get('teaching_plan')
     if plan and not clarification:
