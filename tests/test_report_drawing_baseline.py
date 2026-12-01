@@ -40,11 +40,31 @@ def test_restored_visual_wire_keeps_understanding_and_grading_contracts():
     schema = _tutor_response_format()['json_schema']['schema']
     assert {'problem_understanding', 'free_turn'} <= schema['properties'].keys()
     visual = schema['properties']['visual_output']['properties']
-    assert not {'scene_layout', 'scene_subjects', 'reference_transforms', 'example'} & visual.keys()
+    assert not {'scene_layout', 'scene_subjects', 'reference_transforms'} & visual.keys()
+    assert set(visual['example']['properties']) == {'scope', 'text'}
     refs = {item['$ref'].split('/')[-1] for item in visual['local_geometry']['items']['anyOf']}
     assert 'number_line_ticks' in refs
     assert not {'axis_displacement', 'triangle_marks', 'prism_layers'} & refs
-    assert {'explanation', 'example', 'question'} == schema['$defs']['hint']['properties'].keys()
+    assert {'explanation', 'question'} == schema['$defs']['hint']['properties'].keys()
+
+
+def test_current_hint_keeps_one_example_and_formula_with_restored_drawing():
+    from ai.hints.tutor_chain import _parse_json_response
+    sections = {'explanation': {'en': 'Meaning of the relationship.', 'zh': '关系的含义。', 'es': ''},
+                'question': {'en': 'What is your next step?', 'zh': '下一步是什么？', 'es': ''}}
+    example = {'en': 'One shared example.', 'zh': '同一份例子。', 'es': ''}
+    result = _parse_json_response(json.dumps({
+        'answer': sections, 'formula_reference_id': 'none',
+        'custom_formula': {'latex':'a=b+c', 'symbols':[
+            {'symbol':'a', 'meaning':{'en':'total quantity', 'zh':'总量', 'es':''}}]},
+        'visual_output': {'show_visual':True, 'example':{'scope':'current_problem','text':example},
+                         'svg':'<svg viewBox="0 0 100 100"><rect x="10" y="10" width="80" height="80"/></svg>',
+                         'matched_hint':sections},
+    }), 'English/Chinese')
+    for hint in (result['answer'], result['tutor_visual_output']['matched_hint']):
+        assert hint.count(example['en']) == hint.count(example['zh']) == 1
+        assert 'a=b+c' in hint and 'total quantity' in hint and '总量' in hint
+        assert hint.index('Meaning of the relationship.') < hint.index('a=b+c') < hint.index(example['en'])
 
 
 @pytest.mark.parametrize('svg', ['', '<svg viewBox="0 0 720 360"><circle cx="80" cy="80" r="20"/></svg>'])

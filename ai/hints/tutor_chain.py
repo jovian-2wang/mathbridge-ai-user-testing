@@ -83,7 +83,8 @@ def _visual_disclosure_relation_ids() -> str:
 
 _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor call:
 - For an instructional math reply, answer and visual_output.matched_hint each
-  contain explanation, example and question.
+  contain explanation and question. The ONE example is owned by
+  visual_output.example.text and inserted into both display paths locally.
   Each prose field is an object with en, es, zh string fields. Fill only
   the requested response languages; leave other languages empty. Never put a
   whole bilingual reply in a single language field. The language mode selects
@@ -94,7 +95,7 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
   paragraphs (separate the formula with a blank line if useful), then connect
   this meaning to the current scene. Reading order alone is not a definition.
   Do not introduce another numbered example, story or analogy in explanation;
-  all example prose belongs to the example paragraph.
+  all example prose belongs to visual_output.example.text and its owned scene.
   When textbook reference DATA is supplied, select the reference that actually
   fits the current learning goal. Its definition, formula/rule, symbols and
   conditions constrain correctness in BOTH answer and visual_output.matched_hint;
@@ -123,11 +124,11 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
   A general formula is instructional knowledge, not the student's computed
   answer; leave the requested calculation/decision for the student unless the
   authoritative task step asks them to derive that formula themselves.
-  example: illustrate that meaning, not merely repeat the group labels or order.
+  visual_output.example.text: illustrate that meaning, not merely repeat the group labels or order.
   Apply the concept to the chosen scene. A simpler example may use different
-  values; identify it as an example and keep those values out of the current
-  problem's diagram. Keep the answer useful without an image; matched_hint
-  describes the selected SVG.
+  values; identify it as an example. When showing a picture, depict BOTH this
+  example and the original problem in separately titled regions of that SVG.
+  Keep each region's quantities within its own scene.
   question: ask ONE achievable learner task about the current problem/diagram,
   helping the learner use the concept rather than repeatedly identify a group.
   Its translations
@@ -139,7 +140,7 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
   The plan's mathematical_basis and next_step decide what explanation is needed.
 - visual_output.matched_hint uses the SAME object structure and response
   languages. For the first explanation, supply nonempty explanation/question
-  and one concrete example; each display path contains all three
+  and one concrete visual_output.example.text; the runtime assembles all three
   displayed sections for both answer and matched_hint. Bind the
   diagram explanation and question to the actual SVG facts; a separately marked
   simpler example must illustrate the same concept and compatible scene/units.
@@ -1327,8 +1328,9 @@ def _build_messages(
             "method-variety advice above. If a reference base is supplied, preserve its core mathematical "
             "structure and make a useful similar variant responding to the learner. "
             "For a request for a similar picture, preserve the representation family. When the learner asks for a different drawing method or another way to understand the same problem, you may change the representation family while preserving the given mathematics, scale and equal-whole conditions. "
-            "Without a reference, choose a suitable first diagram. Use only the current problem "
-            "and supplied curriculum context for facts, labels and quantities. "
+            "Without a reference, choose a suitable first diagram. The current-problem region uses only the current problem "
+            "and supplied curriculum context for facts, labels and quantities. A separately titled example region "
+            "may use this response's example quantities; never transfer them into the original problem. "
             "Known quantities and given coordinates are inputs, not answers: always show them faithfully, including their shading and positions. Do not hide them to protect a comparison. Do not put the final derived answer, final comparison, or a protected "
             "relationship in the SVG or caption. Set reveals_answer=true if the "
             "candidate would expose an answer; list only supplied relation IDs "
@@ -1363,8 +1365,8 @@ def _build_messages(
             "because local validation may require a fallback. Do not promise a number "
             "line, fraction bar, circle, or other specific layout in the prose.\n"
             "The visual_output object must contain exactly these fields: "
-            "show_visual (boolean), svg (string), caption (string), reason "
-            "(string), matched_hint (structured explanation/example/question object), reveals_answer (boolean), representation_type (string), "
+            "show_visual (boolean), example (scope and localized text, the sole hint example), svg (string), caption (string), reason "
+            "(string), matched_hint (structured explanation/question object), reveals_answer (boolean), representation_type (string), "
             "visual_variant_id (string), "
             "visual_summary (string), visible_relations (array of supplied IDs), "
             "local_geometry (array of local repair descriptors), and alternatives (always an empty array).\n"
@@ -1426,13 +1428,17 @@ plain mathematical shape as a concrete object or invent a learner preference.
 
 Choose the scene ONCE in this same response. Use it consistently in SVG,
 caption and matched_hint, with actual object names, units and math meaning.
-matched_hint follows the structured definition/example/question format above;
-its explanation teaches the concept, not just the order of the groups. A
-separate example may have its own values, but the SVG and final question use
-CURRENT problem facts. A standard mathematical diagram should be described as
-such; explain the connection to the example without claiming its objects are
-visible. Keep answer representation-neutral for existing fallback/no-image
-paths. matched_hint must preserve answer's learning step, hint level and next
+matched_hint supplies the explanation and question; visual_output.example.text
+is the sole source of example prose, inserted into both hints by the existing
+formatter. Use scope=current_problem for the original quantities, teaching_example
+for distinct example quantities, or none only when no example is needed.
+Keep the latest structured teaching and formula instructions above unchanged.
+The restored drawing path accepts ONE complete SVG. If the example uses different
+quantities, draw its region and the original-problem region together in that SVG,
+with separate visible headings and no mixed quantities. Do not return a separate
+SVG fragment. Local geometry may describe objects in either labeled region.
+Keep answer representation-neutral for existing fallback/no-image paths;
+matched_hint must preserve answer's learning step, hint level and next
 learner action; use it only with this selected SVG. Return caption with explicit
 English: and selected second-language prefixes (中文: or Español:), each on its
 own line, so each language can be displayed in its own section. No extra language.
@@ -2295,7 +2301,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         "box": obj({key: number for key in ("x", "y", "width", "height")}),
     }
     paragraphs = obj({
-        key: ref("localized") for key in ("explanation", "example", "question")
+        key: ref("localized") for key in ("explanation", "question")
     })
     definitions["hint"] = paragraphs
     box = ref("box")
@@ -2340,8 +2346,12 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         definitions[kind] = obj({"kind": {"type": "string", "enum": [kind]},
                                  "target_id": string, **properties})
     visual = obj({
-        "show_visual": boolean, "svg": string,
-        "matched_hint": ref("hint"),
+        "show_visual": boolean,
+        # Preserve the current hint's one example source. The restored renderer
+        # receives one complete SVG; it needs no fragment-ownership machinery.
+        "example": obj({"scope": {"type": "string", "enum": ["none", "current_problem", "teaching_example"]},
+                        "text": ref("localized")}),
+        "svg": string, "matched_hint": ref("hint"),
         "local_geometry": array({"anyOf": [ref(kind) for kind in geometry]}),
         **{name: string for name in ("caption", "reason", "representation_type",
                                      "visual_variant_id", "visual_summary")},
