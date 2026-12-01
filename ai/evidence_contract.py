@@ -502,7 +502,10 @@ def free_attempt_state(problem, previous, report, student_text, *, opening=False
         return state, "help"
     if bare and not focus and (solved or count != 1 or previous.get("last_question")):
         return state, "clarify"
-    if bare and focus.get("kind") == "part":
+    if bare and focus.get("kind") == "part" and action != "step":
+        # The same-call understanding can identify a reply to the displayed
+        # teaching question as an intermediate step. Its scoped judgment must
+        # not be overwritten by an older, broader part-focus label.
         action = "answer"
     if not labelled and focus.get("kind") == "step" and bare:
         # A bare value answers the displayed teaching step. A non-bare final

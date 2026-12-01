@@ -195,3 +195,19 @@ def test_clarification_to_wrong_work_keeps_one_normalized_instruction_and_focus(
     assert committed['pending'] is None
     assert committed['teaching'][-1]['reply']==instruction
     assert not committed['completed']
+
+
+def test_bare_answer_to_a_teaching_step_is_not_promoted_by_an_old_part_label():
+    s,_=turn(new_task('Explain and correct the submitted result.'), meaning('task_update'))
+    s['grade']['focus']={'kind':'part','part':1}
+    s['grade']['last_question']='How many equal parts make one whole?'
+    m=meaning('solution_attempt')
+    m['learner_contribution']['solution_evidence']=['7']
+    payload,_=call(response(m,answer='That identifies the unit. Now combine the counts.',
+        free_turn={'action':'step','updates':[],'step_verdict':'correct'}),
+        support_for_task(s),current_problem_text=s['problem'],curriculum_answer_text='7')
+    assert payload['free_grade_outcome']=='step'
+    assert payload['free_grade_state']['step_status']=='correct'
+    assert 'Which part' not in payload['answer']
+    s=finish_turn(s,payload,payload['answer'])
+    assert not s['completed'] and s['id']==payload['task_state']['id']
