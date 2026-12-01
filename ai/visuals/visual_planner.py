@@ -992,7 +992,7 @@ def _draw_prism_layers(group, viewbox, count, height, grid=None):
     group[:] = layers
 
 
-def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_owners=True) -> tuple[str, list[str]]:
+def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[str, list[str]]:
     """Complete explicitly identified geometry only; never infer meaning from paths.
 
     Invalid/missing metadata leaves the original image intact. Bounds here apply
@@ -1001,7 +1001,7 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_ow
     import math
     diagnostics = diagnostics if diagnostics is not None else []
     specs = specs if isinstance(specs, list) else []
-    if not specs and 'data-countable-grid' not in svg and 'data-layer-count' not in svg:
+    if not specs and 'data-countable-grid' not in svg:
         return svg, []
     try:
         root = ElementTree.fromstring(svg)
@@ -1051,7 +1051,7 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_ow
     # (e.g. a blank hundredths grid). Never infer units from chart backgrounds.
     claimed = {s.get('target_id') for s in specs if isinstance(s,dict) and isinstance(s.get('target_id'),str)}
     for ident,nodes in by_id.items():
-        if infer_owners and ident not in claimed and len(nodes) == 1 and nodes[0].get('data-countable-grid') == 'true':
+        if ident not in claimed and len(nodes) == 1 and nodes[0].get('data-countable-grid') == 'true':
             specs.append({'kind':'countable_grid', 'target_id':ident})
     comparisons = {}
     for item in specs[:12]:
@@ -1073,15 +1073,6 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_ow
                 if unit<=0: raise ValueError('invalid_shared_whole')
                 for item in group:
                     item['_shared_unit']=unit; item['_shared_height']=height
-            elif kind == 'ratio_tape':
-                # Only an explicit comparison ID establishes a common unit.
-                # Shrink to the narrowest existing unit; never expand a row
-                # into neighbouring labels or unrelated geometry.
-                widths = [number(item, 'unit_width') for item in group]
-                if min(widths) <= 0:
-                    raise ValueError('invalid_shared_ratio_unit')
-                for item in group:
-                    item['_shared_ratio_unit'] = min(widths)
             elif kind == 'fraction_circle':
                 radius=min(number(item,'r') for item in group)
                 if radius<=0: raise ValueError('invalid_shared_radius')
@@ -1094,16 +1085,6 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_ow
     specs=sorted(specs[:12],key=lambda item: (2 if item.get('kind') in label_kinds else 1 if item.get('kind')=='object_frame_fit' else 0) if isinstance(item,dict) else 0)
     object_boxes = {}
     actions = []
-    for group in root.iter(ns+'g'):
-        if not infer_owners or group.get('data-layer-count') is None or group.get('id') in claimed:
-            continue
-        try:
-            _draw_prism_layers(group, (vx, vy, vw, vh), int(group.get('data-layer-count')),
-                               number(group.attrib, 'data-stack-height'))
-        except (KeyError, ValueError, OverflowError) as exc:
-            diagnostics.append({'kind': 'prism_layers', 'status': 'invalid', 'reason': str(exc)})
-        else:
-            actions.append('prism_layers')
     used = set()
     for spec in specs:
         if not isinstance(spec, dict):
@@ -1113,46 +1094,6 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_ow
         kind = spec.get('kind')
         record = {"kind": kind, "target_id": ident, "status": "skipped", "reason": "unsupported_or_invalid_metadata"}
         diagnostics.append(record)
-        if kind == 'triangle_marks':
-            nodes = by_id.get(ident, []) if isinstance(ident, str) else []
-            try:
-                if len(nodes) != 1 or ident in unsafe_ids:
-                    raise ValueError('missing or transformed triangle group')
-                from ai.visuals.triangle_marks import complete_triangle
-                node = nodes[0]
-                if node.tag == ns+'polygon' and (spec.get('construction') or 'from_vertices') == 'from_vertices':
-                    # Keep the polygon ID and arithmetic bindings on the
-                    # polygon. Wrapping must not transfer them to a group.
-                    import copy
-                    group=ElementTree.Element(ns+'g',{'id':ident+'-marks'})
-                    group.append(copy.deepcopy(node))
-                    complete_triangle(group, spec, (vx,vy,vw,vh))
-                    group.attrib.pop('id')
-                    parent=next((p for p in root.iter() if node in list(p)),None)
-                    if parent is None:raise ValueError('triangle owner has no parent')
-                    at=list(parent).index(node);parent.remove(node);parent.insert(at,group)
-                    by_id[ident]=[group.find(ns+'polygon')]
-                elif node.tag == ns+'g':
-                    complete_triangle(node, spec, (vx,vy,vw,vh))
-                else:
-                    raise ValueError('triangle requires a group or matching measured polygon')
-                actions.append('triangle_marks')
-                record.update(status='applied', reason='vertex_grounded_marks')
-            except (ValueError, KeyError, TypeError, OverflowError) as exc:
-                record.update(status='invalid', reason=str(exc))
-            continue
-        if kind == 'prism_layers':
-            nodes = by_id.get(ident, []) if isinstance(ident, str) else []
-            try:
-                if len(nodes) != 1 or nodes[0].tag != ns+'g' or ident in unsafe_ids:
-                    raise ValueError('missing or transformed layer group')
-                _draw_prism_layers(nodes[0], (vx,vy,vw,vh), integer(spec, 'count', 1),
-                                   number(spec, 'height'), spec.get('top_grid'))
-                actions.append('prism_layers')
-                record.update(status='applied', reason='counted_solid')
-            except (ValueError, KeyError, TypeError, OverflowError) as exc:
-                record.update(status='invalid', reason=str(exc))
-            continue
         if kind == 'coordinate_points':
             # Roll back coordinate reconstruction: retain the Tutor SVG as drawn.
             record.update(status='unchanged', reason='coordinate_repair_disabled_preserve_original')
@@ -1185,18 +1126,10 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_ow
                 # from a missing/wrong ID list or a wrong row/column count.
                 xs=sorted(set(b[0] for b in boxes)); ys=sorted(set(b[1] for b in boxes))
                 cw,ch=boxes[0][2:]
-                # Decimal SVG coordinates can round a repeating cell width and
-                # compensate in the final cell. Accept only subpixel numerical
-                # precision differences, then let this same owned constructor
-                # rebuild an exact lattice from the observed whole envelope.
-                exact_lattice=(all(math.isclose(b[2],cw) and math.isclose(b[3],ch) for b in boxes)
-                    and all(math.isclose(b-a,cw) for a,b in zip(xs,xs[1:]))
-                    and all(math.isclose(b-a,ch) for a,b in zip(ys,ys[1:])))
-                def lattice_close(a,b):return math.isclose(a,b,rel_tol=1e-4,abs_tol=1e-6) and abs(a-b)<=.01
                 if (len(boxes)!=len(xs)*len(ys) or len(set((b[0],b[1]) for b in boxes))!=len(boxes)
-                    or any(not lattice_close(b[2],cw) or not lattice_close(b[3],ch) for b in boxes)
-                    or any(not lattice_close(b-a,cw) for a,b in zip(xs,xs[1:]))
-                    or any(not lattice_close(b-a,ch) for a,b in zip(ys,ys[1:]))):
+                    or any(not math.isclose(b[2],cw) or not math.isclose(b[3],ch) for b in boxes)
+                    or any(not math.isclose(b-a,cw) for a,b in zip(xs,xs[1:]))
+                    or any(not math.isclose(b-a,ch) for a,b in zip(ys,ys[1:]))):
                     raise ValueError('ambiguous_grid_geometry')
                 cells_changed = False
                 if kind == 'fraction_grid':
@@ -1210,26 +1143,13 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_ow
                     shaded, remainder = divmod(total * n, d)
                     if remainder:
                         raise ValueError('fraction_not_representable_by_whole_cells')
-                    # Compare resolved solid colours, not their spelling. The SVG
-                    # may use CSS names, short hex, RGB or HSL for the same paint.
-                    # Keep this normalization scoped to fraction grids; contextual
-                    # paints (url/var/currentColor) cannot be inferred here.
-                    from PIL import ImageColor
-                    def grid_color(value):
-                        try:
-                            rgba = ImageColor.getcolor(str(value).strip(), 'RGBA')
-                        except (ValueError, TypeError) as exc:
-                            raise ValueError('unsupported_grid_color') from exc
-                        channels = rgba[:3] if rgba[3] == 255 else rgba
-                        return '#' + ''.join(f'{channel:02x}' for channel in channels)
-                    fill = grid_color(spec['fill'])
-                    empty = grid_color(spec['empty_fill'])
-                    if fill == empty:
+                    fill=color(spec); empty=color({'fill':spec['empty_fill']})
+                    if fill.lower()==empty.lower():
                         raise ValueError('indistinguishable_grid_fills')
-                    paints = [grid_color(el.get('fill', 'black')) for el in cells]
+                    paints = [el.get('fill','').lower() for el in cells]
                     # A correct bar and a correct multi-row grid may have the same
                     # area fraction. Keep the actual layout when all units agree.
-                    if (not exact_lattice or len(cells) != total or
+                    if (len(cells) != total or
                         paints.count(fill.lower()) != shaded or paints.count(empty.lower()) != total-shaded):
                         cw=(right-x)/columns; ch=(bottom-y)/rows
                         rebuilt=[]
@@ -1666,8 +1586,6 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_ow
         # attributes caused the real fraction-circle repair to be skipped.
         paint_keys = {'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin'}
         allowed = {'id'} | (paint_keys if kind == 'fraction_circle' else set())
-        if kind == 'count_circles':
-            allowed.add('data-mathbridge-counted-circles')
         if any(k not in allowed for k in target.attrib):
             record['reason'] = 'group_has_style_or_other_attributes'
             continue
@@ -1679,13 +1597,30 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_ow
         try:
             kind = spec.get('kind')
             if kind == 'fraction_circle':
-                from ai.visuals.fraction_geometry import repair_fraction_circle
-                changed = repair_fraction_circle(target, spec)
-                if changed:
-                    actions.append(f'{kind}:{ident}')
-                    used.add(ident)
-                record.update(status='applied' if changed else 'unchanged', reason='circular_fraction_geometry')
-                continue
+                if any(el.tag.rsplit('}',1)[-1] not in {'g','path','line','circle'}
+                       or any(k in el.attrib for k in ('transform','style','class','clip-path','mask','filter'))
+                       for el in target.iter()):
+                    raise ValueError('fraction_group_contains_unowned_content')
+                n = integer(spec, 'numerator'); d = integer(spec, 'denominator', 1, 24)
+                if n > d:
+                    continue
+                cx, cy, radius = (number(spec,k) for k in ('cx','cy','r'))
+                fill = color(spec)
+                stroke = target.get('stroke', '#2D3748')
+                stroke_width = number({'v': target.get('stroke-width', '2')}, 'v')
+                if radius <= 0 or stroke_width < 0:
+                    raise ValueError('invalid_fraction_radius_or_stroke')
+                pad = max(2, stroke_width/2)
+                bounds(cx-radius-pad, cy-radius-pad, 2*(radius+pad), 2*(radius+pad))
+                if d == 1:
+                    add('circle', cx=cx, cy=cy, r=radius, fill=fill if n else '#FFFFFF', stroke=stroke, stroke_width=stroke_width)
+                else:
+                    for i in range(d):
+                        a = -math.pi/2 + i*2*math.pi/d; b = a+2*math.pi/d
+                        x1,y1 = cx+radius*math.cos(a),cy+radius*math.sin(a)
+                        x2,y2 = cx+radius*math.cos(b),cy+radius*math.sin(b)
+                        path=f'M {cx:g} {cy:g} L {x1:g} {y1:g} A {radius:g} {radius:g} 0 0 1 {x2:g} {y2:g} Z'
+                        add('path', d=path, fill=fill if i<n else '#FFFFFF', stroke=stroke, stroke_width=stroke_width)
             elif kind == 'ratio_tape':
                 x,y,u,h,gap=(number(spec,k) for k in ('x','y','unit_width','height','gap'))
                 if min(u,h) <= 0 or gap < 0:
@@ -1693,48 +1628,6 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_ow
                 rows=spec['rows']
                 if not isinstance(rows,list) or not 1 <= len(rows) <= 4:
                     continue
-                if len(target):
-                    unit = spec.get('_shared_ratio_unit', u)
-                    cells = list(target)
-                    counts = [integer(row,'count',1,100) for row in rows]
-                    # A row can expose each equal unit or one continuous bar
-                    # spanning its declared number of units. Both share the
-                    # same mathematical unit; preserve the chosen depiction.
-                    aggregate = len(cells)==len(rows) and len(cells)!=sum(counts)
-                    if (len(cells) != sum(counts) and not aggregate) or any(
-                        el.tag.rsplit('}',1)[-1] != 'rect' or len(el)
-                        or any(k in el.attrib for k in ('transform','style','class','clip-path','mask','filter'))
-                        for el in cells):
-                        raise ValueError('shared_ratio_requires_owned_rectangles')
-                    proposed = []; offset = 0
-                    for row, count in enumerate(counts):
-                        size=1 if aggregate else count
-                        row_cells = cells[offset:offset+size]; offset += size
-                        multiplicity=count if aggregate else 1
-                        actual_unit = number(row_cells[0].attrib,'width')
-                        if not (math.isclose(actual_unit,u*multiplicity) or math.isclose(actual_unit,unit*multiplicity)):
-                            raise ValueError('ratio_unit_metadata_mismatch')
-                        row_x=number(row_cells[0].attrib,'x');row_y=number(row_cells[0].attrib,'y')
-                        cell_gap=(number(row_cells[1].attrib,'x')-row_x-actual_unit) if size>1 else 0
-                        if cell_gap < -1e-6:raise ValueError('overlapping_ratio_units')
-                        for i, el in enumerate(row_cells):
-                            if not all(math.isclose(number(el.attrib,k),v) for k,v in
-                                       (('x',row_x+i*(actual_unit+cell_gap)),('y',row_y),('width',actual_unit),('height',h))):
-                                raise ValueError('ambiguous_ratio_row_geometry')
-                            proposed.append((el,row_x+i*(unit*multiplicity+cell_gap),unit*multiplicity))
-                    changed=[]
-                    for el,left,width in proposed:
-                        if not math.isclose(number(el.attrib,'x'),left) or not math.isclose(number(el.attrib,'width'),width):
-                            el.set('x',f'{left:.12g}'); el.set('width',f'{width:.12g}'); changed.append(el)
-                    if changed:
-                        actions.append(f'{kind}:{ident}'); used.add(ident)
-                    record.update(status='applied' if changed else 'unchanged',
-                                  reason='shared_ratio_unit_width', unit_width=unit)
-                    continue
-                # An empty owned group requests construction, not adjustment
-                # of existing cells. Apply the same declared shared unit in
-                # both paths, preserving the authored layout and row colours.
-                u = spec.get('_shared_ratio_unit', u)
                 for row, data in enumerate(rows):
                     count=integer(data,'count',1,100);fill=color(data);yy=y+row*(h+gap)
                     bounds(x-2,yy-2,count*u+4,h+4)
@@ -1750,6 +1643,8 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_ow
                     raise ValueError('circle_count_mismatch_requires_review')
                 if any(el.tag.rsplit('}',1)[-1]!='circle' for el in target) or any(el.get('transform') or el.get('style') for el in target.iter()):
                     raise ValueError('unsupported_circle_group_content')
+                if any(not math.isclose(number(el.attrib,'r'),r) for el in actual):
+                    raise ValueError('circle_radius_metadata_mismatch')
                 circle_ids=spec.get('circle_ids')
                 if circle_ids is not None:
                     if not isinstance(circle_ids,list) or len(circle_ids)!=count or any(not isinstance(k,str) or not k for k in circle_ids) or len(set(circle_ids))!=count:
@@ -1759,103 +1654,12 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_ow
                         raise ValueError('circle_id_conflict')
                     if [el.get('id') for el in actual]!=circle_ids:
                         raise ValueError('circle_ids_do_not_match_actual_order')
-                invalid_radii = []
-                for el in actual:
-                    try:
-                        actual_radius = number(el.attrib, 'r')
-                    except (KeyError, ValueError, TypeError):
-                        actual_radius = None
-                    if actual_radius is None or actual_radius <= 0:
-                        invalid_radii.append(el)
-                    elif not math.isclose(actual_radius, r):
-                        raise ValueError('circle_radius_metadata_mismatch')
-                if invalid_radii:
-                    # Restore only an invalid attribute on an explicitly owned
-                    # existing circle. Never infer a count or add a missing ball.
-                    if circle_ids is None or any(len(by_id.get(k, [])) != 1 for k in circle_ids):
-                        raise ValueError('radius_repair_requires_unique_circle_ids')
-                    for el in actual:
-                        if any(k in el.attrib for k in ('style', 'class', 'transform', 'clip-path', 'mask', 'filter')):
-                            raise ValueError('unsupported_circle_radius_override')
-                    for el in invalid_radii:
-                        cx, cy = number(el.attrib, 'cx'), number(el.attrib, 'cy')
-                        stroke = number({'v': el.get('stroke-width', '1')}, 'v')
-                        if stroke < 0:
-                            raise ValueError('invalid_circle_stroke')
-                        pad = stroke / 2
-                        bounds(cx-r-pad, cy-r-pad, 2*(r+pad), 2*(r+pad))
-                    for el in invalid_radii:
-                        el.set('r', f'{r:.12g}')
-                    actions.append(f'{kind}:{ident}'); used.add(ident)
-                    record.update(status='applied', reason='invalid_radius_attribute_restored',
-                                  element_ids=[el.get('id') for el in invalid_radii])
-                    continue
-                # The descriptor's gap can disagree with actual centre spacing.
-                # Do not rebuild an already usable arrangement from that value.
-                positions = [(number(el.attrib, 'cx'), number(el.attrib, 'cy')) for el in actual]
-                strokes = [number({'v': el.get('stroke-width', '1')}, 'v') for el in actual]
-                if any(v < 0 for v in strokes):
-                    raise ValueError('invalid_circle_stroke')
-                radii = [r + v/2 for v in strokes]
-                # Pass verified ownership to the existing browser layout step.
-                # It measures actual font bounds even if labels lack metadata.
-                if target.get('data-mathbridge-counted-circles') != 'true':
-                    target.set('data-mathbridge-counted-circles','true')
-                    actions.append(f'count_circle_label_bounds:{ident}')
-                clearance = max(strokes, default=0)
-                def collide(points):
-                    return any(math.hypot(ax-bx, ay-by) <= radii[i]+radii[j]
-                               for i,(ax,ay) in enumerate(points)
-                               for j,(bx,by) in enumerate(points[:i]))
-                if not collide(positions):
-                    record.update(status='unchanged', reason='existing_circle_layout_clear')
-                    continue
-                if circle_ids is None or any(len(by_id.get(k, [])) != 1 for k in circle_ids):
-                    raise ValueError('spacing_repair_requires_unique_circle_ids')
-                parents = {id(child): parent for parent in root.iter() for child in parent}
-                def plain_circle(el):
-                    node = el
-                    while node is not None:
-                        if any(k in node.attrib for k in ('style','class','transform','clip-path','mask','filter')):
-                            raise ValueError('unsupported_circle_spacing_geometry')
-                        node = parents.get(id(node))
-                for el in actual:
-                    plain_circle(el)
-                desired = list(positions)
-                for start in range(0, count, cols):
-                    row = positions[start:start+cols]
-                    if any(not math.isclose(cy,row[0][1],abs_tol=1e-5) for cx,cy in row) or any(row[i][0] <= row[i-1][0] for i in range(1,len(row))):
-                        raise ValueError('spacing_requires_explicit_ordered_rows')
-                    for i in range(start+1, min(start+cols,count)):
-                        desired[i] = (max(positions[i][0], desired[i-1][0]+radii[i-1]+radii[i]+clearance), positions[i][1])
-                if collide(desired):
-                    raise ValueError('spacing_requires_unmapped_row_change')
-                owned = {id(el) for el in actual}
-                obstacles = []
-                for el in root.iter():
-                    if el.tag.rsplit('}',1)[-1] == 'circle' and id(el) not in owned:
-                        plain_circle(el)
-                        other_r = number(el.attrib, 'r')
-                        other_stroke = number({'v':el.get('stroke-width','1')}, 'v')
-                        if other_r <= 0 or other_stroke < 0:
-                            raise ValueError('invalid_external_circle_geometry')
-                        obstacles.append((number(el.attrib,'cx'), number(el.attrib,'cy'), other_r+other_stroke/2))
-                # Validate every proposed movement before changing any element.
-                for i,((cx,cy),old) in enumerate(zip(desired,positions)):
-                    if (cx,cy) == old:
-                        continue
-                    extent = radii[i]
-                    bounds(cx-extent,cy-extent,2*extent,2*extent)
-                    if any(math.hypot(cx-ox,cy-oy) < extent+orr+clearance for ox,oy,orr in obstacles):
-                        raise ValueError('spacing_would_touch_another_group')
-                moved=[]
-                for el,(cx,cy),old in zip(actual,desired,positions):
-                    if (cx,cy) != old:
-                        el.set('cx', f'{cx:.12g}')
-                        moved.append(el.get('id'))
-                actions.append(f'{kind}:{ident}'); used.add(ident)
-                record.update(status='applied', reason='overlapping_circles_shifted_minimally', element_ids=moved)
-                continue
+                for i in range(count):
+                    cx=x+(i%cols)*(2*r+gap);cy=y+(i//cols)*(2*r+gap)
+                    bounds(cx-r-2,cy-r-2,2*r+4,2*r+4)
+                    node=ElementTree.fromstring(ElementTree.tostring(actual[i],encoding='unicode'))
+                    node.set('cx',str(cx));node.set('cy',str(cy))
+                    children.append(node)
             elif kind == 'fraction_bars':
                 x,y,w,h,gap,whole_gap=(number(spec,k) for k in ('x','y','width','height','row_gap','whole_gap'))
                 bars=spec['bars']
@@ -1863,55 +1667,6 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_ow
                     raise ValueError('invalid_fraction_rows')
                 values=[(integer(b,'numerator'),integer(b,'denominator',1,100),color(b)) for b in bars]
                 wholes=max(max(1,math.ceil(n/d)) for n,d,_ in values)
-                # The same improper fraction may instead be supplied as one
-                # full-row descriptor per whole plus a single remainder row.
-                # Require the actual cells/paint to corroborate the descriptor
-                # before preserving this alternate form; never override an
-                # explicit comparison-size or square-shape contract.
-                split_wholes = (
-                    len(values) > 1 and not spec.get('comparison_id') and not spec.get('whole_shape')
-                    and len({(d,fill.lower()) for _,d,fill in values}) == 1
-                    and sum(n == d for n,d,_ in values) >= len(values)-1
-                    and all(0 < n <= d for n,d,_ in values))
-                if split_wholes:
-                    cells = list(target)
-                    d = values[0][1]
-                    split_wholes = len(cells) == len(values)*d and all(
-                        el.tag.rsplit('}',1)[-1]=='rect' for el in cells)
-                    if split_wholes:
-                        ordered = sorted(cells,key=lambda el: (number(el.attrib,'y'),number(el.attrib,'x')))
-                        groups = [ordered[i:i+d] for i in range(0,len(ordered),d)]
-                        split_wholes = (len({number(g[0].attrib,'y') for g in groups}) == len(groups)
-                            and all(len({number(el.attrib,'y') for el in g}) == 1 for g in groups))
-                        if split_wholes:
-                            counts = [sum(el.get('fill','').lower()==fill.lower() for el in g)
-                                      for g,(_,_,fill) in zip(groups,values)]
-                            expected = [n for n,_,_ in values]
-                            # A full whole has no choice of shaded slots. Correct
-                            # only missing fills on that row. Never re-anchor the
-                            # remainder row to the opposite end to repair a count.
-                            if sorted(counts) != sorted(expected) and all(
-                                    count == n or n == d for count,n in zip(counts,expected)):
-                                changed = []
-                                for g,count,(n,_,fill) in zip(groups,counts,values):
-                                    if count != n:
-                                        changed.extend((el,fill) for el in g if el.get('fill','').lower()!=fill.lower())
-                                row_anchors = all(math.isclose(number(g[0].attrib,'y'),y+i*(h+gap),abs_tol=.01)
-                                                  for i,g in enumerate(groups))
-                                if changed and row_anchors and all(set(el.attrib).isdisjoint({'class','style','mask','filter','transform','opacity','fill-opacity'})
-                                                   and re.fullmatch(r'(?:#[0-9A-Fa-f]{3,8}|[a-zA-Z]+|(?:rgb|hsl)a?\([^()]+\))',el.get('fill',''))
-                                                   for el,_ in changed):
-                                    for el,fill in changed: el.set('fill',fill)
-                                    used.add(ident); actions.append(f'{kind}:{ident}')
-                                    record.update(status='applied', reason='completed_full_row_in_place')
-                                    continue
-                if (wholes > 1 or split_wholes) and len(target):
-                    # Width describes the available panel, not the locations of
-                    # the individual wholes. Even a complete set of cells can
-                    # be stacked, wrapped or paired with labels outside target.
-                    # Only an empty target authorizes constructing that layout.
-                    record.update(status='unchanged', reason='existing_improper_fraction_layout_preserved')
-                    continue
                 if wholes>1 and whole_gap==0:
                     whole_gap=min(h*.2,w/(wholes*10))
                 unit=spec.get('_shared_unit',(w-(wholes-1)*whole_gap)/wholes)
@@ -1920,13 +1675,12 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None, *, infer_ow
                     unit=min(unit,h); h=unit
                 if unit<=0:
                     raise ValueError('insufficient_whole_width')
-                empty_fill=color({'fill':spec.get('_empty_fill','#FFFFFF')})
                 for row,(n,d,fill) in enumerate(values):
                     count=max(1,math.ceil(n/d)); yy=y+row*(h+gap)
                     bounds(x-2,yy-2,count*unit+(count-1)*whole_gap+4,h+4)
                     for i in range(count*d):
                         xx=x+(i//d)*(unit+whole_gap)+(i%d)*unit/d
-                        add('rect',x=xx,y=yy,width=unit/d,height=h,fill=fill if i<n else empty_fill,stroke='#2D3748',stroke_width=2)
+                        add('rect',x=xx,y=yy,width=unit/d,height=h,fill=fill if i<n else '#FFFFFF',stroke='#2D3748',stroke_width=2)
             elif kind == 'coordinate_points':
                 left,top,w,h,xmin,xmax,ymin,ymax=(number(spec,k) for k in ('left','top','width','height','xmin','xmax','ymin','ymax'))
                 bounds(left-8,top-8,w+16,h+16)
@@ -2073,13 +1827,6 @@ def validate_visual_candidate(
     No quality/disclosure gate, broad scan, or extra model call runs here.
     Unsupported or insufficient geometry metadata preserves the original SVG.
     """
-    if payload.get('handoff_error'):
-        # A broken owned scene is a rejected candidate, not an absent request.
-        # Preserve the existing handoff failure route so a generic fallback
-        # cannot silently replace the promised example or its physical objects.
-        return {**_safe_no_visual(str(payload['handoff_error'])),
-                'geometry_rejected': True, 'failure_kind': 'handoff',
-                'scene_layout_failure': str(payload['handoff_error'])}
     try:
         normalized = _normalize_visual_payload(payload, hint_level)
     except Exception as exc:
@@ -2090,141 +1837,12 @@ def validate_visual_candidate(
         return normalized
 
     svg = str((normalized.get("visual_data") or {}).get("svg") or "")
-    normalized_svg = svg
     diagnostics = []
-    descriptors = payload.get("local_geometry") or []
-    from ai.visuals.scene_layout import prepare_scene, finish_scene
-    try:
-        from ai.visuals.scene_contract import lower_scene, validate_coordinate_literals, validate_example_scene
-        validate_example_scene(svg, payload.get('example'))
-        if payload.get('scene_layout') == {'version':2}:
-            # Validate the original coordinate vocabulary after the existing
-            # lossless normalization, before cleanup can discard invalid data.
-            validate_coordinate_literals(normalize_svg_syntax(str(payload.get('svg') or '')))
-        svg, scene_value, descriptors = lower_scene(svg, payload.get('scene_layout'), descriptors)
-        scene = prepare_scene(svg, scene_value, descriptors)
-    except (ValueError, TypeError, KeyError, IndexError, ElementTree.ParseError) as exc:
-        return {**_safe_no_visual('Scene ownership: '+str(exc)), 'geometry_rejected': True,
-                'failure_kind': 'handoff', 'scene_layout_failure': str(exc)}
-    from ai.visuals.geometry_handoff import apply_source_transforms
-    try:
-        svg, source_diagnostics = apply_source_transforms(
-            svg, descriptors, ((reference_context or {}).get('base') or {}).get('reference_points') or {},
-            follow_unbound_dependents=scene is None)
-        diagnostics.extend(source_diagnostics)
-    except (ValueError,TypeError,KeyError,IndexError,ElementTree.ParseError) as exc:
-        return {**_safe_no_visual('Source geometry handoff: '+str(exc)),
-                'local_repair_diagnostics':[{'kind':'source_transform','status':'invalid','reason':str(exc)}]}
-    from ai.visuals.svg_arithmetic import apply_arithmetic
-    scene_actions = []
-    if scene is not None:
-        from ai.visuals.scene_layout import complete_scene_geometry
-        try:
-            arithmetic_svg, scene_actions = complete_scene_geometry(svg, descriptors, _complete_local_geometry, diagnostics)
-        except (ValueError, TypeError, KeyError, IndexError, ElementTree.ParseError) as exc:
-            return {**_safe_no_visual('Scene geometry: '+str(exc)), 'geometry_rejected': True,
-                    'failure_kind': 'handoff', 'scene_layout_failure': str(exc),
-                    'local_repair_diagnostics': diagnostics}
-    else:
-        arithmetic_svg, arithmetic_diagnostics = apply_arithmetic(svg)
-        diagnostics.extend(arithmetic_diagnostics)
-    from ai.visuals.measured_diagrams import KINDS
-    from ai.visuals.measured_diagrams import verify_measurement
-    from ai.visuals.measured_diagrams import DrawingLayoutError
-    from ai.visuals.measured_diagrams import DrawingHandoffError
-    measured = [item for item in descriptors if isinstance(item, dict) and item.get("kind") in KINDS]
-    label_kinds={'label_box_fit','label_circle_clearance','label_object_clearance'}
-    layout_specs=[s for s in descriptors if isinstance(s,dict) and s.get('kind') not in KINDS | {'source_transform'}]
-    if measured or payload.get("representation_type") in KINDS:
-        try:
-            if len(measured) != 1:
-                raise ValueError("one scoped measurement descriptor is required")
-            repaired, fingerprint = verify_measurement(arithmetic_svg, measured[0], problem_text, previous_measurement)
-            normalized["measurement"] = fingerprint
-            actions = [measured[0]["kind"]]
-            diagnostics.append({"kind": actions[0], "status": "applied"})
-            # Measurement ownership does not consume independent label/layout
-            # descriptors from the same response. Resolve generated anchors first.
-
-        except (TypeError, ValueError, KeyError, ArithmeticError, ElementTree.ParseError) as exc:
-            record_svg_stages({"candidate_input": svg, "after_shared_arithmetic": arithmetic_svg}, outcome="measurement_rejected", reason=str(exc), local_geometry=descriptors, problem_text=problem_text, local_repair_diagnostics=diagnostics)
-            return {**_safe_no_visual(str(exc)), "measurement_rejected": True,
-                    'failure_kind': ('layout' if isinstance(exc,DrawingLayoutError) else
-                                     'handoff' if isinstance(exc,DrawingHandoffError) else 'mathematics')}
-    else:
-        repaired, actions = arithmetic_svg, list(scene_actions)
-    if scene is None:
-        repaired, binding_diagnostics = apply_arithmetic(repaired)
-        diagnostics.extend(binding_diagnostics)
-    before_layout=ElementTree.fromstring(repaired)
-    label_ids={s.get('target_id') for s in layout_specs if s.get('kind') in label_kinds}
-    before_positions={n.get('id'):(n.get('x'),n.get('y')) for n in before_layout.iter() if n.get('id') in label_ids}
-    if scene is None:
-        repaired,layout_actions=_complete_local_geometry(repaired,layout_specs,diagnostics)
-        actions.extend(layout_actions)
-    # A declared geometry owner must not be reported as a successful diagram
-    # when completion left it empty. Preserve populated originals on optional
-    # repair failure; do not confuse those with a never-constructed scene.
-    try:
-        completed_root = ElementTree.fromstring(repaired)
-    except ElementTree.ParseError:
-        return {**_safe_no_visual('Completed SVG could not be normalized for display.'),
-                'geometry_rejected': True, 'failure_kind': 'handoff'}
-    owners = {s.get('target_id') for s in descriptors if isinstance(s, dict)}
-    empty_owners = [n.get('id') for n in completed_root.iter()
-                    if n.get('id') in owners and n.tag.rsplit('}', 1)[-1] == 'g'
-                    and not any(child.tag.rsplit('}', 1)[-1] in
-                                {'rect', 'circle', 'ellipse', 'line', 'path', 'polygon', 'polyline', 'image', 'use'}
-                                for child in n.iter() if child is not n)]
-    if empty_owners:
-        record_svg_stages({'candidate_input': str(payload.get('svg') or ''), 'after_local_repair': repaired}, outcome='geometry_rejected', local_geometry=descriptors, local_repair_diagnostics=diagnostics, empty_geometry_owners=empty_owners)
-        return {**_safe_no_visual('Declared geometry was not completed.'),
-                'geometry_rejected': True, 'failure_kind': 'handoff',
-                'local_repair_diagnostics': diagnostics, 'empty_geometry_owners': empty_owners}
-    if before_positions and 'data-math-' in repaired:
-        root=ElementTree.fromstring(repaired)
-        for node in root.iter():
-            old=before_positions.get(node.get('id'))
-            if old:
-                for index,key in enumerate(('x','y')):
-                    if node.get(key)!=old[index] and node.get('data-math-'+key):
-                        node.set('data-math-'+key,node.get(key))
-        repaired,binding_diagnostics=apply_arithmetic(ElementTree.tostring(root,encoding='unicode'))
-        diagnostics.extend(binding_diagnostics)
-    actions = [d['kind'] for d in diagnostics if d.get('kind')=='source_transform' and d.get('status')=='applied'] + actions
-    if any(d.get('kind') == 'prism_layers' and d.get('status') == 'invalid' for d in diagnostics):
-        return _safe_no_visual("Incomplete prism layer geometry.")
-    if any(d.get('kind') == 'triangle_marks' and d.get('status') == 'invalid' for d in diagnostics):
-        record_svg_stages({'candidate_input': str(payload.get('svg') or '')},
-                          outcome='triangle_rejected', local_geometry=descriptors,
-                          local_repair_diagnostics=diagnostics)
-        print('[TUTOR_TRIANGLE_REJECTED]', json.dumps(diagnostics), flush=True)
-        return {**_safe_no_visual("Triangle markings did not match the supplied geometry."),
-                'local_repair_diagnostics': diagnostics}
-    if scene is not None:
-        # A declared relation cannot silently degrade into an unverified literal
-        # diagram. This path makes no model retry and no guessed ownership repair.
-        failed = [d for d in diagnostics if d.get('status') in {'invalid', 'skipped'}]
-        if failed:
-            return {**_safe_no_visual('Scene geometry could not be completed.'),
-                    'geometry_rejected': True, 'failure_kind': 'handoff',
-                    'local_repair_diagnostics': diagnostics}
-        try:
-            repaired = finish_scene(repaired, scene)
-        except (ValueError, TypeError, KeyError, IndexError, ElementTree.ParseError) as exc:
-            return {**_safe_no_visual('Scene anchors: '+str(exc)), 'geometry_rejected': True,
-                    'failure_kind': 'handoff', 'scene_layout_failure': str(exc)}
-        normalized['scene_layout_status'] = 'pending_browser_measurement'
-    else:
-        normalized['scene_layout_status'] = 'unverified_legacy'
+    repaired, actions = _complete_local_geometry(svg, payload.get("local_geometry"), diagnostics)
     normalized["visual_data"]["svg"] = _clean_svg(repaired)
-    if not normalized["visual_data"]["svg"]:
-        return _safe_no_visual("Completed SVG could not be normalized for display.")
     record_svg_stages({
         "candidate_input": str(payload.get("svg") or ""),
-        "after_normalization_cleanup": normalized_svg,
-        "after_source_transform": svg,
-        "after_shared_arithmetic": arithmetic_svg,
+        "after_normalization_cleanup": svg,
         "after_local_repair": repaired,
         "after_final_cleanup": normalized["visual_data"]["svg"],
     }, local_geometry=payload.get("local_geometry"),

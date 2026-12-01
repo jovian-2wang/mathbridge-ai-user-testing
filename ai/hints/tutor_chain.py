@@ -63,7 +63,6 @@ try:
 except ModuleNotFoundError:
     evaluate_tutor_misconception_confirmation = None
 from ai.course_action_evidence import (contract_for, extract_action_evidence, tutor_gap_turn, student_answer_turns)
-from ai.visuals.scene_layout import INSTRUCTIONS as SCENE_LAYOUT_INSTRUCTIONS, wire_schema as scene_layout_schema, POSITION_KINDS
 from config import LLM_MODEL, LLM_TEMPERATURE
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
@@ -84,8 +83,7 @@ def _visual_disclosure_relation_ids() -> str:
 
 _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor call:
 - For an instructional math reply, answer and visual_output.matched_hint each
-  contain explanation and question. The ONE example is owned by
-  visual_output.example.text and inserted into both display paths locally.
+  contain explanation, example and question.
   Each prose field is an object with en, es, zh string fields. Fill only
   the requested response languages; leave other languages empty. Never put a
   whole bilingual reply in a single language field. The language mode selects
@@ -96,7 +94,7 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
   paragraphs (separate the formula with a blank line if useful), then connect
   this meaning to the current scene. Reading order alone is not a definition.
   Do not introduce another numbered example, story or analogy in explanation;
-  all example prose belongs to visual_output.example.text and its owned scene.
+  all example prose belongs to the example paragraph.
   When textbook reference DATA is supplied, select the reference that actually
   fits the current learning goal. Its definition, formula/rule, symbols and
   conditions constrain correctness in BOTH answer and visual_output.matched_hint;
@@ -125,11 +123,11 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
   A general formula is instructional knowledge, not the student's computed
   answer; leave the requested calculation/decision for the student unless the
   authoritative task step asks them to derive that formula themselves.
-  visual_output.example.text: illustrate that meaning, not merely repeat the group labels or order.
+  example: illustrate that meaning, not merely repeat the group labels or order.
   Apply the concept to the chosen scene. A simpler example may use different
-  values; identify it as an example. When showing a picture, depict BOTH this
-  example and the original problem in separately titled regions of that SVG.
-  Keep each region's quantities within its own scene.
+  values; identify it as an example and keep those values out of the current
+  problem's diagram. Keep the answer useful without an image; matched_hint
+  describes the selected SVG.
   question: ask ONE achievable learner task about the current problem/diagram,
   helping the learner use the concept rather than repeatedly identify a group.
   Its translations
@@ -141,7 +139,7 @@ _TEXTBOOK_REPLY_LAYOUT = """Structured teaching paragraphs in this SAME Tutor ca
   The plan's mathematical_basis and next_step decide what explanation is needed.
 - visual_output.matched_hint uses the SAME object structure and response
   languages. For the first explanation, supply nonempty explanation/question
-  and one concrete visual_output.example.text; the runtime assembles all three
+  and one concrete example; each display path contains all three
   displayed sections for both answer and matched_hint. Bind the
   diagram explanation and question to the actual SVG facts; a separately marked
   simpler example must illustrate the same concept and compatible scene/units.
@@ -1329,9 +1327,8 @@ def _build_messages(
             "method-variety advice above. If a reference base is supplied, preserve its core mathematical "
             "structure and make a useful similar variant responding to the learner. "
             "For a request for a similar picture, preserve the representation family. When the learner asks for a different drawing method or another way to understand the same problem, you may change the representation family while preserving the given mathematics, scale and equal-whole conditions. "
-            "Without a reference, choose a suitable first diagram. The current-problem scene uses only the current problem "
-            "and supplied curriculum context for facts, labels and quantities. A separately labeled teaching-example scene "
-            "may use the quantities in this response's example; never transfer those quantities into the current problem. "
+            "Without a reference, choose a suitable first diagram. Use only the current problem "
+            "and supplied curriculum context for facts, labels and quantities. "
             "Known quantities and given coordinates are inputs, not answers: always show them faithfully, including their shading and positions. Do not hide them to protect a comparison. Do not put the final derived answer, final comparison, or a protected "
             "relationship in the SVG or caption. Set reveals_answer=true if the "
             "candidate would expose an answer; list only supplied relation IDs "
@@ -1366,8 +1363,8 @@ def _build_messages(
             "because local validation may require a fallback. Do not promise a number "
             "line, fraction bar, circle, or other specific layout in the prose.\n"
             "The visual_output object must contain exactly these fields: "
-            "show_visual (boolean), scene_subjects (planned concrete objects with scope, name and recognizable features), example (the owned example text and, only for distinct quantities, its SVG group fragment), scene_layout (inline ownership version), svg (string), caption (string), reason "
-            "(string), matched_hint (structured explanation/question object), reveals_answer (boolean), representation_type (string), "
+            "show_visual (boolean), svg (string), caption (string), reason "
+            "(string), matched_hint (structured explanation/example/question object), reveals_answer (boolean), representation_type (string), "
             "visual_variant_id (string), "
             "visual_summary (string), visible_relations (array of supplied IDs), "
             "local_geometry (array of local repair descriptors), and alternatives (always an empty array).\n"
@@ -1386,103 +1383,17 @@ Use the current problem, approved course context and learning step to choose
 what the diagram must represent BEFORE choosing a theme. Preserve all given
 values, units, semantic colors, relationships and requested representations.
 A reference constrains its mathematics; it is not permission to import another
-problem's facts. Keep an explicit task scene, requested physical objects and
-course original through redraws unless the learner changes them. Draw those
-objects with their mathematical quantities; a renamed abstract shape is not
-the requested object. Identify a requested analogy as such.
+problem's facts. Keep an explicit task scene or course original unless the
+learner requests an analogy; identify an analogy as such.
 
-Choose the teaching scene before writing the example or drawing its objects.
-First bind visual_output.context to its actual source: current_problem for an
-explicit original scenario, saved_interest for the CURRENT profile interest
-used by a contextual model, or neutral when neither applies. value is the exact
-source scenario/interest, not a newly invented preference; reason states the
-compatibility with this task. A learner's explicit request to use their saved
-interest requires that source to appear in the scene or in a separately owned
-example; a generic token model does not fulfill that request. This binding uses
-the existing contextualization block; do not reclassify or replace its profile.
-Commit to it in visual_output.scene_subjects, then write visual_output.example
-with scope=current_problem when it explains the original quantities, or
-scope=teaching_example when it uses different quantities. Its text is the ONE
-source for the displayed For example paragraph; the runtime inserts it into
-both answer and matched_hint. Do not generate a second independent example.
-Use scope=none and empty text only when there is no example. Draw every
-scene described in that hint, including a separate example when present.
-When the example uses the current quantities, the existing SVG is its scene.
-For different quantities, example.svg owns the complete teaching-example markup
-as ONE <g> fragment; visual_output.svg owns the original problem and the outer
-SVG canvas. Plan both regions together in that SAME canvas coordinate system,
-with non-overlapping, visibly titled regions. Put the example's geometry, labels
-and heading only in example.svg, never a second copy in visual_output.svg.
-The runtime appends that group unchanged into the original SVG: it does NOT
-move, resize or draw anything. Both fragments use the root's viewBox and math
-variables; IDs are unique across both and local_geometry describes both.
-The teaching example also owns example.local_geometry: use the SAME existing
-mathematical constructors for every measured/countable example object. The
-outer local_geometry owns only the original scene. A fragment is not exempt
-from mathematical construction just because it illustrates an example. For
-fraction comparisons declare every row and its numerator/denominator; author
-equal-sized whole surfaces and physical boundaries within each comparison.
-No duplicate scene-role attributes are needed; membership follows the field.
-Each subject records scope=current_problem|teaching_example, activity, its
-concrete name, recognition={similar_object,structural_difference,structure_ids}, and
-features=[descriptions of its recognizable physical structure]. Plan the
-physical subject BEFORE composing its mathematical subdivisions: activity says
-what a person physically does in that interest, BEFORE selecting an object.
-Viewing, counting or comparing a mathematical picture is not that activity.
-Depict the functional parts used in the action and any interacting physical
-objects needed to make that action recognizable. Then similar_object names a DIFFERENT everyday
-object that could be confused with it; structural_difference identifies the
-functional connected parts that distinguish those uses. Fractions, partitions,
-shading, counts, words and colors cannot be that physical distinction.
-Construct these parts in the SVG, with structure_ids referencing their actual
-shape/group IDs (inside the local prototype for repeated objects). Those IDs
-are references to the existing SVG, not a second geometry inventory. Choose
-a view that exposes the functional structure and enough space to see it.
-Mentally remove the mathematical shading, labels and cell lines: the remaining
-silhouette and connected parts must still depict the chosen activity's object.
-If they do not, choose a more concrete compatible subject NOW in this same
-response; do not rename a mathematical diagram or add tiny corner ornaments.
-For a measured surface, keep this identifying structure visible around or
-in front of its mathematical subdivisions. This is
-the semantic choice, not a second inventory of geometry or coordinates.
-The existing inline SVG ownership remains the only geometric identity source.
-Use specific physical subjects from the chosen interest, not vague
-categories such as "items", "portions", "units" or "spaces". Create actual
-non-text geometry for those features inside the subject's SVG group or locally
-referenced prototype. These features express recognizable structure,
-not just a colored mathematical token. They are authored freely, not selected
-from an icon library. Neutral mathematical diagrams use scene_subjects=[].
-For an abstract problem with a compatible CURRENT saved interest, use that
-interest in the actual teaching scene, not just in a detached text anecdote.
-For an explicit task scenario, preserve it; a requested interest analogy is a
-separately identified example. With no supplied interest, keep a neutral scene.
-Prior pictures guide variety, not the learner's preferences. Choose a natural
-scene within those interests, with no fixed interest-to-object mapping or cycle.
-Once concrete objects are chosen for the example, their recognizable visible
-form is part of its meaning. A title, a noun beside a plain block, or a change
-of color does not depict that object. Draw its silhouette and structural
-features with SVG shapes; the reader should recognize it without its label.
-Use these same subjects consistently in example.text, SVG and caption. Do not
-replace them with abstract tokens during visual composition. Structural details
-must distinguish the named object from similar everyday objects, not just
-decorate a generic rectangle. Depict how the object is physically made: its
-distinctive outline and connected parts, such as surfaces, edges, openings or
-layers when applicable. A flat card with a circle and short lines is not a
-general-purpose substitute for any named physical object. Use a small, clear
-illustration whose construction identifies the subject without reading its
-name. Keep those details outside mathematical cell
-construction groups, which replace only the partition geometry they own.
+Use only the CURRENT supplied interests for optional contextualization. Prior
+pictures guide variety, not the learner's preferences. Choose a natural scene
+within those interests, with no fixed interest-to-object mapping or topic cycle.
 Adapt to the mathematical role of the diagram:
 - Discrete counts/ratios: recognizable independent units may change appearance
   and arrangement; preserve counts, group order and part-to-part/part-to-whole
   meaning. Equal-sized icons are appropriate only when size is not a quantity.
-- Fractions: when the original or example names a physical whole, draw its
-  recognizable physical contours as well as the fraction partitions. The
-  mathematical frame alone is not that physical object. Keep those contours
-  outside the cells-only write scope and visible after the opaque cells are
-  painted. The mathematical frame defines the measured surface; structural
-  surfaces and edges retain their own geometry. Paint foreground contours AFTER
-  the cell group, not underneath an opaque partition. Use equal reference wholes,
+- Fractions: a whole may have a familiar context, but keep equal reference wholes,
   equal partitions, exact shaded proportions and enough wholes for improper
   fractions. Never substitute numerator/denominator counts of unrelated objects
   for an area/length fraction. A continuous model must remain continuous.
@@ -1500,8 +1411,6 @@ Adapt to the mathematical role of the diagram:
   Do not silently change the reference triangle's shape. A dimension belongs
   to the actual highlighted base; a height is perpendicular to that base or its
   extension. Bind a promised shared edge/diagonal to the actual polygon edge.
-- In a solid, layers are intervals of thickness. Use the prism_layers handoff
-  below whenever showing a 3D stack. A side view may show N contiguous bands.
 - Sectors: distinguish equal-part fractions, data shares and sector geometry.
   Fraction parts stay equal; data shares determine angles; sector geometry keeps
   its stated radius and angle. Never turn unequal shares into equal slices just
@@ -1510,30 +1419,20 @@ Adapt to the mathematical role of the diagram:
   hint and matching legend; a themed title alone supplies no such meaning.
 - Other representations: preserve the quantities and relations encoded by their
   geometry; use an interest only where it naturally explains that encoding.
-These are mathematical constraints, not a sequence of diagram types. Omit
-incidental decoration when crowded, but preserve the chosen teaching subjects.
-When a mathematical unit stands for an unknown amount, do not draw one object
-per unit and imply that it is one actual item. Show the recognizable subject
-with the unit model and explain the unknown amount, or use contextual containers
-whose equal contents remain unknown. Do not relabel plain shapes as objects.
+These are mathematical constraints, not a sequence of diagram types. If a
+natural themed diagram would obscure the mathematics, retain a standard model
+and use a clearly separate interest-based example in the hint. Do not relabel a
+plain mathematical shape as a concrete object or invent a learner preference.
 
 Choose the scene ONCE in this same response. Use it consistently in SVG,
 caption and matched_hint, with actual object names, units and math meaning.
-matched_hint supplies the concept and question; example.text supplies its example;
-its explanation teaches the concept, not just the order of the groups. The
-shared example.text states the situation without claims that a picture is
-visible: it is also used when validation cannot display an image. Prefer
-an example that applies the CURRENT quantities to the chosen familiar objects,
-so one scene explains both. If a simpler example needs different values, keep
-its picture and the original problem in clearly separated, titled regions of
-the SAME SVG. Each region's quantities, objects, labels and geometry belong
-only to that region. The final question still asks about the CURRENT problem.
-Do not leave a concrete interest example unpictured while displaying an
-unrelated abstract model. Keep answer representation-neutral for fallback/no-image
-paths: answer must be fully usable if no SVG is displayed. State the givens
-and the next mathematical question in words. Put claims about visible shapes,
-shading, arrows, or "use/look at the diagram/model" only in matched_hint.
-matched_hint must preserve answer's learning step, hint level and next
+matched_hint follows the structured definition/example/question format above;
+its explanation teaches the concept, not just the order of the groups. A
+separate example may have its own values, but the SVG and final question use
+CURRENT problem facts. A standard mathematical diagram should be described as
+such; explain the connection to the example without claiming its objects are
+visible. Keep answer representation-neutral for existing fallback/no-image
+paths. matched_hint must preserve answer's learning step, hint level and next
 learner action; use it only with this selected SVG. Return caption with explicit
 English: and selected second-language prefixes (中文: or Español:), each on its
 own line, so each language can be displayed in its own section. No extra language.
@@ -1552,204 +1451,50 @@ Include the actual scene and math representation in visual_summary and use a
 matching visual_variant_id. Generate ONE SVG now; alternatives=[];
 do not pre-generate variants or request another model call.
 
-For repeated concrete subjects AND equal physical containers, draw ONE
-recognizable object as a group inside <defs>, with its silhouette and structural
-features. Its geometry is the sole source of every equal instance: do not
-retype each outline or squeeze the last instance to fit the canvas. Emit one local
-<use href="#prototype_id" x="..." y="..."/> for EACH actual object. Count the
-visible instances, excluding the hidden prototype, before labeling a quantity.
-Declare the prototype's complete width/height and the slot spacing once in
-data-math-vars. Derive each instance's row/column translation with the existing
-data-math-transform="translate({expression} {expression})" binding and numeric
-transform seed; use zero x/y for these bound instances. Slot steps must exceed
-the complete prototype extents including strokes. Do not place an extra item
-between occupied rows: allocate another row or column from the actual count.
-Give each instance a unique ID. Keep per-instance labels outside the prototype;
-a printed symbol that is part of the object must declare kind=inside and its
-actual closed surface as owner. Use non-text geometry for identifying structure,
-not a name or emblem standing in for a recognizable object. Use the actual given count, or explicitly
-identified equal ratio units, never an unknown answer. Choose columns and rows
-from that count and use one consistent scale and spacing. Reserve the complete
-silhouette, including handles/tops/strokes, inside each slot with clearance.
-Do not use count_circles or ratio_tape to reconstruct compound subjects.
-Keep collection quantities as outside labels owned by the geometry-only group,
-not fixed headings. Individual labels own their individual object. Axis names
-own that axis with kind=segment; internal values own their closed surface with
-kind=inside; dimensions on standalone guides use kind=segment. Never omit these
-relations and leave the runtime to guess them from text coordinates. Reserve
-fixed for independent page/region headings; never freeze a quantity across a
-subject's silhouette. Size/area comparisons retain their mathematical scale.
+For discrete themed objects, use a recognizable silhouette and a few structural
+features attached to their owner. Keep the entire silhouette, strokes and
+appendages inside its reserved slot with visible clearance. Same-unit counting
+icons use a consistent scale; size/area comparisons must keep their math scale.
 Reserve separate space for headings, objects and captions using complete labels
 in the selected languages; wrap words instead of shrinking them into the frame.
 Use concise dimension labels beside their own segment; put long explanations
 and their translations in caption/matched_hint instead of across geometry.
-When an existing physical edge carries a dimension, bind the label to that
-edge using its owner/vertices; do not draw a second line inside the object.
-If an external dimension guide is needed, derive its endpoints from that edge
-and keep the entire guide outside the solid's silhouette. A dimension guide is
-not a partition or layer boundary and must never look like an extra layer.
-Declare an external dimension LINE with data-dimension-source="physical_edge_id",
-data-dimension-vertices="i j", data-dimension-enclosure="physical_body_group_id"
-and data-dimension-gap="positive clearance". The runtime constructs a parallel,
-equal-length segment outside the FINAL physical body; its literal x/y values
-are seeds only. The body group excludes dimension guides and labels. Bind any
-end caps to the final guide with data-math-*; labels use kind=segment with the
-guide as owner. For an actual LINE edge its vertex indices are 0 and 1. For a
-polygon use the actual adjacent vertices; do not mirror a receding depth edge.
-Before writing the markup, identify the SINGLE measured surface for each given
-dimension. Bind its outline, subdivisions and dimension guides to that same
-source using data-math-*; a decorative border is a different surface and cannot
-own the measured dimensions. For metric rectangles, put the GIVEN side lengths
-in data-math-vars, then choose ONE pixels-per-unit scale. Bind the rectangle's
-width and height to each given side multiplied by that SAME scale. Two unrelated
-pixel constants named width and height are not a mathematical construction.
-Attached frames, supports, dimension endpoints and end ticks consume this
-rectangle's actual boundary through data-math-*; they cannot keep stale literal
-coordinates when its dimensions are evaluated.
-For paired quantity axes, derive every marker from its numeric value through
-data-axis-range/source/value; correspondence guides read those final markers.
-Linked quantity axes MUST declare their shared calibration: give the source
-axis data-axis-range, and the dependent axis data-axis-calibration="source_id"
-plus data-axis-pairs="source_value target_value;source_value target_value".
-Use two known corresponding pairs (including the origin for a proportional
-relationship). The dependent range is derived from these pairs, never chosen
-independently. Both axes use corresponding start/end positions. A larger
-internal range does not reveal an answer: only given values receive printed
-labels. Bind connector endpoints with data-math-* to the final tick coordinates.
-An unknown marker may use a known corresponding time coordinate, not a guessed
-distance answer or a separately estimated horizontal position.
-Before drawing a quantitative segment, decide which quantity its length
-represents and state this encoding in visual_summary. Comparable lengths use
-one scale; do not put unequal durations or distances on identical-length
-segments inside separate cards. If showing a constant-rate correspondence,
-use the known input coordinates for both axes and leave the unknown output
-label blank; the geometry still represents the relationship accurately.
 Use local_geometry only for an explicitly owned mathematical subgroup whose
 schema fits its role. Count-layout repair is NEVER for coordinate points,
 fraction partitions, sector wedges or measured geometry. Keep themed outlines,
 backgrounds, labels and guides outside any reconstructable fraction subgroup.
-For each collection of repeated discrete physical objects, declare its existing
-scene object group data-scene-layout-mode="discrete_collection" and
-data-scene-frame="container_rect_id". Its rectangular frame stays in that group;
-each complete physical item is one <g data-scene-unit="true">. Items may share
-an intermediate style/transform group; mark the whole items, not their parts.
-The existing layout engine packs actual item extents within that frame, so do
-not individually estimate narrower x/y steps than the physical objects. Include
-enough frame area for the full-size objects and keep collection captions outside
-the frame. Reuse the same complete prototype for identical objects across
-known/unknown groups. This placement applies only to countable objects, never
-fraction cells, coordinate points, dimensioned solids, or quantitative lengths.
 If repair data are uncertain or no supported schema fits, use [] and retain the
 original diagram. Existing local repair does not infer missing mathematical
 facts or rewrite an entire scene. These instructions replace generic object
 substitution; they are part of the original Tutor call, not a checking call.
 """
-        system += """
-SHARED ARITHMETIC IN THE AUTHORED SVG (same single response):
-Keep choosing the composition, palette, fonts, objects and explanation freely.
-Do not use a fixed diagram template. For mathematical geometry, attach numeric
-calculations to the actual SVG elements instead of independently guessing their
-coordinates. The local runtime evaluates only arithmetic; it creates no scene.
-On the root SVG declare data-math-vars="name=expression;name2=expression" with
-arbitrary meaningful variable names, the confirmed quantities and your chosen
-layout constants. Expressions support + - * /, parentheses, pi, tau, sin, cos,
-sqrt, hypot(x,y), atan2(y,x) and previously declared names. Trig functions
-use radians. No JavaScript, user-defined functions or loops.
-For an actual numeric SVG attribute, add data-math-ATTRIBUTE="expression" and
-also supply the ordinary attribute. These bindings may set x,y,x1,y1,x2,y2,
-cx,cy,r,rx,ry,width,height,dx,dy. For path d or points, data-math-d or
- data-math-points contains ordinary SVG path syntax with {expression} numeric
-slots. data-math-transform uses the same numeric slots inside native SVG
-translate(), rotate(), scale() or matrix(); SVG rotate uses DEGREES.
-No external references. XML-escape attribute values.
-Never bind color, stroke, text or content.
-The SVG string must be valid XML before any arithmetic is evaluated. Emit each
-attribute name exactly ONCE per element, with one quoted value; edit an existing
-attribute instead of appending another occurrence. Ordinary numeric attributes
-contain finite numeric literals, never words, unresolved placeholders or
-arithmetic expressions. Expressions belong only in data-math-* attributes.
-Supply a valid ordinary points/path value as well as its arithmetic binding.
-Use unique IDs, balanced tags and escaped text; do not rely on the XML cleaner
-or a generic fallback picture to recover the intended mathematical construction.
-Expressions may reference the actual numeric attribute of another SVG element
-as identifier.attribute (for example, a point's cx/cy or a rectangle's y+height).
-Use valid identifier-style SVG IDs. References resolve even when the referenced
-element appears later in paint order; circular references and transformed
-coordinate frames are unsupported. Quantitative connecting/step guides MUST
-bind their endpoints to the actual referenced points, without decorative inset
-or endpoint gaps that shorten the measured change. Keep labels clear by moving
-their text, never by shortening or offsetting the measured guide itself.
-Use shared axis origin, scale and confirmed data in ALL ticks, plotted points,
-connecting paths, guides and their label anchors. A linear scale has constant
-pixel displacement per unit, including from zero to the first nonzero tick.
-For a perpendicular measured segment, bind its two endpoints and its reference
-line to named x/y variables in data-math-vars. On the root add
-data-math-constraints containing a JSON array of {"kind":"perpendicular",
-"baseline":[["xA","yA"],["xB","yB"]],
-"segment":[["xP","yP"],["xF","yF"]],
-"length_ratio":"measuredLength/referenceLength"}. These are placeholder variable
-names, not fixed coordinates: use your actual declared names. All point entries are strings
-naming declared variables; the ratio uses the given quantities in the SAME unit.
-The existing arithmetic pass projects the foot onto the reference line and sets
-the other endpoint perpendicular at that ratio, preserving its chosen side.
-Bind EVERY incident edge, polygon, dimension line and right-angle marker to those
-same variables through data-math-*; never leave their duplicate coordinates literal.
-Compute marker corners from the corrected unit tangent and normal. Keep enough
-canvas space for the given lengths; this constraint adds no elements or colors.
-XML-escape the JSON attribute or use a single-quoted attribute around valid JSON.
-For numeric axes, describe only the marks actually drawn. A caption may claim
-equal partitions only when ALL their boundaries are visible and equally spaced;
-otherwise describe the displayed values on the shared scale without claiming a
-partition. Do not introduce a second axis to explain points on one requested axis.
-"""
         system += (
             "\nLOCAL GEOMETRY HANDOFF (same response, no extra candidates):\n"
             "Include local_geometry for supported known structures; use [] when no reliable descriptor applies. "
-            "Every descriptor MUST contain kind with exactly the schema name below and target_id. Geometry constructors identify their actual SVG geometry; compared collections declare each row's group in row_target_ids. Labels and numeric guides reference their actual SVG identities. The inline ownership contract below is the single authority for these scopes. "
+            "Every descriptor MUST contain kind with exactly the schema name below and target_id. For geometry groups, target_id identifies one SVG group with only an id attribute and no ancestor transform; the label and number-line schemas below explicitly identify text or line elements instead. "
             "All values must describe this actual SVG and the current problem; field names below are a schema, not fixed values. "
-            "Draw a complete SVG, including each triangle boundary. For optional triangle_marks repair, "
-            "target_id identifies that existing polygon or its dedicated group; vertices match its initial coordinates, while construction_frame reserves the result area independently. "
-            "Do not leave an empty owner in place of the drawing. Keep source-derived shapes on source_transform. "
-            "fill as a hex color, angle_marks as {vertex:0/1/2,count:1/2/3,radius:number}, "
-            "side_marks as {side:0/1/2,count:1/2/3} where side i joins vertex i to (i+1)%3, and right_vertices as indices. "
-            "Use empty arrays when a mark is not needed. In from_vertices mode, side_lengths lists only "
-            "actual boundary side lengths in perimeter order; a perpendicular height is not a sloping side. "
-            "Keep unknown sides null. The SVG arithmetic bindings own measured heights and their incident edges. "
-            "Set construction='equilateral', 'isosceles', or 'right' for an ILLUSTRATIVE example of that class; "
-            "the local renderer fits the exact class inside construction_frame=[x,y,width,height]; use null for from_vertices. For equilateral/isosceles, "
-            "vertex 0 is the upper apex and vertices 1/2 are the lower left/right. For right, right_vertices selects the right corner. "
-            "Use construction='from_vertices' for supplied measured figures or arbitrary triangles; those vertices must already be correct "
-            "and are never adjusted to force a given measurement. Do not use schematic construction to replace a supplied measured figure. "
-            "Each angle mark declares meaning='indicator' for a corner marker, or meaning='equality' for an assertion that equally marked angles are equal. Numeric angle labels may each have one indicator arc without asserting equality. Matching equality-mark counts and matching side-mark counts assert equal measures; choose vertices that satisfy those equalities. "
-            "Different equality-mark counts must correspond to different measures: do not put different equality-arc counts "
-            "on the equal base angles of an isosceles triangle. For a three-distinct-angle example choose visibly scalene vertices, "
-            "using construction='angles' and angle_degrees with three distinct illustrative angles summing to 180; "
-            "local code uses those angles to construct the exact triangle within construction_frame; seed vertices specify orientation, not available space. "
-            "The angle order is vertex 0, 1, 2. These construction angles need not be printed or disclose an exercise's unknown answer. "
-            "For a triangle with given angles use construction=angles and angle_degrees in vertex order, with one unknown angle kept null; the local renderer completes the geometry without printing that unknown value. Use triangle_marks for these measured angles even when no arcs are needed. Use angle_degrees=null for other constructions. Do not approximate a scalene example with nearly isosceles vertices. "
-            "A right-angle marker requires perpendicular sides. Do not draw loose arches across a triangle or duplicate the owned geometry. The triangle_marks owner draws the entire polygon, not just marks: do not add another polygon or independent circles at approximate vertices outside its group. "
-            "Keep figure labels outside the owned group in separate reserved label bands; use one short label per figure. "
-            "Reserve at least 32px of outer padding. Side-length labels and blank measurement fields must sit entirely outside the triangle, not across its slanted sides. "
-            "Use separate top bands for headings and vertex names; vertex labels must not touch the heading. Prefer horizontal height labels beside the perpendicular guide. "
-            "Keep instructions and formulas in caption, not in the SVG. For a triangle with unspecified angles, do not assign equal arcs to all three angles unless the example is explicitly equilateral. "
-            "For multiple figures reserve distinct nonoverlapping cells with at least 40px between shape bounds and the next row's labels. "
-            "Never put repeated 'angle clue' text or instructional sentences below each figure; put explanations in caption instead. "
-            "All ordinary text must use stroke='none', one x and one y position, and no letter-spacing or per-character coordinates. "
-            "For every 3D stack showing equal layers, supply kind='prism_layers', target_id, count "
-            "(actual number of layers), height (total downward height in SVG pixels), boundary_id, derived_ids, and top_grid. "
-            "boundary_id identifies the one authoritative top polygon. derived_ids lists every authored side face, "
-            "extruded outline and layer/grid line belonging to that solid, including members outside target_id. "
-            "Those derived IDs transfer geometry ownership to the existing extrusion constructor and will be replaced "
-            "from the top boundary and height. Prefer derived_ids=[] by omitting all those redundant members. "
-            "Keep recognizable contextual details separate; dimension guides use declared source-edge relations "
-            "and are not derived_ids. Never anchor labels to a replaced derived ID. "
-            "Draw ONLY one filled and outlined top polygon inside the target g; its four corners "
-            "follow the perimeter. Local code extrudes the solid and draws all side and top dividers. "
-            "Never draw extra side faces or freehand grid lines anywhere in this scene. Place dimension "
-            "labels and guides outside the group. Leave top_grid null unless cubes per layer matter "
-            "and their counts are known. Otherwise supply along_first_edge and along_second_edge, the "
-            "numbers of whole cells along the polygon's first and second edges, computed from their "
-            "physical lengths divided by unit size. These are cell counts, not line counts. "
+            "For a counted set of composite objects of the SAME unit, use object_slot_layout: "
+            "target_id owns ONLY the object g elements, meaning='counted_same_unit', count, clearance, "
+            "objects:[{id,box:{x,y,width,height},slot:{x,y,width,height}}]. Include ALL compared "
+            "objects in this owner to normalize their sizes together. box conservatively encloses "
+            "the complete silhouette including strokes and appendages in SVG coordinates. Slots "
+            "are disjoint reserved regions within the canvas, separated by clearance and free of "
+            "labels or unrelated shapes. Each object is one unique plain g containing only inline "
+            "shapes, no transforms, styles, classes, text, masks or references. Never use this "
+            "descriptor for area, length, fraction, coordinate or size comparisons.\n"
+            "For a decorative rect enclosing known objects use object_frame_fit: target_id, "
+            "role='decorative_group_frame', padding, reserved_region:{x,y,width,height}, "
+            "objects:[{id,box:{x,y,width,height}}]. This region must be free of unrelated content "
+            "and labels. It expands only the decorative frame within reserved space. If that "
+            "space is insufficient, provide object_slot_layout first with suitable reserved slots; "
+            "never resize a mathematical whole, court boundary or measurement frame.\n"
+            "For a label colliding with composite objects use label_object_clearance: target_id "
+            "identifies plain text, label_box, move_region, clearance, objects:[{id,box}]. "
+            "Use full silhouette bounds, not just a central circle. Reserve an empty label region "
+            "inside the canvas; only this text moves. For long multilingual headings provide "
+            "label_box_fit with wrap_lines and line_height instead, placing each language on "
+            "its own line with conservative widths and enough reserved height. Preserve all words. "
+            "All object IDs and boxes must describe actual SVG elements; omit uncertain descriptors.\n"
             "Draw a correspondence line only when its two endpoints identify a defined mathematical "
             "relation supported by the problem. State that relation in visual_summary. Do not add "
             "unattached or decorative pairing lines between unequal groups; a shared grouping "
@@ -1765,14 +1510,26 @@ partition. Do not introduce a second axis to explain points on one requested axi
             "Each grid represents one whole; use this schema only for fractions between zero and one whose value times rows*columns is an integer. "
             "Cells must be equal-sized nonoverlapping rectangles with explicit x,y,width,height,fill and unique IDs, without CSS classes/styles, rounded corners or transforms. Keep labels and borders unchanged outside the cell elements. "
             "Use a dedicated group containing ONLY the plain rect cells (no frame or labels). Local repair reconciles rows and columns inside the existing grid envelope and shades rows*columns*numerator/denominator cells; cell_ids is optional. Do not use this descriptor for blank student exercises or improper-fraction multi-whole diagrams. "
-            "For ratio_tape: kind='ratio_tape', target_id, x, y, unit_width, height, gap, rows:[{count,fill}]. Keep labels outside the group. Put compared rows in one descriptor, or give separate descriptors the same comparison_id when their sections represent the same unit; use null for unrelated diagrams. Equal units must have equal widths, not equal total bar lengths. "
+            "For ratio_tape: kind='ratio_tape', target_id, x, y, unit_width, height, gap, rows:[{count,fill}]. Keep labels outside the group. "
             "For count_circles: kind='count_circles', target_id, x, y, r, gap, columns, count, fill. Use only for requested circles/balls, not substitute objects. Supply every actual circle; local layout repair verifies the actual count before moving anything and never adds missing balls. Reserve enough space for the declared columns, radius and gap. "
             "Coordinate plot reconstruction is disabled: draw every given point, axis, tick, axis name, label and promised guide correctly in this SVG. "
             "Choose a range containing the given points and reserve label space; do not rely on local repair to expand ranges, add points or rebuild the plot. "
-            "Do not emit coordinate_points ownership descriptors. Declare coordinate labels on their SVG nodes with point or edge ownership; they must not move plotted points or alter axis values. "
-            "For fraction_bars: kind='fraction_bars', target_id, row_target_ids, frame_ids, whole_gap, bars:[{numerator,denominator,fill}]. Existing cells own their measured surface; use frame_ids=null when cells are already drawn. An empty construction group instead needs one actual read-only rectangular frame ID for its dimensions. Put every compared row in ONE descriptor whenever possible. Compared wholes need equal-sized frames. When multiple fraction_bars or fraction_circle descriptors compare the same quantity unit, supply the same comparison_id on each; never reuse this ID for unrelated diagrams. The local renderer shades exactly the numerator and preserves the frame aspect ratio. "
-            "Use a positive whole_gap whenever a row needs multiple wholes. Put any one-whole caption under a SINGLE whole, never under the entire multi-whole row; use a row caption describing multiple wholes if it spans the row. Keep row labels outside their geometry-only construction group. Do not hide given fractions to protect their comparison. "
-            "Numeric axes use the inline data-axis-* ownership contract below. Every given displacement, including a curved or dashed movement guide, needs an axis_displacement relation in local_geometry. Its delta is GIVEN, so withholding the final answer does not permit truncating that change or omitting its numeric relation. Use that relation with the actual start point and shared scale. Do not emit legacy number_line_ticks metadata. "
+            "Do not emit coordinate_points ownership descriptors. Existing label-only repairs may identify a separate label with a genuinely empty move_region; they must not move plotted points or alter axis values. "
+            "For fraction_bars: kind='fraction_bars', target_id, x, y, width, height, row_gap, whole_gap, bars:[{numerator,denominator,fill}]. "
+            "For square-whole comparisons use fraction_bars with whole_shape='square'; do not draw independent unowned rectangles. Put every compared row in ONE descriptor whenever possible. When multiple fraction_bars or fraction_circle descriptors compare the same quantity unit, supply the same comparison_id on each; never reuse this ID for unrelated diagrams. width is the total available width, height is each row height. The local renderer uses a common whole length across rows, adds enough wholes and shades exactly the numerator. "
+            "Use a positive whole_gap whenever a row needs multiple wholes. Put any one-whole caption under a SINGLE whole, never under the entire multi-whole row; use a row caption describing multiple wholes if it spans the row. Keep row labels outside the group at y + row_index*(height+row_gap). Do not hide given fractions to protect their comparison. "
+            "For a clipped plain text label use label_box_fit: kind='label_box_fit', target_id, label_box:{x,y,width,height}, move_region:{x,y,width,height}. "
+            "The move_region is reserved space inside the viewBox containing no unrelated geometry or text. Bounds must conservatively enclose the actual text, including descenders. "
+            "When translation cannot fit the label, supply wrap_lines:[{text,width}] and line_height; preserve every word and supply conservative widths. Only this label moves or wraps; no diagram geometry changes. "
+            "For label_circle_clearance: kind='label_circle_clearance', target_id identifies a plain text element (no tspan, CSS positioning or transforms), circle_ids lists every nearby circle ID, "
+            "label_box:{x,y,width,height} is a conservative box enclosing that label, move_region:{x,y,width,height} is reserved space containing no unrelated geometry or text, clearance is the desired gap. "
+            "Use explicit x,y and font-size on this label; ensure the box encloses its text. Put this descriptor AFTER any geometry descriptors it depends on. "
+            "If a circle is created by count_circles, give that count descriptor circle_ids with one unique ID per circle, in drawing order. "
+            "The local repair moves only this label when its box intersects a named circle, and only within the reserved move_region. "
+            "For number_line_ticks: kind='number_line_ticks', target_id identifies a horizontal SVG line, minimum and maximum are its actual endpoint values, "
+            "ticks:[{value,tick_id,label_id,connector_ids:[]}]. Each tick_id is a vertical line, label_id is its plain centered numeric text, "
+            "and connector_ids identifies only vertical correspondence lines belonging to that tick. Use explicit coordinates and unique IDs without transforms or CSS positioning. "
+            "Include one descriptor per row of a double number line with consistent corresponding endpoint values. This repairs only x positions using the numeric scale; it does not change values, y positions, colors or the baseline. "
             "No descriptor should contain unknown quantities or guessed facts. Never reconstruct arbitrary polygons. "
             "Sizes, positions, counts, colors and ranges are data, not a predefined lesson or object sequence. "
             "\nREFERENCE-BASED VISUAL GUIDANCE:\n"
@@ -1871,9 +1628,7 @@ partition. Do not introduce a second axis to explain points on one requested axi
             "student is asked to decide whether they can form a triangle; do not imply a closed triangle "
             "for lengths that violate the triangle inequality. If showing only one part, use that part's "
             "exact title and givens, without adjoining figures from another part. "
-            "One geometric shape has one owner: do not draw a second set of edges over a triangle_marks "
-            "owner. Source-derived polygons use reference_transforms when reference_points are available; "
-            "only unrelated illustrative polygons without marks use local_geometry=[]. Attach all vertex labels to actual corners. "
+            "Draw complete source-derived shapes using the supplied reference points, and attach vertex labels to their actual corners. "
             "The pinned base may contain reviewed reference_constraints: preserve those exact segment proportions, "
             "unit-grid counts, edge roles, topology and unknowns. Private coordinates/ratios/grid counts are "
             "drawing facts, not extra student-facing givens; do not print them. When reconstructing triangles "
@@ -1885,10 +1640,6 @@ partition. Do not introduce a second axis to explain points on one requested axi
         )
         if not support_context.get("course_reference_variant_enabled"):
             system += "Return visual_output.show_visual=false and svg='': no displayed course original is available for a transformation yet."
-    from ai.visuals.geometry_handoff import HANDOFF_INSTRUCTIONS
-    system += HANDOFF_INSTRUCTIONS
-    if support_context.get("free_mode_visual_svg_enabled") or support_context.get("course_mode_visual_svg_enabled"):
-        system += SCENE_LAYOUT_INSTRUCTIONS
     system += CLARIFICATION_INSTRUCTIONS
     if support_context.get('active_task_state'):
         task = support_context['active_task_state']
@@ -2038,29 +1789,12 @@ def _format_visual_caption(value: Any, response_language: str | None = None) -> 
 def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str | None = None, formula: str = "", symbol_notes: dict | None = None) -> dict[str, Any] | None:
     if not isinstance(raw_candidate, dict):
         return None
-    svg=str(raw_candidate.get('svg') or '').strip()[:120_000]
-    handoff_error = ''
-    try:
-        from ai.visuals.scene_contract import bind_example_region
-        svg=bind_example_region(svg,raw_candidate.get('example'),raw_candidate.get('scene_subjects'))
-    except Exception as exc:
-        # Keep invalid fragments visible to the existing handoff diagnostic;
-        # never silently drop a promised example from an otherwise valid image.
-        svg=''
-        handoff_error = 'Example scene handoff: '+str(exc)
-        raw_candidate={**raw_candidate,'reason':handoff_error}
     try:
         from ai.visuals.visual_planner import record_svg_stages
         record_svg_stages({
             "tutor_parsed_svg": str(raw_candidate.get("svg") or ""),
             "tutor_normalized_svg": str(raw_candidate.get("svg") or "").strip()[:120_000],
-            "tutor_bound_svg": svg,
-        }, scene_layout=raw_candidate.get('scene_layout'),
-           context=raw_candidate.get('context'),
-           scene_subjects=raw_candidate.get('scene_subjects'),
-           example=raw_candidate.get('example'),
-           local_geometry=raw_candidate.get('local_geometry'),
-           reference_transforms=raw_candidate.get('reference_transforms'))
+        })
     except Exception:
         pass
     raw_visible_relations = raw_candidate.get("visible_relations")
@@ -2070,20 +1804,10 @@ def _normalize_tutor_visual_candidate(raw_candidate: Any, response_language: str
             or str(raw_candidate.get("show_visual") or "").strip().casefold()
             in {"true", "1", "yes"}
         ),
-        "svg": svg,
-        "handoff_error": handoff_error,
+        "svg": str(raw_candidate.get("svg") or "").strip()[:120_000],
         "caption": _format_visual_caption(raw_candidate.get("caption"), response_language),
         "matched_hint": _format_instruction_sections(raw_candidate.get("matched_hint"), response_language, formula, symbol_notes),
-        "scene_layout": raw_candidate.get("scene_layout"),
-        "context": raw_candidate.get("context"),
-        "scene_subjects": raw_candidate.get("scene_subjects"),
-        "example": raw_candidate.get("example"),
-        "local_geometry": _omit_null_geometry_fields(
-            (raw_candidate.get("local_geometry") if isinstance(raw_candidate.get("local_geometry"),list) else [])
-            + (raw_candidate.get("reference_transforms") if isinstance(raw_candidate.get("reference_transforms"),list) else [])
-            + (raw_candidate['example'].get('local_geometry',[])
-               if isinstance(raw_candidate.get('example'),dict) and raw_candidate['example'].get('scope')=='teaching_example'
-               and isinstance(raw_candidate['example'].get('local_geometry',[]),list) else [])),
+        "local_geometry": _omit_null_geometry_fields(raw_candidate.get("local_geometry")) if isinstance(raw_candidate.get("local_geometry"), list) else [],
         "reason": str(raw_candidate.get("reason") or "").strip()[:300],
         "reveals_answer": (
             raw_candidate.get("reveals_answer") is True
@@ -2571,7 +2295,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         "box": obj({key: number for key in ("x", "y", "width", "height")}),
     }
     paragraphs = obj({
-        key: ref("localized") for key in ("explanation", "question")
+        key: ref("localized") for key in ("explanation", "example", "question")
     })
     definitions["hint"] = paragraphs
     box = ref("box")
@@ -2582,25 +2306,6 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
     comparison = {"comparison_id": optional(string)}
     # These are precisely the descriptors accepted by the existing repair path.
     geometry = {
-        "source_transform": {
-            "points": array(obj({"start":string,"end":string,"fraction":number})),
-            "attach":optional(obj({"target_id":string,"from_vertex":integer,"to_vertex":integer})),
-        },
-        "triangle_marks": {
-            "vertices": array(obj({"x": number, "y": number})),
-            "construction_frame": optional(array(number)),
-            "construction": {"type": "string", "enum": ["from_vertices", "equilateral", "isosceles", "right", "angles", "sides"]},
-            "angle_degrees": optional(array(optional(number))),
-            "side_lengths": optional(array(optional(number))),
-            "fill": string,
-            "angle_marks": array(obj({"vertex": integer, "count": integer, "radius": number,
-                "glyph_ids": strings,
-                "meaning": {"type":"string","enum":["indicator","equality"]}})),
-            "side_marks": array(obj({"side": integer, "count": integer})),
-            "right_vertices": array(integer),
-        },
-        "prism_layers": {"count": integer, "height": number, "boundary_id":string, "derived_ids":strings, "top_grid": optional(obj({
-            "along_first_edge": integer, "along_second_edge": integer}))},
         "object_slot_layout": {
             "meaning": {"type": "string", "enum": ["counted_same_unit"]},
             "count": integer, "clearance": number,
@@ -2616,14 +2321,14 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         "edge_alignment": {"polygon_id": string, "edge_index": integer},
         "fraction_grid": {**fraction, "rows": integer, "columns": integer,
                           "empty_fill": string, "cell_ids": optional(strings)},
-        "ratio_tape": {**xy, **comparison, "unit_width": number, "height": number, "gap": number,
-                       "row_target_ids": strings, "rows": array(obj({"count": integer, "fill": string}))},
+        "ratio_tape": {**xy, "unit_width": number, "height": number, "gap": number,
+                       "rows": array(obj({"count": integer, "fill": string}))},
         "count_circles": {**xy, "r": number, "gap": number, "columns": integer,
                           "count": integer, "fill": string, "circle_ids": optional(strings)},
-        "fraction_bars": {**comparison, "whole_gap": number,
-                          "row_target_ids": strings, "frame_ids": optional(strings),
+        "fraction_bars": {**xy, **comparison, "width": number, "height": number,
+                          "row_gap": number, "whole_gap": number,
+                          "whole_shape": optional({"type":"string", "enum":["square"]}),
                           "bars": array(obj(fraction))},
-        "axis_displacement": {"axis_id": string, "start_id": string, "delta": number},
         "label_box_fit": {**label, "wrap_lines": optional(array(obj({"text": string, "width": number}))),
                           "line_height": optional(number)},
         "label_circle_clearance": {**label, "circle_ids": strings, "clearance": number},
@@ -2634,63 +2339,15 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
     for kind, properties in geometry.items():
         definitions[kind] = obj({"kind": {"type": "string", "enum": [kind]},
                                  "target_id": string, **properties})
-    source_fields={}
-    # Numeric axis membership has one wire contract. Legacy tick descriptors
-    # remain readable by the runtime but are not a second generation option.
-    local_kinds=[kind for kind in geometry if kind not in POSITION_KINDS and kind!='number_line_ticks']
-    if reference_points:
-        # Source identifiers are catalog data, not topic IDs or diagram presets.
-        names={'type':'string','enum':sorted(reference_points)}
-        definitions['source_transform']['properties']['points']=array(obj({'start':names,'end':names,'fraction':number}))
-        source_fields['reference_transforms']={**array(ref('source_transform')),'minItems':1}
-        local_kinds.remove('source_transform')
-    local_geometry_schema=array({"anyOf": [ref(kind) for kind in local_kinds]})
     visual = obj({
-        "show_visual": boolean,
-        "context": obj({
-            "source":{"type":"string","enum":["current_problem","saved_interest","neutral"]},
-            "value":string,
-            "reason":string,
-        }),
-        "scene_subjects": array(obj({
-            "scope": {"type": "string", "enum": ["current_problem", "teaching_example"]},
-            "activity": {"type":"string", "description":
-                "Choose a concrete physical action in the saved interest before naming the subject. "
-                "Describe what someone does with real objects, not viewing/counting/comparing the math diagram."},
-            "name": string,
-            "recognition": obj({"similar_object": string,
-                                "structural_difference": {"type":"string", "description":
-                                    "Describe the connected working parts or interacting objects that make the activity "
-                                    "recognizable without the title, cell lines or shading. A border with corner ornaments "
-                                    "does not explain a physical activity."},
-                                "structure_ids": {**strings, "minItems": 1, "description":
-                                    "SVG IDs of those functional parts and interacting objects, beyond the mathematical frame."}}),
-            "features": {**strings, "minItems": 1},
-        })),
-        "example": {"anyOf":[
-            obj({"scope":{"type":"string","enum":["none","current_problem"]},"text":ref("localized")}),
-            obj({"scope":{"type":"string","enum":["teaching_example"]},
-                 "local_geometry":local_geometry_schema,
-                 "svg":{"type":"string","minLength":1},"text":ref("localized")}),
-        ]},
+        "show_visual": boolean, "svg": string,
         "matched_hint": ref("hint"),
-        "scene_layout": scene_layout_schema(), "svg": string,
-        **source_fields,
-        "local_geometry": local_geometry_schema,
+        "local_geometry": array({"anyOf": [ref(kind) for kind in geometry]}),
         **{name: string for name in ("caption", "reason", "representation_type",
                                      "visual_variant_id", "visual_summary")},
         "reveals_answer": boolean, "visible_relations": strings,
         "alternatives": {"type": "array", "items": {"type": "null"}, "maxItems": 0},
     })
-    # Construction declarations define the numeric/ownership inputs of SVG,
-    # and captions consume the resulting scene. Do not make the model draw
-    # first and retrofit a mathematical explanation/constructor afterward.
-    visual_order = ['show_visual','context','scene_subjects','representation_type',
-                    'visual_summary','visible_relations','local_geometry',
-                    *source_fields,'scene_layout','example','svg','matched_hint',
-                    'caption','reason','visual_variant_id','reveals_answer','alternatives']
-    visual['properties'] = {key:visual['properties'][key] for key in visual_order}
-    visual['required'] = visual_order
     symbols = sorted({key for reference in textbook_references or []
                       if isinstance(reference, dict)
                       for key in reference.get("symbol_keys", []) if isinstance(key, str)})
