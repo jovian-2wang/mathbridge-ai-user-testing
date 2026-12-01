@@ -1,0 +1,629 @@
+{
+  "base_commit": "b1f0dd7363e12e5f530ef82f5ec37681f09ec55a",
+  "deleted_files": [
+    {
+      "path": "archive/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lines": 0
+    },
+    {
+      "path": "archive/legacy_migration/retire_legacy_curriculum_runtime.sh",
+      "sha256": "0ea7f2e640cbd09f6d34717433a0da40fe191038c5bd6c2f85148c110ebec061",
+      "lines": 10
+    },
+    {
+      "path": "archive/legacy_migration/verify_student_runtime_replacement.sh",
+      "sha256": "9500b072a01b7bbc5f063f90b6c5b515d8ac75a939f2f54c46ed04566227ea53",
+      "lines": 41
+    },
+    {
+      "path": "archive/unused/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lines": 0
+    },
+    {
+      "path": "archive/unused/ai/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lines": 0
+    },
+    {
+      "path": "archive/unused/ai/adaptive_diagnosis_pipeline_v1_4.py",
+      "sha256": "353e1d044995ce3df6160f879501eb2d89ca4fbdc14fe705f6547a9807c60130",
+      "lines": 124
+    },
+    {
+      "path": "archive/unused/ai/adaptive_diagnosis_update_v1_4.py",
+      "sha256": "06f08f4385f56d76428f9852a58e9381236f3a95829d9353ca61ed7ee3a30280",
+      "lines": 995
+    },
+    {
+      "path": "archive/unused/ai/adaptive_difficulty_hypothesis_v1_2.py",
+      "sha256": "d93fa481017bbc4f2fb5a97a24a031b4c2fb9a9070ed872494870a0cf57ec8b6",
+      "lines": 702
+    },
+    {
+      "path": "archive/unused/ai/adaptive_evidence_collection_v1_1.py",
+      "sha256": "7605cc8acb7d9df1d768a9b153ff93253fb0346b66a0571321e6ea03d8a37ef7",
+      "lines": 991
+    },
+    {
+      "path": "archive/unused/ai/adaptive_evidence_diagnostic_tags_v1_1.py",
+      "sha256": "7ba4c9f9a9c4582609449297bb989921ea6846ca8c029674784be4d1738f42de",
+      "lines": 114
+    },
+    {
+      "path": "archive/unused/ai/adaptive_prerequisite_mapping_bridge_v1.py",
+      "sha256": "41e814c0e00f7fea5bf1b7b021ddd50f2df6d27af5a16af1c0d7c457e5208c7d",
+      "lines": 304
+    },
+    {
+      "path": "archive/unused/ai/adaptive_probe_selection_v1_3.py",
+      "sha256": "a4fd40057120b91735832c1279530005f09c77aed71f3b17ea24ef06570404f2",
+      "lines": 977
+    },
+    {
+      "path": "archive/unused/ai/answer_evaluator.py",
+      "sha256": "c5e0b2ce37af6065fa8e7b94ac030019d082659eb7409f79264bb8562d3ec057",
+      "lines": 165
+    },
+    {
+      "path": "archive/unused/ai/free_mode_course_visual_matcher_v1.py",
+      "sha256": "747f4547cc01f75df3cf04c8bad473b48e11d43be362a83a6dbf1a0dabe90aae",
+      "lines": 208
+    },
+    {
+      "path": "archive/unused/ai/learning_evidence.py",
+      "sha256": "69795fd6fe93815cd850e5b4f2fce3d7beefd57ae5fe48916ed49ef2f6e34da5",
+      "lines": 49
+    },
+    {
+      "path": "archive/unused/ai/misconception_rule_runtime_v1.py",
+      "sha256": "d9360eed17dd3f34f8c32d304d76b331386a588a371f8560b9bb156c7a1e0551",
+      "lines": 272
+    },
+    {
+      "path": "archive/unused/ai/practice_generator.py",
+      "sha256": "f74d973b21e91f2079762abae7955cc9fc8815c077d7fc6cf0fc0057d466b614",
+      "lines": 223
+    },
+    {
+      "path": "archive/unused/ai/prerequisite_mapping_repository.py",
+      "sha256": "eb108fe5dd62d86fa078f39bd2926471c01008fd3b9a848456e9d87527c56d2f",
+      "lines": 52
+    },
+    {
+      "path": "archive/unused/ai/rag.py",
+      "sha256": "69a9e6371ae73aaea6e5d56dc92866128dbff852e8937e358062c8011c87f3fa",
+      "lines": 1174
+    },
+    {
+      "path": "archive/unused/approved_visual_runtime.py",
+      "sha256": "3a9383b67a3cd43fbe030a6f2ea53f49e4b5fc7c77f8ae7ee314465d1f90ada2",
+      "lines": 233
+    },
+    {
+      "path": "archive/unused/deterministic_visuals.py",
+      "sha256": "d48f277031c224cfd3259ebc04ba807e39ba0c456eea34aac0fb92182d84c341",
+      "lines": 1503
+    },
+    {
+      "path": "archive/unused/hints/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lines": 0
+    },
+    {
+      "path": "archive/unused/hints/hint_agent.py",
+      "sha256": "138b8b894456c37ec0818009ff7dc770e07e09099fd13787ea112587368dac99",
+      "lines": 342
+    },
+    {
+      "path": "archive/unused/ui/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lines": 0
+    },
+    {
+      "path": "archive/unused/ui/curriculum_check.py",
+      "sha256": "fbcc7bed7dc7bb63a3c932d8b89593568b33c7f960bebf5b7de6f8a0ffe51d59",
+      "lines": 126
+    },
+    {
+      "path": "archive/unused/visual_planner.py",
+      "sha256": "a6db3c4d9a3ac7608416d15a5c69fe81e2d067aa2a8cb17974d46bf13994a85d",
+      "lines": 1684
+    }
+  ],
+  "deleted_count": 26,
+  "deleted_lines": 10289,
+  "reason": "Archived legacy implementations with zero imports from non-archive Python, no runtime/dynamic/CLI references; recoverable from base commit.",
+  "retained_runtime_modules": [
+    "ai/__init__.py",
+    "ai/adaptive_diagnosis_schema_v1.py",
+    "ai/class_insights.py",
+    "ai/contextualization.py",
+    "ai/course_action_evidence.py",
+    "ai/curriculum_grounding.py",
+    "ai/curriculum_repository.py",
+    "ai/diagnostic_agent.py",
+    "ai/evidence_contract.py",
+    "ai/free_mode_curriculum_bridge_v1.py",
+    "ai/grade_scope_guard.py",
+    "ai/grounding_agent.py",
+    "ai/hints/__init__.py",
+    "ai/hints/clarification.py",
+    "ai/hints/instructional_support_repository.py",
+    "ai/hints/prerequisite_support_adapter_v1_3.py",
+    "ai/hints/tutor_chain.py",
+    "ai/insights.py",
+    "ai/llm_runtime.py",
+    "ai/practice_template_runtime.py",
+    "ai/prerequisite_remediation_runtime_v1_2.py",
+    "ai/prerequisite_repository.py",
+    "ai/prerequisite_routing_runtime_v1_1.py",
+    "ai/problem_personalization_adapter.py",
+    "ai/problem_relationship.py",
+    "ai/signals.py",
+    "ai/source_task_repository.py",
+    "ai/source_task_validator.py",
+    "ai/staar_question_matcher.py",
+    "ai/visuals/__init__.py",
+    "ai/visuals/approved_visual_runtime_v1_1.py",
+    "ai/visuals/constrained_llm_visual_renderer_v1_1.py",
+    "ai/visuals/course_reference_flow.py",
+    "ai/visuals/deterministic_visuals.py",
+    "ai/visuals/fraction_geometry.py",
+    "ai/visuals/free_fraction_bar_runtime_v1.py",
+    "ai/visuals/free_visual_contract_adapter.py",
+    "ai/visuals/geometry_handoff.py",
+    "ai/visuals/measured_diagrams.py",
+    "ai/visuals/scene_contract.py",
+    "ai/visuals/scene_layout.py",
+    "ai/visuals/student_visual_bridge_v1_1.py",
+    "ai/visuals/svg_arithmetic.py",
+    "ai/visuals/triangle_marks.py",
+    "ai/visuals/tutor_visual_review.py",
+    "ai/visuals/visual_color_palette.py",
+    "ai/visuals/visual_contract_v1_1.py",
+    "ai/visuals/visual_disclosure_gate_v1.py",
+    "ai/visuals/visual_followup_routing.py",
+    "ai/visuals/visual_planner.py",
+    "ai/visuals/visual_quality_gate_v1_1.py",
+    "ai/visuals/visual_renderer.py",
+    "ai/visuals/visual_renderer_registry_v1_1.py",
+    "ai/visuals/visual_representation_selector.py",
+    "ai/vocabulary_diagnosis.py",
+    "app.py",
+    "config.py",
+    "memory/student_memory.py",
+    "runtime_release.py",
+    "ui/__init__.py",
+    "ui/class_overview.py",
+    "ui/landing.py",
+    "ui/login.py",
+    "ui/parent.py",
+    "ui/proposal.py",
+    "ui/student.py",
+    "ui/teacher.py",
+    "ui/voice_support.py"
+  ],
+  "retained_runtime_sha256": {
+    "ai/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "ai/adaptive_diagnosis_schema_v1.py": "7d727b7c2d113378a06fc1addfbe10b466d7a29b2e6481494dc4b682c1c65bbd",
+    "ai/class_insights.py": "d4feb6cf8a4261a5bf3dbaa56d74e629b0275b6c4f5cca0b3af080d489019f90",
+    "ai/contextualization.py": "7f9b9cd672be96db9e13f5a1e75d6b006c1b0a75c09ee6d99f61292afbafb8ce",
+    "ai/course_action_evidence.py": "e37b181a82ba64d5c42681e278e37293aa39e4b64431de28f3dd14de75fa1b23",
+    "ai/curriculum_grounding.py": "18891b516c287af1459e5cae6bd51fe9c49a48853ffcc35ce03347dba30e01a4",
+    "ai/curriculum_repository.py": "8d00f0491fcda7f1d1dbee6aaf34aaca70292c562bdf053caf9d8032f43d5e53",
+    "ai/diagnostic_agent.py": "13bec8056880cb1cfbfa635129be1c900c9893e0405b1b34d6f432a96658b554",
+    "ai/evidence_contract.py": "900f7f4eecba2c6da397bb823e86e0a29b57cd1f12a04089987eae2d8eb7dd7d",
+    "ai/free_mode_curriculum_bridge_v1.py": "1d444776a11a0e6285cb066f907f79a0bb5770013327cfe8364a3a50edf81638",
+    "ai/grade_scope_guard.py": "554f6e5610646a2d249d0801e5295fee1dc3a34f2f26105b2b11828a9847cc65",
+    "ai/grounding_agent.py": "701ec51b5f65c42d71ba9e05e0fdd24fc50c6d3b032ac27d9ed6b1afd25e5ea5",
+    "ai/hints/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "ai/hints/clarification.py": "437c144159f6698da20495898cc6c235e291e3eea8a9a51c0006ed22f345f2be",
+    "ai/hints/instructional_support_repository.py": "895f57349ae7620db04b8bb77a87972538a00785fc33888c41c0012a5c302937",
+    "ai/hints/prerequisite_support_adapter_v1_3.py": "9cea7d1b1c3c7be2b1fb7c18fd218204bb59363aa36c025b199c60d37ce08c67",
+    "ai/hints/tutor_chain.py": "6ca40232eaa3f61a3e5872759c6f176f24174c641a7663458e741cf29847ef1c",
+    "ai/insights.py": "2a16b9ab9bee7efba8ce60b2e9463c4600a7e4dabc15b6e0cfe732e2681d639c",
+    "ai/llm_runtime.py": "2f8dfe91fbd80c87e27d10d2986a1b428234cd93f506ac1a2806953cc3a49f6b",
+    "ai/practice_template_runtime.py": "0ca7f9020a546238b487f166bac050044b7785c0230e17f0ba5e5a4d941e3433",
+    "ai/prerequisite_remediation_runtime_v1_2.py": "dde764632a9c4fcd946b0700451e6c0bd2d9443aed07067720ee80c5ff90ffaa",
+    "ai/prerequisite_repository.py": "6b296d9aec8d3bb83c1fa91da01b1ada417fc015711548ba149b3e8a8851d451",
+    "ai/prerequisite_routing_runtime_v1_1.py": "41fccd3b5c7e2e9cf14432435431602e93796b079f949155ddff150e14ce99bb",
+    "ai/problem_personalization_adapter.py": "6f64bb4ea7da4c3b08d7e3030be3d3240aafb4aeec41cdeb9276ee802e9a72f7",
+    "ai/problem_relationship.py": "345c7a876ce373df3b596a0b0f8edc7bd55f98ec4d4b81ba8bd4074aaafc2ed8",
+    "ai/signals.py": "2f1fa2477488424664d0f55ba4c08102569220582f36e410eaf77c209ead0dc7",
+    "ai/source_task_repository.py": "97d351b5ca48de159641a54ee1405041201372b14f220751e3434cf1f637dab3",
+    "ai/source_task_validator.py": "917f4fd92cea6cd739e2341dc279764085231fab27aedfc1b0d166b0a8e5e021",
+    "ai/staar_question_matcher.py": "e344571827c75f1d5987d5c48c154e0beefa6371e512dea824bbdba8f20a34f6",
+    "ai/visuals/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "ai/visuals/approved_visual_runtime_v1_1.py": "d0623de98f85dcce1a60c126a5fff89638290bc1de36b03a16a796a92342f687",
+    "ai/visuals/constrained_llm_visual_renderer_v1_1.py": "44ae542501510581ba6704533ba67f41bd313d554816e493709bf033551ab521",
+    "ai/visuals/course_reference_flow.py": "8bb7b143d6147c6687e81d1a85d22eac023cc1a87fee9fd82996433912093cde",
+    "ai/visuals/deterministic_visuals.py": "bf285b6139546a7ab080376c545dc264ad4bb78f7b670362d957f58bafdf1766",
+    "ai/visuals/fraction_geometry.py": "aa0557cc8fbf1a83384dffa1be4a4e939877bac2a13b5b28639a07e56f234b08",
+    "ai/visuals/free_fraction_bar_runtime_v1.py": "f33c70558ff606a0409f17fd466a7cae78d1dccfa8aa0577591f700b16cc0051",
+    "ai/visuals/free_visual_contract_adapter.py": "362fc9bd6bd5cd2aa0e4677e42cb60111e8330bd56a9464ba08d9503b5f2e127",
+    "ai/visuals/geometry_handoff.py": "73ba9f49be5e43dcf39e376c9dfa9b279cb76182918be4ff09f43ae582b656e4",
+    "ai/visuals/measured_diagrams.py": "99ac6c0f54d142b0ae5d657b5fb73bdee346e999986472a6b3cc0ccd17bc2b6f",
+    "ai/visuals/scene_contract.py": "40363183d3f26ebc80f3cc2328803760b2591e028147d1c938622fb499813f3e",
+    "ai/visuals/scene_layout.py": "c899aa8fda9366b68e4a2647fcd362fda316abec9e406b46d99236b95466be02",
+    "ai/visuals/student_visual_bridge_v1_1.py": "e47bd476197f3ac7b845d88360a93dfdde96924ac2df9130a2e9bff723fa5218",
+    "ai/visuals/svg_arithmetic.py": "21f5fca151ba0505dddd4a7f3d88718f5fa3688056913c6e01c36e318034442f",
+    "ai/visuals/triangle_marks.py": "0ab82a73eb3d261d5eb0e5bef76362c71b83ebbe13eed8ea252abec560847699",
+    "ai/visuals/tutor_visual_review.py": "e4925b4286546d45b87c9b4097564e0a06493eb615d4e9e8139a4546314ff0a8",
+    "ai/visuals/visual_color_palette.py": "e591d5b745dbc418aec01f80b3ddafc74f99003fe04f2983ecc28a4e2fdf7a39",
+    "ai/visuals/visual_contract_v1_1.py": "a886f7b22348eb7faa92b1d45f6916c9e6135e54565b748c8082048d628f4851",
+    "ai/visuals/visual_disclosure_gate_v1.py": "afc62283f6823bc33287c4a39059a48cdd7366994b88576164278831dfef705b",
+    "ai/visuals/visual_followup_routing.py": "4b3067401a58f4c0355f3d9c72569df6aacaef8faf057a6d1f3a06b4c9354d4d",
+    "ai/visuals/visual_planner.py": "c6723084dbd3dfd43ae3e95bd95e0b36bcdfae2117204db6e7001fe9d5356cd7",
+    "ai/visuals/visual_quality_gate_v1_1.py": "f8d755a3d6f6b464492d3c541704e4056e64d2d826979212b1845947f42610db",
+    "ai/visuals/visual_renderer.py": "9519e5e1a7ad5cdc5013fb28410b4c33300ddc9d2572e4d699696746f9f227d2",
+    "ai/visuals/visual_renderer_registry_v1_1.py": "e0556b9937afeed3c93c1c567bbc382dcaff05938e3fd982139dc754b5d697c9",
+    "ai/visuals/visual_representation_selector.py": "95f1bcb59d1fb78485051c866ea4b961673c16295389bff5a5bb03f60b6cc3c8",
+    "ai/vocabulary_diagnosis.py": "e8e03a343bbe8f5eb0faa0b14c21bf70bb383429cefb7a9fa222a56e94a3df7b",
+    "app.py": "03ed9355ab2b54f565be0a457fba29a4c5b349c77a761bbb2b1b4047bc34da16",
+    "config.py": "bd2fde2bca6019bfbe9ad67af8f6cdbdb6772e202342cf9fcc59f43e3388bd43",
+    "memory/student_memory.py": "1a407814050ea64f49044d08978fc32b4fc88bb714d7eceeecde43c8ad4d8563",
+    "runtime_release.py": "338b762771afb6b8c8525dcb91899c87c42b4ab0dd37a70fc63ba713d1e5e7bf",
+    "ui/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "ui/class_overview.py": "074e6255699448bac24535b9384e2e15aa23039a2ebf330b8f9ea6e5687bd288",
+    "ui/landing.py": "08a8440ba05ad36ce75bd778169c861fc0313482e58a05b77994eedf067ffb10",
+    "ui/login.py": "c5d81c8147cf61cbee95531ef1da1fca1c05438cad9d64832a2d9cb0df37d314",
+    "ui/parent.py": "f4429c439e8945fa51793565920bad1cae1c85d12b6e0993fa53ad1823c4f769",
+    "ui/proposal.py": "a75fdf4b4e4b4d8d15b7fa8e367bd8500947d4a6b0bea49e012ec605d127f631",
+    "ui/student.py": "4f67e6ac9104d4a7bc55407752c75784f94885e659dda89d227a588ab7a9334a",
+    "ui/teacher.py": "d8475f989bb8ee020113c9ba443a407cbefa8dcc89a54fc3082d422875264352",
+    "ui/voice_support.py": "a3e55ca7d52a7cf014577ca820b7e967daacc047df5bba3e1f04eab21b310ee7"
+  },
+  "runtime_imports": {
+    "ai/__init__.py": [],
+    "ai/adaptive_diagnosis_schema_v1.py": [],
+    "ai/class_insights.py": [
+      "config.py"
+    ],
+    "ai/contextualization.py": [
+      "config.py"
+    ],
+    "ai/course_action_evidence.py": [
+      "ai/__init__.py",
+      "ai/curriculum_grounding.py"
+    ],
+    "ai/curriculum_grounding.py": [
+      "ai/__init__.py",
+      "ai/course_action_evidence.py"
+    ],
+    "ai/curriculum_repository.py": [],
+    "ai/diagnostic_agent.py": [
+      "config.py"
+    ],
+    "ai/evidence_contract.py": [],
+    "ai/free_mode_curriculum_bridge_v1.py": [
+      "ai/__init__.py",
+      "ai/llm_runtime.py",
+      "ai/source_task_repository.py",
+      "config.py"
+    ],
+    "ai/grade_scope_guard.py": [],
+    "ai/grounding_agent.py": [
+      "config.py"
+    ],
+    "ai/hints/__init__.py": [],
+    "ai/hints/clarification.py": [],
+    "ai/hints/instructional_support_repository.py": [
+      "ai/__init__.py",
+      "ai/curriculum_repository.py"
+    ],
+    "ai/hints/prerequisite_support_adapter_v1_3.py": [],
+    "ai/hints/tutor_chain.py": [
+      "ai/__init__.py",
+      "ai/contextualization.py",
+      "ai/course_action_evidence.py",
+      "ai/curriculum_grounding.py",
+      "ai/evidence_contract.py",
+      "ai/free_mode_curriculum_bridge_v1.py",
+      "ai/hints/__init__.py",
+      "ai/hints/clarification.py",
+      "ai/hints/instructional_support_repository.py",
+      "ai/practice_template_runtime.py",
+      "ai/source_task_repository.py",
+      "ai/source_task_validator.py",
+      "ai/visuals/__init__.py",
+      "ai/visuals/course_reference_flow.py",
+      "ai/visuals/geometry_handoff.py",
+      "ai/visuals/scene_contract.py",
+      "ai/visuals/scene_layout.py",
+      "ai/visuals/visual_planner.py",
+      "ai/vocabulary_diagnosis.py",
+      "config.py"
+    ],
+    "ai/insights.py": [
+      "ai/__init__.py",
+      "ai/contextualization.py",
+      "config.py"
+    ],
+    "ai/llm_runtime.py": [],
+    "ai/practice_template_runtime.py": [
+      "ai/__init__.py",
+      "ai/curriculum_repository.py",
+      "ai/evidence_contract.py"
+    ],
+    "ai/prerequisite_remediation_runtime_v1_2.py": [],
+    "ai/prerequisite_repository.py": [
+      "ai/__init__.py",
+      "ai/curriculum_repository.py"
+    ],
+    "ai/prerequisite_routing_runtime_v1_1.py": [
+      "ai/__init__.py",
+      "ai/adaptive_diagnosis_schema_v1.py",
+      "ai/prerequisite_repository.py"
+    ],
+    "ai/problem_personalization_adapter.py": [
+      "config.py"
+    ],
+    "ai/problem_relationship.py": [
+      "ai/__init__.py",
+      "ai/hints/__init__.py",
+      "ai/hints/tutor_chain.py",
+      "ai/llm_runtime.py"
+    ],
+    "ai/signals.py": [
+      "ai/__init__.py",
+      "ai/diagnostic_agent.py",
+      "config.py"
+    ],
+    "ai/source_task_repository.py": [
+      "ai/__init__.py",
+      "ai/curriculum_repository.py",
+      "ai/practice_template_runtime.py"
+    ],
+    "ai/source_task_validator.py": [
+      "ai/__init__.py",
+      "ai/evidence_contract.py"
+    ],
+    "ai/staar_question_matcher.py": [
+      "ai/__init__.py",
+      "ai/curriculum_repository.py"
+    ],
+    "ai/visuals/__init__.py": [],
+    "ai/visuals/approved_visual_runtime_v1_1.py": [
+      "ai/__init__.py",
+      "ai/visuals/__init__.py",
+      "ai/visuals/constrained_llm_visual_renderer_v1_1.py",
+      "ai/visuals/visual_color_palette.py",
+      "ai/visuals/visual_contract_v1_1.py",
+      "ai/visuals/visual_quality_gate_v1_1.py",
+      "ai/visuals/visual_renderer_registry_v1_1.py"
+    ],
+    "ai/visuals/constrained_llm_visual_renderer_v1_1.py": [
+      "ai/__init__.py",
+      "ai/visuals/__init__.py",
+      "ai/visuals/visual_quality_gate_v1_1.py",
+      "config.py"
+    ],
+    "ai/visuals/course_reference_flow.py": [
+      "ai/__init__.py",
+      "ai/visuals/__init__.py",
+      "ai/visuals/geometry_handoff.py",
+      "ai/visuals/tutor_visual_review.py",
+      "config.py"
+    ],
+    "ai/visuals/deterministic_visuals.py": [
+      "ai/__init__.py",
+      "ai/visuals/__init__.py",
+      "ai/visuals/visual_color_palette.py",
+      "ai/visuals/visual_renderer_registry_v1_1.py"
+    ],
+    "ai/visuals/fraction_geometry.py": [],
+    "ai/visuals/free_fraction_bar_runtime_v1.py": [
+      "ai/__init__.py",
+      "ai/visuals/__init__.py",
+      "ai/visuals/visual_quality_gate_v1_1.py"
+    ],
+    "ai/visuals/free_visual_contract_adapter.py": [
+      "ai/__init__.py",
+      "ai/visuals/__init__.py",
+      "ai/visuals/visual_contract_v1_1.py",
+      "ai/visuals/visual_disclosure_gate_v1.py",
+      "ai/visuals/visual_representation_selector.py"
+    ],
+    "ai/visuals/geometry_handoff.py": [],
+    "ai/visuals/measured_diagrams.py": [],
+    "ai/visuals/scene_contract.py": [
+      "ai/__init__.py",
+      "ai/visuals/__init__.py",
+      "ai/visuals/geometry_handoff.py",
+      "ai/visuals/scene_layout.py",
+      "ai/visuals/svg_arithmetic.py",
+      "ai/visuals/triangle_marks.py",
+      "ai/visuals/visual_planner.py"
+    ],
+    "ai/visuals/scene_layout.py": [
+      "ai/__init__.py",
+      "ai/visuals/__init__.py",
+      "ai/visuals/geometry_handoff.py",
+      "ai/visuals/measured_diagrams.py",
+      "ai/visuals/scene_contract.py",
+      "ai/visuals/svg_arithmetic.py"
+    ],
+    "ai/visuals/student_visual_bridge_v1_1.py": [
+      "ai/__init__.py",
+      "ai/visuals/__init__.py",
+      "ai/visuals/approved_visual_runtime_v1_1.py",
+      "ai/visuals/free_visual_contract_adapter.py",
+      "ai/visuals/visual_contract_v1_1.py",
+      "ai/visuals/visual_disclosure_gate_v1.py",
+      "ai/visuals/visual_representation_selector.py"
+    ],
+    "ai/visuals/svg_arithmetic.py": [
+      "ai/__init__.py",
+      "ai/visuals/__init__.py",
+      "ai/visuals/geometry_handoff.py"
+    ],
+    "ai/visuals/triangle_marks.py": [],
+    "ai/visuals/tutor_visual_review.py": [
+      "ai/__init__.py",
+      "ai/hints/__init__.py",
+      "ai/hints/tutor_chain.py",
+      "ai/visuals/__init__.py",
+      "ai/visuals/course_reference_flow.py",
+      "ai/visuals/geometry_handoff.py",
+      "ai/visuals/scene_layout.py",
+      "ai/visuals/visual_planner.py",
+      "ai/visuals/visual_quality_gate_v1_1.py",
+      "config.py"
+    ],
+    "ai/visuals/visual_color_palette.py": [],
+    "ai/visuals/visual_contract_v1_1.py": [],
+    "ai/visuals/visual_disclosure_gate_v1.py": [],
+    "ai/visuals/visual_followup_routing.py": [],
+    "ai/visuals/visual_planner.py": [
+      "ai/__init__.py",
+      "ai/visuals/__init__.py",
+      "ai/visuals/fraction_geometry.py",
+      "ai/visuals/geometry_handoff.py",
+      "ai/visuals/measured_diagrams.py",
+      "ai/visuals/scene_contract.py",
+      "ai/visuals/scene_layout.py",
+      "ai/visuals/svg_arithmetic.py",
+      "ai/visuals/triangle_marks.py",
+      "ai/visuals/visual_color_palette.py",
+      "ai/visuals/visual_quality_gate_v1_1.py",
+      "config.py"
+    ],
+    "ai/visuals/visual_quality_gate_v1_1.py": [],
+    "ai/visuals/visual_renderer.py": [
+      "ai/__init__.py",
+      "ai/visuals/__init__.py",
+      "ai/visuals/visual_color_palette.py"
+    ],
+    "ai/visuals/visual_renderer_registry_v1_1.py": [
+      "ai/__init__.py",
+      "ai/visuals/__init__.py",
+      "ai/visuals/visual_color_palette.py"
+    ],
+    "ai/visuals/visual_representation_selector.py": [
+      "ai/__init__.py",
+      "ai/hints/__init__.py",
+      "ai/hints/tutor_chain.py",
+      "ai/visuals/__init__.py",
+      "ai/visuals/visual_renderer_registry_v1_1.py"
+    ],
+    "ai/vocabulary_diagnosis.py": [
+      "ai/__init__.py",
+      "ai/evidence_contract.py"
+    ],
+    "app.py": [
+      "config.py",
+      "memory/student_memory.py",
+      "runtime_release.py",
+      "ui/__init__.py",
+      "ui/class_overview.py",
+      "ui/landing.py",
+      "ui/login.py",
+      "ui/parent.py",
+      "ui/proposal.py",
+      "ui/student.py",
+      "ui/teacher.py"
+    ],
+    "config.py": [],
+    "memory/student_memory.py": [
+      "config.py"
+    ],
+    "runtime_release.py": [
+      "ai/__init__.py",
+      "ai/evidence_contract.py",
+      "ai/hints/__init__.py",
+      "ai/hints/tutor_chain.py",
+      "ai/visuals/__init__.py",
+      "ai/visuals/geometry_handoff.py",
+      "ai/visuals/measured_diagrams.py",
+      "ai/visuals/scene_contract.py",
+      "ai/visuals/scene_layout.py",
+      "ai/visuals/svg_arithmetic.py",
+      "ai/visuals/visual_planner.py",
+      "memory/student_memory.py"
+    ],
+    "ui/__init__.py": [],
+    "ui/class_overview.py": [
+      "ai/__init__.py",
+      "ai/class_insights.py",
+      "ai/contextualization.py",
+      "ai/curriculum_repository.py",
+      "ai/source_task_repository.py",
+      "memory/student_memory.py"
+    ],
+    "ui/landing.py": [
+      "ui/__init__.py",
+      "ui/student.py"
+    ],
+    "ui/login.py": [],
+    "ui/parent.py": [
+      "ai/__init__.py",
+      "ai/contextualization.py",
+      "ai/insights.py",
+      "ai/llm_runtime.py",
+      "config.py",
+      "memory/student_memory.py",
+      "ui/__init__.py",
+      "ui/voice_support.py"
+    ],
+    "ui/proposal.py": [
+      "ai/__init__.py",
+      "ai/insights.py",
+      "ai/visuals/__init__.py",
+      "ai/visuals/visual_renderer.py",
+      "ui/__init__.py",
+      "ui/parent.py",
+      "ui/student.py",
+      "ui/teacher.py"
+    ],
+    "ui/student.py": [
+      "ai/__init__.py",
+      "ai/contextualization.py",
+      "ai/course_action_evidence.py",
+      "ai/diagnostic_agent.py",
+      "ai/evidence_contract.py",
+      "ai/free_mode_curriculum_bridge_v1.py",
+      "ai/grade_scope_guard.py",
+      "ai/grounding_agent.py",
+      "ai/hints/__init__.py",
+      "ai/hints/clarification.py",
+      "ai/hints/prerequisite_support_adapter_v1_3.py",
+      "ai/hints/tutor_chain.py",
+      "ai/practice_template_runtime.py",
+      "ai/prerequisite_remediation_runtime_v1_2.py",
+      "ai/prerequisite_routing_runtime_v1_1.py",
+      "ai/problem_personalization_adapter.py",
+      "ai/problem_relationship.py",
+      "ai/signals.py",
+      "ai/source_task_repository.py",
+      "ai/source_task_validator.py",
+      "ai/visuals/__init__.py",
+      "ai/visuals/approved_visual_runtime_v1_1.py",
+      "ai/visuals/course_reference_flow.py",
+      "ai/visuals/deterministic_visuals.py",
+      "ai/visuals/free_fraction_bar_runtime_v1.py",
+      "ai/visuals/student_visual_bridge_v1_1.py",
+      "ai/visuals/tutor_visual_review.py",
+      "ai/visuals/visual_disclosure_gate_v1.py",
+      "ai/visuals/visual_followup_routing.py",
+      "ai/visuals/visual_planner.py",
+      "ai/visuals/visual_renderer.py",
+      "ai/visuals/visual_representation_selector.py",
+      "memory/student_memory.py",
+      "ui/__init__.py",
+      "ui/voice_support.py"
+    ],
+    "ui/teacher.py": [
+      "ai/__init__.py",
+      "ai/contextualization.py",
+      "ai/curriculum_repository.py",
+      "ai/diagnostic_agent.py",
+      "ai/insights.py",
+      "ai/source_task_repository.py",
+      "ai/staar_question_matcher.py",
+      "memory/student_memory.py"
+    ],
+    "ui/voice_support.py": []
+  }
+}

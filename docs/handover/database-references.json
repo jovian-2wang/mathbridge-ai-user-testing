@@ -1,0 +1,735 @@
+{
+  "scope": "Source string references, not a live database inventory. Includes shared generic repository arguments and metadata keys.",
+  "base_commit": "b1f0dd7363e12e5f530ef82f5ec37681f09ec55a",
+  "references": [
+    {
+      "file": "ai/contextualization.py",
+      "line": 358,
+      "name": "curriculum_scope"
+    },
+    {
+      "file": "ai/contextualization.py",
+      "line": 387,
+      "name": "curriculum_scope"
+    },
+    {
+      "file": "ai/contextualization.py",
+      "line": 435,
+      "name": "curriculum_scope"
+    },
+    {
+      "file": "ai/contextualization.py",
+      "line": 521,
+      "name": "curriculum_scope"
+    },
+    {
+      "file": "ai/contextualization.py",
+      "line": 562,
+      "name": "curriculum_context"
+    },
+    {
+      "file": "ai/contextualization.py",
+      "line": 581,
+      "name": "curriculum_scope"
+    },
+    {
+      "file": "ai/contextualization.py",
+      "line": 592,
+      "name": "curriculum_scope"
+    },
+    {
+      "file": "ai/curriculum_repository.py",
+      "line": 89,
+      "name": "curriculum_runtime_question_templates"
+    },
+    {
+      "file": "ai/curriculum_repository.py",
+      "line": 27,
+      "name": "curriculum_runtime"
+    },
+    {
+      "file": "ai/curriculum_repository.py",
+      "line": 36,
+      "name": "curriculum_micro_skills"
+    },
+    {
+      "file": "ai/curriculum_repository.py",
+      "line": 41,
+      "name": "curriculum_prerequisites"
+    },
+    {
+      "file": "ai/curriculum_repository.py",
+      "line": 46,
+      "name": "curriculum_vocabulary"
+    },
+    {
+      "file": "ai/curriculum_repository.py",
+      "line": 51,
+      "name": "curriculum_misconceptions"
+    },
+    {
+      "file": "ai/curriculum_repository.py",
+      "line": 59,
+      "name": "curriculum_runtime_source_tasks"
+    },
+    {
+      "file": "ai/curriculum_repository.py",
+      "line": 63,
+      "name": "curriculum_runtime_source_task_prerequisites"
+    },
+    {
+      "file": "ai/curriculum_repository.py",
+      "line": 67,
+      "name": "curriculum_runtime_source_task_misconceptions"
+    },
+    {
+      "file": "ai/curriculum_repository.py",
+      "line": 71,
+      "name": "curriculum_runtime_source_task_vocabulary"
+    },
+    {
+      "file": "ai/curriculum_repository.py",
+      "line": 75,
+      "name": "curriculum_runtime_source_task_hints"
+    },
+    {
+      "file": "ai/curriculum_repository.py",
+      "line": 79,
+      "name": "curriculum_runtime_source_task_visuals"
+    },
+    {
+      "file": "ai/curriculum_repository.py",
+      "line": 83,
+      "name": "curriculum_runtime_source_task_evidence_rules"
+    },
+    {
+      "file": "ai/curriculum_repository.py",
+      "line": 299,
+      "name": "curriculum_teks"
+    },
+    {
+      "file": "ai/curriculum_repository.py",
+      "line": 304,
+      "name": "curriculum_lessons"
+    },
+    {
+      "file": "ai/curriculum_repository.py",
+      "line": 396,
+      "name": "curriculum_teks"
+    },
+    {
+      "file": "ai/diagnostic_agent.py",
+      "line": 440,
+      "name": "curriculum_context"
+    },
+    {
+      "file": "ai/free_mode_curriculum_bridge_v1.py",
+      "line": 640,
+      "name": "curriculum_context"
+    },
+    {
+      "file": "ai/free_mode_curriculum_bridge_v1.py",
+      "line": 661,
+      "name": "curriculum_context"
+    },
+    {
+      "file": "ai/free_mode_curriculum_bridge_v1.py",
+      "line": 621,
+      "name": "curriculum_context"
+    },
+    {
+      "file": "ai/free_mode_curriculum_bridge_v1.py",
+      "line": 661,
+      "name": "curriculum_context"
+    },
+    {
+      "file": "ai/hints/clarification.py",
+      "line": 491,
+      "name": "curriculum_evidence_signal"
+    },
+    {
+      "file": "ai/hints/instructional_support_repository.py",
+      "line": 16,
+      "name": "curriculum_runtime"
+    },
+    {
+      "file": "ai/hints/instructional_support_repository.py",
+      "line": 173,
+      "name": "curriculum_runtime_instructional_supports"
+    },
+    {
+      "file": "ai/hints/tutor_chain.py",
+      "line": 2365,
+      "name": "curriculum_evidence_signal"
+    },
+    {
+      "file": "ai/hints/tutor_chain.py",
+      "line": 2523,
+      "name": "curriculum_task_required"
+    },
+    {
+      "file": "ai/hints/tutor_chain.py",
+      "line": 2786,
+      "name": "curriculum_evidence_signal"
+    },
+    {
+      "file": "ai/hints/tutor_chain.py",
+      "line": 2979,
+      "name": "curriculum_evidence_signal"
+    },
+    {
+      "file": "ai/hints/tutor_chain.py",
+      "line": 3793,
+      "name": "curriculum_learning_state"
+    },
+    {
+      "file": "ai/hints/tutor_chain.py",
+      "line": 3794,
+      "name": "curriculum_bridge"
+    },
+    {
+      "file": "ai/hints/tutor_chain.py",
+      "line": 3801,
+      "name": "curriculum_learning_state"
+    },
+    {
+      "file": "ai/hints/tutor_chain.py",
+      "line": 2945,
+      "name": "curriculum_evidence_signal"
+    },
+    {
+      "file": "ai/hints/tutor_chain.py",
+      "line": 3400,
+      "name": "curriculum_exact_validation_handled"
+    },
+    {
+      "file": "ai/hints/tutor_chain.py",
+      "line": 3401,
+      "name": "curriculum_bridge_match_type"
+    },
+    {
+      "file": "ai/hints/tutor_chain.py",
+      "line": 3463,
+      "name": "curriculum_evidence_signal"
+    },
+    {
+      "file": "ai/hints/tutor_chain.py",
+      "line": 2222,
+      "name": "curriculum_evidence_signal"
+    },
+    {
+      "file": "ai/hints/tutor_chain.py",
+      "line": 3477,
+      "name": "curriculum_grounded_llm_evaluation"
+    },
+    {
+      "file": "ai/hints/tutor_chain.py",
+      "line": 3483,
+      "name": "curriculum_grounded_llm_soft_signal"
+    },
+    {
+      "file": "ai/hints/tutor_chain.py",
+      "line": 3777,
+      "name": "curriculum_evidence_signal"
+    },
+    {
+      "file": "ai/practice_template_runtime.py",
+      "line": 49,
+      "name": "curriculum_runtime_question_templates"
+    },
+    {
+      "file": "ai/practice_template_runtime.py",
+      "line": 282,
+      "name": "student_question_attempts"
+    },
+    {
+      "file": "ai/practice_template_runtime.py",
+      "line": 68,
+      "name": "curriculum_runtime_question_template_vocabulary"
+    },
+    {
+      "file": "ai/practice_template_runtime.py",
+      "line": 80,
+      "name": "curriculum_runtime_question_template_vocabulary_support"
+    },
+    {
+      "file": "ai/prerequisite_repository.py",
+      "line": 55,
+      "name": "curriculum_runtime_prerequisite_routes"
+    },
+    {
+      "file": "ai/prerequisite_repository.py",
+      "line": 72,
+      "name": "curriculum_runtime_prerequisite_diagnostics"
+    },
+    {
+      "file": "ai/prerequisite_repository.py",
+      "line": 91,
+      "name": "curriculum_runtime_prerequisite_remediation_nodes"
+    },
+    {
+      "file": "ai/prerequisite_repository.py",
+      "line": 106,
+      "name": "curriculum_runtime_prerequisite_support_records"
+    },
+    {
+      "file": "ai/signals.py",
+      "line": 359,
+      "name": "curriculum_context"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 172,
+      "name": "curriculum_runtime_source_tasks"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 182,
+      "name": "curriculum_runtime_source_task_prerequisites"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 187,
+      "name": "curriculum_runtime_source_task_misconceptions"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 192,
+      "name": "curriculum_runtime_source_task_vocabulary"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 201,
+      "name": "curriculum_runtime_source_task_vocabulary_support"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 207,
+      "name": "curriculum_runtime_source_task_visuals"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 212,
+      "name": "curriculum_runtime_source_task_visual_capabilities"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 218,
+      "name": "curriculum_runtime_source_task_hints"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 223,
+      "name": "curriculum_runtime_source_task_evidence_rules"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 305,
+      "name": "curriculum_source_task_micro_skills"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 324,
+      "name": "curriculum_source_task_prerequisites"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 325,
+      "name": "curriculum_source_task_misconceptions"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 326,
+      "name": "curriculum_source_task_vocabulary"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 327,
+      "name": "curriculum_source_task_visuals"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 328,
+      "name": "curriculum_source_task_hints"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 329,
+      "name": "curriculum_source_task_evidence_rules"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 331,
+      "name": "curriculum_prerequisites"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 332,
+      "name": "curriculum_misconceptions"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 333,
+      "name": "curriculum_vocabulary"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 334,
+      "name": "curriculum_visuals"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 341,
+      "name": "curriculum_sources"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 382,
+      "name": "curriculum_runtime_source_tasks"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 401,
+      "name": "curriculum_lessons"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 616,
+      "name": "curriculum_runtime_source_tasks"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 820,
+      "name": "curriculum_runtime_source_tasks"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 422,
+      "name": "curriculum_runtime_tasks"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 317,
+      "name": "curriculum_source_tasks"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 1005,
+      "name": "learning_evidence_events"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 690,
+      "name": "student_profiles"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 504,
+      "name": "curriculum_runtime_micro_skill_workflows"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 472,
+      "name": "curriculum_micro_skills"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 533,
+      "name": "curriculum_runtime_prerequisite_diagnostics"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 585,
+      "name": "learning_evidence_events"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 640,
+      "name": "curriculum_micro_skills"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 597,
+      "name": "learning_evidence_events"
+    },
+    {
+      "file": "ai/source_task_repository.py",
+      "line": 720,
+      "name": "curriculum_runtime_student_learning_evidence"
+    },
+    {
+      "file": "ai/staar_question_matcher.py",
+      "line": 129,
+      "name": "curriculum_sources"
+    },
+    {
+      "file": "ai/staar_question_matcher.py",
+      "line": 221,
+      "name": "curriculum_sources"
+    },
+    {
+      "file": "ai/staar_question_matcher.py",
+      "line": 171,
+      "name": "curriculum_staar_micro_skill_links"
+    },
+    {
+      "file": "ai/staar_question_matcher.py",
+      "line": 210,
+      "name": "curriculum_staar_items"
+    },
+    {
+      "file": "ai/staar_question_matcher.py",
+      "line": 119,
+      "name": "curriculum_teacher_staar_bank"
+    },
+    {
+      "file": "ai/staar_question_matcher.py",
+      "line": 177,
+      "name": "curriculum_staar_items"
+    },
+    {
+      "file": "ai/staar_question_matcher.py",
+      "line": 204,
+      "name": "curriculum_staar_micro_skill_links"
+    },
+    {
+      "file": "ai/visuals/student_visual_bridge_v1_1.py",
+      "line": 157,
+      "name": "curriculum_visual_constraints"
+    },
+    {
+      "file": "ai/visuals/visual_planner.py",
+      "line": 2357,
+      "name": "curriculum_context"
+    },
+    {
+      "file": "ai/visuals/visual_representation_selector.py",
+      "line": 171,
+      "name": "curriculum_math_constraints"
+    },
+    {
+      "file": "memory/student_memory.py",
+      "line": 630,
+      "name": "curriculum_scope"
+    },
+    {
+      "file": "memory/student_memory.py",
+      "line": 725,
+      "name": "curriculum_scope"
+    },
+    {
+      "file": "memory/student_memory.py",
+      "line": 686,
+      "name": "curriculum_scope"
+    },
+    {
+      "file": "memory/student_memory.py",
+      "line": 688,
+      "name": "curriculum_scope"
+    },
+    {
+      "file": "memory/student_memory.py",
+      "line": 689,
+      "name": "curriculum_scope"
+    },
+    {
+      "file": "memory/student_memory.py",
+      "line": 388,
+      "name": "student_profiles"
+    },
+    {
+      "file": "memory/student_memory.py",
+      "line": 414,
+      "name": "student_sessions"
+    },
+    {
+      "file": "memory/student_memory.py",
+      "line": 312,
+      "name": "student_memory"
+    },
+    {
+      "file": "memory/student_memory.py",
+      "line": 435,
+      "name": "student_memory"
+    },
+    {
+      "file": "memory/student_memory.py",
+      "line": 476,
+      "name": "student_memory"
+    },
+    {
+      "file": "memory/student_memory.py",
+      "line": 249,
+      "name": "student_memory"
+    },
+    {
+      "file": "memory/student_memory.py",
+      "line": 330,
+      "name": "student_memory"
+    },
+    {
+      "file": "ui/login.py",
+      "line": 202,
+      "name": "curriculum_evidence"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 3132,
+      "name": "curriculum_evidence"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 3205,
+      "name": "curriculum_evidence"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 5826,
+      "name": "curriculum_bridge"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 6353,
+      "name": "curriculum_learning_state"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 3359,
+      "name": "curriculum_evidence"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 4646,
+      "name": "curriculum_match_type"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 6055,
+      "name": "curriculum_bridge"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 6061,
+      "name": "curriculum_answer_text"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 6142,
+      "name": "curriculum_profile"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 7250,
+      "name": "curriculum_context"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 7261,
+      "name": "curriculum_context"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 7645,
+      "name": "curriculum_exact_validation_handled"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 8528,
+      "name": "curriculum_evidence"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 3206,
+      "name": "curriculum_evidence"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 4451,
+      "name": "curriculum_learning_state"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 4728,
+      "name": "curriculum_match_type"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 6056,
+      "name": "curriculum_bridge"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 6064,
+      "name": "curriculum_answer_text"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 6074,
+      "name": "curriculum_learning_state"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 6081,
+      "name": "curriculum_learning_state"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 6118,
+      "name": "curriculum_profile"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 6143,
+      "name": "curriculum_profile"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 7255,
+      "name": "curriculum_context"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 7945,
+      "name": "curriculum_context"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 4452,
+      "name": "curriculum_learning_state"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 4455,
+      "name": "curriculum_learning_state"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 7256,
+      "name": "curriculum_context"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 4456,
+      "name": "curriculum_learning_state"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 6837,
+      "name": "curriculum_visual_constraints"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 7800,
+      "name": "curriculum_evidence"
+    },
+    {
+      "file": "ui/student.py",
+      "line": 6130,
+      "name": "curriculum_context"
+    }
+  ],
+  "hint_storage": {
+    "bucket": "mathbridge-curriculum",
+    "object": "runtime/hint-references/grade-math-v2.json"
+  }
+}

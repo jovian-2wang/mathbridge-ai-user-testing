@@ -1,0 +1,46 @@
+{
+  "base_commit": "b1f0dd7363e12e5f530ef82f5ec37681f09ec55a",
+  "method": "Same offline pytest suite before and after deletion. External network blocked. No online load or LLM tests executed.",
+  "python": "3.12.14",
+  "streamlit": "1.67.0",
+  "test_command": "pytest -q tests --ignore=tests/mathbridge_load_test.py",
+  "before": {
+    "passed": 372,
+    "failed": 10,
+    "subtests_passed": 64
+  },
+  "after": {
+    "passed": 372,
+    "failed": 10,
+    "subtests_passed": 64
+  },
+  "identical_results": true,
+  "failing_ids": [
+    "tests/test_course_task_rendering.py::test_redraw_hides_same_problem_images_but_leaves_other_problem_visible",
+    "tests/test_course_task_rendering.py::test_latest_visual_supplies_text_summary_without_passing_old_svg",
+    "tests/test_course_task_rendering.py::test_tutor_candidate_pool_keeps_primary_and_caps_same_call_alternatives",
+    "tests/test_course_task_rendering.py::test_tutor_visual_output_sanitizes_and_caps_model_alternatives",
+    "tests/test_course_task_rendering.py::test_chinese_request_to_draw_something_else_is_a_redraw",
+    "tests/test_source_task_runtime.py::SourceTaskRuntimeTests::test_count_model_uses_only_declared_groups_and_colours",
+    "tests/test_source_task_runtime.py::SourceTaskRuntimeTests::test_curriculum_grounding_schema_and_modules_are_shipped",
+    "tests/test_source_task_runtime.py::SourceTaskRuntimeTests::test_generic_visual_registry_supports_other_course_representations",
+    "tests/test_source_task_runtime.py::SourceTaskRuntimeTests::test_similar_problem_reads_approved_database_tasks_only",
+    "tests/test_source_task_runtime.py::SourceTaskRuntimeTests::test_unified_catalog_and_general_contract_migration_are_shipped"
+  ],
+  "runtime_modules_compiled_and_unchanged": 68,
+  "retained_tracked_files_hash_checked": 246,
+  "startup_smoke": {
+    "exceptions": [],
+    "text_inputs": [
+      "Username",
+      "Password"
+    ],
+    "buttons": [
+      "Log in"
+    ],
+    "scope": "AppTest login page only. Network disabled. Startup initialized local demo-user defaults in isolated checkout; that fixture was restored byte-for-byte from base before publication.",
+    "tested_commit": "87f6d6362e845bec42d1447f9edb5e57d407b20a"
+  },
+  "results_sha256": "7f0f2827f080abda3d07547b6d8ec45a3b77ddfc5750384cb83513144ae65dc0",
+  "concurrent_main_update": "Rebased onto b1f0dd7 and repeated before/after suite; all active files identical to updated main."
+}
