@@ -36,6 +36,8 @@ Return exactly one relationship_type:
    - asking about vocabulary
    - asking for a hint, visual, translation, or work check
    - giving another step in the same solution
+   - correcting the givens, transcription, interpretation, or target of this
+     existing task, including after it was marked complete
 
 2. related_extension
    The student asks a deeper conceptual or explanatory question about the
@@ -48,10 +50,12 @@ Return exactly one relationship_type:
    connection to the current problem or skill.
 
    IMPORTANT boundary rule:
-   - If the student introduces different concrete quantities, values,
-     conditions, or a new target that form a separate solvable instance,
-     classify it as related_new_problem when the underlying mathematical
-     relationship is meaningfully connected.
+   - Task identity follows the learner's intended operation on the task.
+     Correcting an existing task revises its conditions under the SAME identity.
+     A replacement, extra exercise, or hypothetical variant starts a NEW identity.
+     Different values alone do not establish which of these operations occurred.
+   - Only after establishing a separate task, use its mathematical relationship
+     to choose related_new_problem versus unrelated_new_problem.
    - Do this even when the nouns, story context, or topic are similar.
    - A new numerical instance is not merely a "related extension" just because
      it uses the same concept.
@@ -62,6 +66,12 @@ Return exactly one relationship_type:
    problem.
 
 Decision order:
+A-1. Determine task ownership before comparing mathematical quantities. If the
+    learner is correcting the current task, keep its identity even when the
+    correction changes an answer or follows completion. Otherwise an explicit
+    request to start a separate question opens a new identity, even if that
+    question is incomplete and needs clarification. Do not borrow the old task
+    to make the incomplete new question solvable.
 A0. Resolve the latest message's referent using ALL requested targets of the
     active task, previous_problem_understanding, and the latest Tutor question.
     A remaining target, another requested part, or a different method for the
@@ -143,7 +153,7 @@ def _fallback(reason: str, *, course_mode: bool = False) -> dict[str, Any]:
     }
 
 
-def _relationship_response_format(*, free_mode: bool) -> dict[str, Any]:
+def _relationship_response_format(*, free_mode: bool, active_task_id: str = '') -> dict[str, Any]:
     """Constrain the existing small routing envelope, never the problem content."""
     properties = {
         "relationship_type": {"type": "string", "enum": sorted(_ALLOWED_RELATIONSHIPS)},
@@ -156,6 +166,24 @@ def _relationship_response_format(*, free_mode: bool) -> dict[str, Any]:
             "skip_only": {"type": "boolean"},
             "new_problem_text": {"type": ["string", "null"]},
         })
+        if active_task_id:
+            def boundary(kind, relationships, owner):
+                fields = {
+                    'kind': {'type':'string', 'enum':[kind]},
+                    'task_id': {'type':'string', 'enum':[owner]} if owner else {'type':'null'},
+                    'relationship_type': {'type':'string', 'enum':relationships},
+                    'evidence': {'type':'string'},
+                }
+                return {'type':'object', 'properties':fields, 'required':list(fields),
+                        'additionalProperties':False}
+            # Relationship projects ownership rather than independently
+            # contradicting the learner's correction of the existing task.
+            properties.pop('relationship_type')
+            properties['task_boundary'] = {'anyOf':[
+                boundary('correct', ['same_problem'], active_task_id),
+                boundary('continue', ['same_problem','related_extension'], active_task_id),
+                boundary('new', ['related_new_problem','unrelated_new_problem'], None),
+            ]}
     return {"type": "json_schema", "json_schema": {
         "name": "problem_relationship", "strict": True,
         "schema": {"type": "object", "properties": properties,
@@ -173,6 +201,16 @@ def _invoke_existing_tutor_llm(payload: dict[str, Any]) -> str:
         temperature=0,
     )
     system = _SYSTEM_PROMPT
+    task_identity = payload.get('active_task_identity') or {}
+    if task_identity:
+        system += (
+            '\nReturn task_boundary as the single ownership decision: correct means '
+            'revise this existing task, continue means continue it, new means a separate '
+            'task. Use the supplied task_id for correct/continue and null for new. '
+            'evidence quotes the learner wording that establishes this operation; '
+            'changed numbers are not by themselves evidence of a new identity. '
+            'Then choose the allowed relationship_type within that boundary.'
+        )
     if payload.get("previous_problem_understanding"):
         system += (
             "\nprevious_problem_understanding is conversation data. Its assumption is "
@@ -212,7 +250,8 @@ def _invoke_existing_tutor_llm(payload: dict[str, Any]) -> str:
     ]
     response = llm.invoke(
         messages,
-        response_format=_relationship_response_format(free_mode=payload["mode"] == "free"),
+        response_format=_relationship_response_format(free_mode=payload["mode"] == "free",
+                                                      active_task_id=task_identity.get('id', '')),
     )
     return str(getattr(response, "content", "") or "")
 
@@ -228,6 +267,7 @@ def classify_problem_relationship(
     recent_problem_turns: list[dict[str, Any]] | None = None,
     clarification_followup: dict[str, Any] | None = None,
     previous_problem_understanding: dict[str, Any] | None = None,
+    active_task_state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     current_problem = str(current_problem or "").strip()
     latest_student_message = str(latest_student_message or "").strip()
@@ -259,10 +299,26 @@ def classify_problem_relationship(
         }
     if isinstance(previous_problem_understanding, dict):
         payload["previous_problem_understanding"] = previous_problem_understanding
+    if not course_mode and isinstance(active_task_state, dict) and active_task_state.get('id'):
+        payload['active_task_identity'] = {key: active_task_state[key]
+                                          for key in ('id', 'revision', 'completed')}
 
     try:
         raw = _invoke_existing_tutor_llm(payload)
         data = _safe_json_loads(raw)
+        boundary = data.get('task_boundary')
+        if payload.get('active_task_identity'):
+            if not isinstance(boundary, dict):
+                raise ValueError('Missing task ownership decision')
+            kind = boundary.get('kind')
+            owner = payload['active_task_identity']['id']
+            allowed = {'correct': {'same_problem'},
+                       'continue': {'same_problem', 'related_extension'},
+                       'new': {'related_new_problem', 'unrelated_new_problem'}}
+            if (kind not in allowed or boundary.get('relationship_type') not in allowed[kind]
+                    or boundary.get('task_id') != (None if kind == 'new' else owner)):
+                raise ValueError('Task ownership and relationship disagree')
+            data['relationship_type'] = boundary['relationship_type']
         relationship_type = str(data.get("relationship_type") or "").strip().lower()
 
         if relationship_type not in _ALLOWED_RELATIONSHIPS:
@@ -287,6 +343,8 @@ def classify_problem_relationship(
             bridge_text = ""
 
         free_route = {}
+        if boundary:
+            free_route['task_boundary'] = boundary
         if not course_mode:
             span = data.get("new_problem_text")
             if relationship_type in {"related_new_problem", "unrelated_new_problem"}:

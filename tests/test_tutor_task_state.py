@@ -137,3 +137,40 @@ def test_ui_commit_and_recovery_use_the_live_revision_once():
     session['active_tutor_task'] = new_task('A newer task.')
     with pytest.raises(ValueError, match='stale Tutor response'):
         scope['_commit_free_task'](original, payload, 'Old response')
+
+
+@pytest.mark.parametrize('kind,relation', [('correct','same_problem'),
+                                          ('continue','related_extension'),
+                                          ('new','related_new_problem')])
+def test_task_boundary_projects_one_owner_into_the_existing_router(kind, relation):
+    from unittest.mock import patch
+    from ai.problem_relationship import classify_problem_relationship, _relationship_response_format
+    s = new_task('Original task.'); s['completed'] = True; s['revision'] = 3
+    decision = {'kind':kind, 'task_id':None if kind=='new' else s['id'],
+                'relationship_type':relation, 'evidence':'learner task operation'}
+    with patch('ai.problem_relationship._invoke_existing_tutor_llm', return_value=json.dumps({
+            'task_boundary':decision,'confidence':1,'reason':'task ownership','bridge_text':'',
+            'skip_only':False, 'new_problem_text':None})) as invoke:
+        routed = classify_problem_relationship(current_problem=s['problem'],
+            latest_student_message='learner task operation',active_task_state=s)
+        invoke.assert_called_once()
+        assert invoke.call_args.args[0]['active_task_identity'] == {
+            'id':s['id'],'revision':3,'completed':True}
+    assert routed['relationship_type']==relation and routed['task_boundary']==decision
+    schema = _relationship_response_format(free_mode=True,active_task_id=s['id'])['json_schema']['schema']
+    assert 'relationship_type' not in schema['properties']
+    correction = schema['properties']['task_boundary']['anyOf'][0]['properties']
+    assert correction['relationship_type']['enum']==['same_problem']
+    assert correction['task_id']['enum']==[s['id']]
+
+
+def test_boundary_for_another_task_is_not_silently_applied():
+    from unittest.mock import patch
+    from ai.problem_relationship import classify_problem_relationship
+    state = new_task('Current task.')
+    with patch('ai.problem_relationship._invoke_existing_tutor_llm',return_value=json.dumps({
+        'task_boundary':{'kind':'correct','task_id':'stale-owner','relationship_type':'same_problem'}})) as invoke:
+        result=classify_problem_relationship(current_problem=state['problem'],
+            latest_student_message='Correct the original conditions.',active_task_state=state)
+    invoke.assert_called_once()
+    assert result['classifier_status']=='fallback' and not result['relationship_type']

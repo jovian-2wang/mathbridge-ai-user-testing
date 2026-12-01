@@ -1898,7 +1898,7 @@ partition. Do not introduce a second axis to explain points on one requested axi
             'a focus WITHIN that task, not a replacement for all its goals. Only quoted '
             'task_updates may replace givens or goals. Old part prompts preserve original '
             'identities; corrected known_facts own current numerical conditions.\n'
-            + json.dumps({k: task[k] for k in ('id', 'revision', 'problem', 'understanding', 'grade', 'pending', 'work')}, ensure_ascii=False)
+            + json.dumps({k: task.get(k) for k in ('id', 'revision', 'problem', 'understanding', 'grade', 'pending', 'work', 'boundary')}, ensure_ascii=False)
             + '\nAlready used mathematical bases (conversation data):\n'
             + json.dumps(support_context.get('teaching_basis_registry', []), ensure_ascii=False)
         )

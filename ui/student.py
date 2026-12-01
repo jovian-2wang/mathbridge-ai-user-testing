@@ -5699,6 +5699,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
             recent_problem_turns=st.session_state.get("chat_history", []),
             clarification_followup=clarification_followup,
             previous_problem_understanding=previous_understanding,
+            active_task_state=active_free_state,
         )
 
         st.session_state.last_problem_relationship = dict(
@@ -5896,6 +5897,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
                            else active_task(st.session_state.get('active_tutor_task'),
                                             current_problem_text or user_text))
         current_problem_text = turn_task_state['problem']
+        turn_task_state['boundary'] = relationship_result.get('task_boundary')
         st.session_state.active_tutor_task = turn_task_state
 
     current_hint_level = int(
