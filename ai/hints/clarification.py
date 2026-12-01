@@ -516,7 +516,12 @@ lets the existing clarification/grade gates consume the same route.
     # Naming objects in the setup does not select one in the learner's request.
     # The same goal evidence must identify the claimed named target; otherwise
     # the model's "named" label cannot bypass the multiple-object gate.
-    goal_quotes = current.get('goal_evidence') or []
+    goal_quotes = [q for q in current.get('goal_evidence') or []
+                   if isinstance(q, str) and any(q in s for s in sources.values())]
+    selection = grounding.get('resolution_quote', '')
+    if selection and selection in sources.get('current', '') and sum(
+            name.casefold() in selection.casefold() for name in objects) == 1:
+        goal_quotes = [selection]
     named_targets = [name for name in objects if any(
         name.casefold() in q.casefold() for q in goal_quotes if isinstance(q, str))]
     ambiguous_scope = scope.get('reference') == 'relative' or (
