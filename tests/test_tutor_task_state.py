@@ -1,4 +1,16 @@
 """End-to-end state ownership across the existing single Tutor invocation."""
+
+def test_boundary_uses_complete_utterance_before_reason_or_problem_extraction():
+    from ai.problem_relationship import _relationship_response_format
+    utterance = 'Leave that task. I do not understand this next question.'
+    schema = _relationship_response_format(free_mode=True, active_task_id='active',
+                                           learner_message=utterance)['json_schema']['schema']
+    assert next(iter(schema['properties'])) == 'task_boundary'
+    for variant in schema['properties']['task_boundary']['anyOf']:
+        fields = variant['properties']
+        assert next(iter(fields)) == 'evidence'
+        assert fields['evidence']['enum'] == [utterance]
+
 import json
 from copy import deepcopy
 import pytest

@@ -72,7 +72,11 @@ A-1. Determine task ownership before comparing mathematical quantities. If the
     request to start a separate question opens a new identity, even if that
     question is incomplete and needs clarification. Do not borrow the old task
     to make the incomplete new question solvable.
-A0. Resolve the latest message's referent using ALL requested targets of the
+A0. Resolve the latest message's referent ONLY AFTER the ownership operation
+    above. A declared separate question with an unresolved demonstrative does
+    not acquire the previous task's referent just because it asks for help.
+    A question explicitly about the previous task still belongs to it.
+    For a continuing task, use ALL requested targets of the
     active task, previous_problem_understanding, and the latest Tutor question.
     A remaining target, another requested part, or a different method for the
     active task is still the SAME instance. A relative reference is not by itself
@@ -153,7 +157,7 @@ def _fallback(reason: str, *, course_mode: bool = False) -> dict[str, Any]:
     }
 
 
-def _relationship_response_format(*, free_mode: bool, active_task_id: str = '') -> dict[str, Any]:
+def _relationship_response_format(*, free_mode: bool, active_task_id: str = '', learner_message: str = '') -> dict[str, Any]:
     """Constrain the existing small routing envelope, never the problem content."""
     properties = {
         "relationship_type": {"type": "string", "enum": sorted(_ALLOWED_RELATIONSHIPS)},
@@ -169,21 +173,27 @@ def _relationship_response_format(*, free_mode: bool, active_task_id: str = '') 
         if active_task_id:
             def boundary(kind, relationships, owner):
                 fields = {
+                    # Preserve the complete scope-setting utterance before
+                    # selecting ownership; a cropped help clause can reverse it.
+                    'evidence': ({'type':'string', 'enum':[learner_message]}
+                                 if learner_message else {'type':'string'}),
                     'kind': {'type':'string', 'enum':[kind]},
                     'task_id': {'type':'string', 'enum':[owner]} if owner else {'type':'null'},
                     'relationship_type': {'type':'string', 'enum':relationships},
-                    'evidence': {'type':'string'},
                 }
                 return {'type':'object', 'properties':fields, 'required':list(fields),
                         'additionalProperties':False}
             # Relationship projects ownership rather than independently
             # contradicting the learner's correction of the existing task.
             properties.pop('relationship_type')
-            properties['task_boundary'] = {'anyOf':[
+            decision = {'anyOf':[
                 boundary('correct', ['same_problem'], active_task_id),
                 boundary('continue', ['same_problem','related_extension'], active_task_id),
                 boundary('new', ['related_new_problem','unrelated_new_problem'], None),
             ]}
+            # Ownership must precede a rationale or extracted problem span,
+            # not be forced to fit an interpretation already generated.
+            properties = {'task_boundary': decision, **properties}
     return {"type": "json_schema", "json_schema": {
         "name": "problem_relationship", "strict": True,
         "schema": {"type": "object", "properties": properties,
@@ -207,7 +217,11 @@ def _invoke_existing_tutor_llm(payload: dict[str, Any]) -> str:
             '\nReturn task_boundary as the single ownership decision: correct means '
             'revise this existing task, continue means continue it, new means a separate '
             'task. Use the supplied task_id for correct/continue and null for new. '
-            'evidence quotes the learner wording that establishes this operation; '
+            'evidence retains the COMPLETE current learner message, including '
+            'scope changes and qualifications, before you decide the operation. '
+            'Do not discard an ownership declaration when the remaining clause '
+            'looks like ordinary confusion. An incomplete separate question '
+            'still opens its own task; Tutor will clarify its referent. '
             'changed numbers are not by themselves evidence of a new identity. '
             'Then choose the allowed relationship_type within that boundary.'
         )
@@ -251,7 +265,8 @@ def _invoke_existing_tutor_llm(payload: dict[str, Any]) -> str:
     response = llm.invoke(
         messages,
         response_format=_relationship_response_format(free_mode=payload["mode"] == "free",
-                                                      active_task_id=task_identity.get('id', '')),
+                                                      active_task_id=task_identity.get('id', ''),
+                                                      learner_message=payload['latest_student_message']),
     )
     return str(getattr(response, "content", "") or "")
 
