@@ -1,4 +1,5 @@
 """Problem understanding and clarification in the existing Tutor response."""
+import re
 
 INSTRUCTIONS = """
 UNDERSTAND, THEN ROUTE, IN THIS SAME RESPONSE:
@@ -518,12 +519,19 @@ lets the existing clarification/grade gates consume the same route.
     # the model's "named" label cannot bypass the multiple-object gate.
     goal_quotes = [q for q in current.get('goal_evidence') or []
                    if isinstance(q, str) and any(q in s for s in sources.values())]
+    # A learner may select a source object by its distinguishing words instead
+    # of repeating its entire description. These aliases come from the actual
+    # candidates, with words shared by other candidates removed; no topic list.
+    tokens = [set(re.findall(r'\w+', name.casefold())) for name in objects]
+    distinct = [words - set().union(*(other for j, other in enumerate(tokens) if j != i))
+                for i, words in enumerate(tokens)]
+    def named_by(quotes):
+        mentioned = set(re.findall(r'\w+', ' '.join(quotes).casefold()))
+        return [name for name, words in zip(objects, distinct) if words & mentioned]
     selection = grounding.get('resolution_quote', '')
-    if selection and selection in sources.get('current', '') and sum(
-            name.casefold() in selection.casefold() for name in objects) == 1:
+    if selection and selection in sources.get('current', '') and len(named_by([selection])) == 1:
         goal_quotes = [selection]
-    named_targets = [name for name in objects if any(
-        name.casefold() in q.casefold() for q in goal_quotes if isinstance(q, str))]
+    named_targets = named_by(goal_quotes)
     ambiguous_scope = scope.get('reference') == 'relative' or (
         scope.get('reference') == 'named' and len(objects) > 1 and len(named_targets) != 1)
     raw_candidates = (scope.get('objects', []) if ambiguous_scope

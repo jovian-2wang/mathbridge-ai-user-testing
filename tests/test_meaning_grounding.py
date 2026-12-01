@@ -178,6 +178,18 @@ def test_named_label_requires_a_unique_target_in_goal_evidence(goal,route):
     assert out['problem_understanding']['route']==route
 
 
+def test_current_short_selection_resolves_the_existing_full_object_description():
+    original='I see a fraction 2/7 and a vertical axis labeled 10, 20, 30.'
+    current='I mean the 10 at the bottom of the vertical axis.'
+    p=payload('context',quote=original,source='original',resolution=current)
+    p['problem_understanding']['goal_evidence']=['What does the lower number mean?']
+    p['problem_understanding']['meaning_grounding']['referent_scope']={
+        'reference':'named','objects':[{'source_id':'original','quote':q} for q in
+            ('a fraction 2/7','a vertical axis labeled 10, 20, 30')]}
+    out=apply_meaning_grounding(p,{'original':original,'current':current},language='English')
+    assert out['problem_understanding']['route']=='confirmed'
+
+
 @pytest.mark.parametrize('language,notice', [('English/Chinese','我先按这个意思理解'),('English/Spanish','Por ahora')])
 def test_assumption_disclosure_uses_requested_languages(language,notice):
     out=apply_meaning_grounding(payload(),{'current':'Question'},language=language)
