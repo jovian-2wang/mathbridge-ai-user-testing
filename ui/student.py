@@ -14,6 +14,7 @@ from ai.signals import extract_signals
 from ai.evidence_contract import free_attempt_feedback
 from ai.hints.tutor_chain import get_tutor_response_payload_with_context
 from ai.hints.clarification import pending_clarification, valid_choice, understanding_from_history
+from ai.hints.task_state import active_task, new_task, support_for_task, finish_turn
 from ai.prerequisite_routing_runtime_v1_1 import (
     route_after_prerequisite_probe,
     route_after_remediation_independent_check,
@@ -3226,6 +3227,7 @@ def _save_student_session_state(student_id: str):
                 "",
             )
         ),
+        "active_tutor_task": st.session_state.get("active_tutor_task"),
         "problem_solved": bool(
             st.session_state.get(
                 "problem_solved",
@@ -3379,6 +3381,7 @@ def _on_student_change():
             "",
         )
     )
+    st.session_state.active_tutor_task = new_state.get("active_tutor_task")
     st.session_state.problem_solved = bool(
         new_state.get("problem_solved", False)
     )
@@ -5236,6 +5239,11 @@ def _preserve_interrupted_reply(turn: dict):
             "_interrupted_turn_id": turn["id"],
         }
         _attach_free_grade(recovered, turn.get("free_grade_state"), turn.get("free_grade_outcome"))
+        task_checkpoint = turn.get('task_checkpoint')
+        if task_checkpoint:
+            _commit_free_task(task_checkpoint['previous'], task_checkpoint['payload'], turn['checkpoint'])
+            recovered['task_id'] = task_checkpoint['previous']['id']
+            recovered['problem_understanding'] = task_checkpoint['payload'].get('problem_understanding')
         history.append(recovered)
     for message in reversed(history[turn["history_start"]:]):
         if "free_problem_completed" in message:
@@ -5251,6 +5259,8 @@ def _preserve_interrupted_reply(turn: dict):
     student_cache = cache.setdefault(turn["student_id"], {})
     student_cache["chat_history"] = [dict(m) for m in history]
     student_cache["problem_solved"] = bool(st.session_state.get("problem_solved"))
+    student_cache['active_tutor_task'] = st.session_state.get('active_tutor_task')
+    student_cache['current_problem_text'] = st.session_state.get('current_problem_text', '')
     print("[CHAT_TURN_RECOVERED]", json.dumps({
         "turn_id": turn["id"], "stage": turn["stage"],
         "reply_preserved": bool(has_reply or turn.get("checkpoint")),
@@ -5284,7 +5294,54 @@ def _log_reply_interruption(turn: dict, exc: BaseException):
         }), flush=True)
 
 
+def _active_free_task():
+    """The sole current free-task state; old transcripts are migrated once."""
+    if _active_source_task() or st.session_state.get('course_mode', False):
+        return None
+    problem = st.session_state.get('current_problem_text', '')
+    if not problem:
+        return None
+    saved = st.session_state.get('active_tutor_task')
+    state = active_task(saved, problem)
+    if not saved:
+        history = st.session_state.get('chat_history', [])
+        state['understanding'] = understanding_from_history(history, problem)
+        state['pending'] = pending_clarification(history, problem)
+        for message in reversed(history):
+            grade = message.get('free_grade_state')
+            if grade and grade.get('problem') == problem:
+                state['grade'] = grade
+                break
+            if message.get('turn_type') == 'new_problem':
+                break
+        state['revision'] = int(bool(state['understanding']))
+        state['completed'] = bool(st.session_state.get('problem_solved'))
+    st.session_state.active_tutor_task = state
+    return state
+
+
+def _commit_free_task(previous, payload, reply):
+    if not previous or not payload.get('task_state'):
+        return
+    live = st.session_state.get('active_tutor_task') or previous
+    if live['id'] == previous['id'] and live['revision'] == previous['revision'] + 1:
+        return  # Recovery after the state commit must not apply the turn twice.
+    state = finish_turn(live, payload, reply)
+    st.session_state.active_tutor_task = state
+    st.session_state.current_problem_text = state['problem']
+    st.session_state.problem_solved = state['completed']
+    print('[TUTOR_TASK_STATE]', json.dumps({
+        'id': state['id'], 'revision': state['revision'],
+        'goal': (state.get('understanding') or {}).get('goal'),
+        'pending': (state.get('pending') or {}).get('kind'),
+        'completed': state['completed'], 'focus': state.get('grade', {}).get('focus'),
+    }, ensure_ascii=False), flush=True)
+
+
 def _pending_clarification():
+    state = _active_free_task()
+    if state:
+        return state.get('pending')
     task = _active_source_task() or {}
     return pending_clarification(st.session_state.get("chat_history", []),
                                  st.session_state.get("current_problem_text", ""),
@@ -5326,7 +5383,8 @@ def _reply(user_text: str, student_record: dict | None = None, *, submitted=Fals
 
 def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clarification_selection=None):
     clarification_followup = _pending_clarification()
-    previous_understanding = understanding_from_history(
+    active_free_state = _active_free_task()
+    previous_understanding = active_free_state.get('understanding') if active_free_state else understanding_from_history(
         st.session_state.get("chat_history", []), st.session_state.get("current_problem_text", ""),
         str((_active_source_task() or {}).get("source_task_id") or ""),
     )
@@ -5792,6 +5850,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
             "needs_visual": False, "reason": "Student skipped the active problem",
         })
         st.session_state.current_problem_text = ""
+        st.session_state.active_tutor_task = None
         st.session_state.problem_solved = False
         st.session_state.pending_scaffold_check = {}
         st.session_state.random_curriculum_bridge = {}
@@ -5831,6 +5890,13 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
     current_problem_text = str(
         st.session_state.get("current_problem_text", "")
     ).strip()
+    turn_task_state = None
+    if free_mode:
+        turn_task_state = (new_task(current_problem_text or user_text) if is_new_problem_turn
+                           else active_task(st.session_state.get('active_tutor_task'),
+                                            current_problem_text or user_text))
+        current_problem_text = turn_task_state['problem']
+        st.session_state.active_tutor_task = turn_task_state
 
     current_hint_level = int(
         st.session_state.get("hint_level", 0)
@@ -6218,19 +6284,7 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
                 ),
             })
             if free_mode:
-                previous_grade = {}
-                if not is_new_problem_turn:
-                    for msg in reversed(st.session_state.chat_history):
-                        saved = msg.get("free_grade_state")
-                        if saved and saved.get("problem") == current_problem_text:
-                            previous_grade = saved
-                            break
-                        if msg.get("voice_kind") in {"problem", "similar_problem"} or msg.get("skipped_problem"):
-                            break
-                support_request_context["free_grading"] = {
-                    "opening": is_new_problem_turn, "previous": previous_grade,
-                    "solved": bool(st.session_state.get("problem_solved")),
-                }
+                support_request_context.update(support_for_task(turn_task_state))
             kwargs["support_request_context"] = support_request_context
 
         if same_problem_followup and not active_source_task:
@@ -6264,9 +6318,11 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
         if not current_problem_text:
             current_problem_text = user_text.strip()
             st.session_state.current_problem_text = current_problem_text
+        _commit_free_task(turn_task_state, response_payload, clarification['question'])
+        pending = (st.session_state.get('active_tutor_task') or {}).get('pending') or {}
         st.session_state.chat_history.append({
             "role": "assistant", "content": clarification["question"],
-            "clarification": clarification, "clarification_id": uuid.uuid4().hex,
+            "clarification": clarification, "clarification_id": pending.get('message_id') or uuid.uuid4().hex,
             "clarification_problem": current_problem_text,
             "problem_understanding": response_payload.get("problem_understanding"),
             "understanding_problem": current_problem_text,
@@ -6293,13 +6349,12 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
             for message in st.session_state.chat_history:
                 if message.get('visual_problem_text') == old_problem:
                     message['visual_problem_text'] = current_problem_text
-            # The current response was produced under old_problem too. Move
-            # its ungraded next-question focus together with saved progress;
-            # otherwise it is written after this migration with a stale owner.
-            for message in [*st.session_state.chat_history, response_payload]:
-                grade = message.get('free_grade_state')
-                if isinstance(grade, dict) and grade.get('problem') == old_problem:
-                    message['free_grade_state'] = {**grade, 'problem': current_problem_text}
+            if not turn_task_state:
+                # Compatibility for existing non-free workflows only.
+                for message in [*st.session_state.chat_history, response_payload]:
+                    grade = message.get('free_grade_state')
+                    if isinstance(grade, dict) and grade.get('problem') == old_problem:
+                        message['free_grade_state'] = {**grade, 'problem': current_problem_text}
         st.session_state.current_problem_text = current_problem_text
 
     if response_payload.get("free_grade_state"):
@@ -6307,6 +6362,10 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
             "free_grade_state": response_payload["free_grade_state"],
             "free_grade_outcome": response_payload["free_grade_outcome"],
         })
+    if turn_task_state and response_payload.get('task_state'):
+        st.session_state['_reply_turn']['task_checkpoint'] = {
+            'previous': turn_task_state, 'payload': response_payload,
+        }
     _reply_turn_stage("tutor_returned", response_payload.get("answer", ""))
 
     scope_result = check_grade_scope(
@@ -7428,6 +7487,9 @@ def _run_reply_turn(user_text: str, student_record: dict | None = None, *, clari
 
     _attach_free_grade(assistant_message, response_payload.get("free_grade_state"),
                        response_payload.get("free_grade_outcome"))
+    _commit_free_task(turn_task_state, response_payload, answer)
+    if turn_task_state:
+        assistant_message['task_id'] = turn_task_state['id']
     st.session_state.chat_history.append(
         assistant_message
     )

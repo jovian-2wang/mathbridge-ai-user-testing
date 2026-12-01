@@ -225,7 +225,7 @@ def test_request_refinement_moves_saved_and_inflight_question_ownership_together
         __getattr__ = dict.__getitem__
         __setattr__ = dict.__setitem__
     context = dict(clarified_request=new, active_source_task=None, current_problem_text=old,
-                   response_payload=pending,
+                   response_payload=pending, turn_task_state=None,
                    st=SimpleNamespace(session_state=Session(chat_history=[saved, unrelated])))
     exec(compile(ast.Module(body=[block], type_ignores=[]), str(STUDENT), 'exec'), context)
     assert saved['free_grade_state']['problem'] == pending['free_grade_state']['problem'] == new

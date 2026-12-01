@@ -116,7 +116,7 @@ original object has those properties. Compare this basis with ALL stored prior
 bases, including justifications already mentioned with a formula. A new image or
 elaborating that same justification is not a new mathematical method.
 First write adaptation: mode, previous_step, mathematical_change. Mode is
-introduce, explain_reason, reduce_step, change_method, respond_to_attempt, or
+introduce, explain_reason, reduce_step, change_representation, change_method, respond_to_attempt, or
 continue. previous_step records the action the learner was LAST asked to do,
 not a broad topic or an invented diagnosis; copy the previous plan's next_step
 when it matches the visible reply. mathematical_change states the observable
@@ -124,6 +124,12 @@ difference between that earlier action/argument and this turn's action/argument.
 Do not decide that a response is different merely by giving its approach a new
 name. For reduce_step, choose ONE prerequisite the learner can do BEFORE the
 unanswered action, and ask that prerequisite without also asking the old action.
+When teaching_basis_registry contains an already used justification, select its
+basis_reference revision and leave mathematical_basis null. Reuse is explicit;
+do not author a paraphrase as a new basis. Changing from a symbolic formula to
+a concrete explanation of the SAME justification is change_representation, not
+change_method. State the useful new view without claiming a new argument. Only
+use a null reference and a new mathematical_basis for a genuinely new argument.
 For change_method, compare the mathematical argument with the approaches already
 shown. Viewing the same construction in reverse, changing narration, using the
 same whole/part relationship again, or adding a picture does not change the
@@ -307,12 +313,13 @@ def normalize_understanding(value, response_language=None):
         if plan is not None and 'adaptation' in plan:
             adaptation = plan['adaptation']
             if (not isinstance(adaptation, dict)
-                    or adaptation.get('mode') not in {'introduce', 'explain_reason', 'reduce_step',
+                    or adaptation.get('mode') not in {'introduce', 'explain_reason', 'reduce_step', 'change_representation',
                                                        'change_method', 'respond_to_attempt', 'continue'}
                     or any(not isinstance(adaptation.get(key), str)
                            for key in ('previous_step', 'mathematical_change'))):
                 raise ValueError('Invalid teaching adaptation')
-        if plan is not None and 'mathematical_basis' in plan:
+        if plan is not None and 'mathematical_basis' in plan and not (
+                plan['mathematical_basis'] is None and type(plan.get('basis_reference')) is int):
             basis = plan['mathematical_basis']
             if (not isinstance(basis, dict) or not isinstance(basis.get('relationship'), str)
                     or not basis['relationship'].strip()

@@ -28,6 +28,7 @@ from ai.source_task_repository import get_runtime_prerequisite_diagnostics
 from ai.source_task_validator import evaluate_source_task_answer
 from ai.hints.instructional_support_repository import textbook_hint_references
 from ai.hints.clarification import INSTRUCTIONS as CLARIFICATION_INSTRUCTIONS, normalize_clarification, clarification_payload, normalize_understanding, merge_understanding_support
+from ai.hints.task_state import accept_understanding, support_for_task
 from ai.hints.instructional_support_repository import textbook_symbol_notes
 from ai.free_mode_curriculum_bridge_v1 import (
     bridge_tutor_context,
@@ -1889,11 +1890,23 @@ partition. Do not introduce a second axis to explain points on one requested axi
     if support_context.get("free_mode_visual_svg_enabled") or support_context.get("course_mode_visual_svg_enabled"):
         system += SCENE_LAYOUT_INSTRUCTIONS
     system += CLARIFICATION_INSTRUCTIONS
+    if support_context.get('active_task_state'):
+        task = support_context['active_task_state']
+        system += (
+            '\nACTIVE TASK: this single state owns the full task, its pending clarification, '
+            'original part IDs, prior work and teaching history. The latest help request is '
+            'a focus WITHIN that task, not a replacement for all its goals. Only quoted '
+            'task_updates may replace givens or goals. Old part prompts preserve original '
+            'identities; corrected known_facts own current numerical conditions.\n'
+            + json.dumps({k: task[k] for k in ('id', 'revision', 'problem', 'understanding', 'grade', 'pending', 'work')}, ensure_ascii=False)
+            + '\nAlready used mathematical bases (conversation data):\n'
+            + json.dumps(support_context.get('teaching_basis_registry', []), ensure_ascii=False)
+        )
     previous_understanding = support_context.get("previous_problem_understanding")
-    if isinstance(previous_understanding, dict):
+    if isinstance(previous_understanding, dict) and not support_context.get('active_task_state'):
         system += "\nprevious_problem_understanding (conversation data):\n" + json.dumps(previous_understanding, ensure_ascii=False)
     followup = support_context.get("clarification_followup")
-    if isinstance(followup, dict):
+    if isinstance(followup, dict) and not support_context.get('active_task_state'):
         system += "\nclarification_followup (conversation data):\n" + json.dumps(followup, ensure_ascii=False)
     messages: list[Any] = [SystemMessage(content=system)]
     for message in history:
@@ -2530,7 +2543,7 @@ def _normalise_intent(value: Any, message: str) -> str:
     return "answer_check_question" if is_question_like(message) else "answer_attempt"
 
 
-def _tutor_response_format(textbook_references: list | None = None, *, formula_focus=False, formula_required=False, conditional_formula=False, reference_points=None, free_part_count=None, free_focus_kind=None) -> dict[str, Any]:
+def _tutor_response_format(textbook_references: list | None = None, *, formula_focus=False, formula_required=False, conditional_formula=False, reference_points=None, free_part_count=None, free_focus_kind=None, used_basis_revisions=None) -> dict[str, Any]:
     """Strict wire contract for the existing single Tutor call.
 
     Schemas describe existing consumer fields, not lesson content or drawing
@@ -2708,6 +2721,25 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
             "question": {**string, "minLength": 1}}),
     }
 
+    basis_schema = obj({'relationship': {**string, 'minLength': 1},
+                        'required_conditions': strings, 'support': strings})
+    def plan_schema(reuse=False):
+        modes = ['introduce', 'explain_reason', 'reduce_step', 'change_representation',
+                 'respond_to_attempt', 'continue']
+        if not reuse:
+            modes.append('change_method')
+        return obj({
+            'basis_reference': {'type': 'integer', 'enum': list(used_basis_revisions)} if reuse else {'type': 'null'},
+            'mathematical_basis': {'type': 'null'} if reuse else basis_schema,
+            'adaptation': obj({'mode': {**string, 'enum': modes}, 'previous_step': string,
+                               'mathematical_change': {**string, 'minLength': 1}}),
+            **{key: string for key in ('learner_need', 'prior_approach', 'approach', 'next_step')},
+            'next_focus': next_focus if free_part_count else optional(next_focus),
+        })
+    plan_variants = [plan_schema()]
+    if used_basis_revisions:
+        plan_variants.append(plan_schema(reuse=True))
+
     def interpretation(route, clarification_kind=None):
         unresolved_goal = clarification_kind in {"goal", "referent"}
         established_goal = clarification_kind in {"condition", "conflict"}
@@ -2748,20 +2780,7 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
             "assumption": {**string, "minLength": 1} if route == "provisional" else {**string, "enum": [""]},
             "request": {**string, "enum": [""]} if unresolved_goal else {**string, "minLength": 1},
             "clarification": clarification_schemas[clarification_kind] if clarification_kind else {"type": "null"},
-            "teaching_plan": {"type": "null"} if route == "clarify" else optional(obj({
-                "mathematical_basis": obj({
-                    "relationship": {**string, "minLength": 1},
-                    "required_conditions": strings, "support": strings,
-                }),
-                "adaptation": obj({
-                    "mode": {**string, "enum": ['introduce', 'explain_reason', 'reduce_step',
-                                                   'change_method', 'respond_to_attempt', 'continue']},
-                    "previous_step": string,
-                    "mathematical_change": {**string, "minLength": 1},
-                }),
-                **{key: string for key in ('learner_need', 'prior_approach', 'approach', 'next_step')},
-                "next_focus": next_focus if free_part_count else optional(next_focus),
-            })),
+            "teaching_plan": {"type": "null"} if route == "clarify" else {'anyOf': [*plan_variants, {'type':'null'}]},
         })
 
     schema = obj({
@@ -2909,7 +2928,8 @@ def _call_tutor(
         previous_grade = (support.get('free_grading') or {}).get('previous') or {}
         part_count = len(previous_grade.get('parts') or [])
         focus_kind = (previous_grade.get('focus') or {}).get('kind')
-        response_format = _tutor_response_format(textbook_references, formula_focus=formula_focus, formula_required=formula_required, conditional_formula=conditional_formula,reference_points=source_points,free_part_count=part_count,free_focus_kind=focus_kind)
+        response_format = _tutor_response_format(textbook_references, formula_focus=formula_focus, formula_required=formula_required, conditional_formula=conditional_formula,reference_points=source_points,free_part_count=part_count,free_focus_kind=focus_kind,
+            used_basis_revisions=[x['revision'] for x in support.get('teaching_basis_registry', [])])
         print("[TUTOR_OUTPUT_CONTRACT]", json.dumps({"version": "strict-envelope-v1", "strict": True}), flush=True)
         response = llm.invoke(tutor_messages, response_format=response_format)
         payload = _parse_json_response(response.content, response_language, textbook_references,
@@ -3239,6 +3259,10 @@ def get_tutor_response_payload_with_context(
     # Intent comes before validation. This is what prevents a question about a
     # value from becoming an incorrect attempt in the evidence ledger.
     support_request_context = dict(support_request_context or {})
+    active_task_state = support_request_context.get('active_task_state')
+    if isinstance(active_task_state, dict) and not has_task:
+        support_request_context.update(support_for_task(active_task_state))
+        current_problem_text = textbook_problem_text = active_task_state['problem']
     free_grading = support_request_context.get("free_grading")
     # Use the existing turn classification before an exact curriculum match removes grading
     # metadata. A learner need not ask for an equation by name to receive a teaching hint.
@@ -3284,6 +3308,18 @@ def get_tutor_response_payload_with_context(
             else {}
         ),
     )
+    if isinstance(active_task_state, dict) and not has_task:
+        task_state, payload = accept_understanding(active_task_state, payload)
+        textbook_problem_text = current_problem_text = task_state['problem']
+        if isinstance(free_grading, dict):
+            # Every consumer now sees the same revision, including corrections
+            # resolved in this Tutor call. No history scan or text-key migration.
+            prior_grade = task_state.get('grade') or free_grading.get('previous') or {}
+            if prior_grade:
+                prior_grade = {**prior_grade, 'problem': task_state['problem']}
+            free_grading = {**free_grading, 'previous': prior_grade,
+                            'solved': task_state.get('completed', False)}
+        payload = clarification_payload(payload)
     if payload.get("answer_status") == "clarification_needed":
         payload["_timings"] = {"tutor_llm": llm_seconds, "total": time.perf_counter() - started}
         return payload, retrieval
@@ -3409,13 +3445,14 @@ def get_tutor_response_payload_with_context(
         report = payload.pop("free_turn", {}) or {}
         tutor_report = report
         supplied_work = (payload.get("problem_understanding") or {}).get("turn_role") == "solution_attempt"
-        if not supplied_work and (instructional_support_requested or student_intent_override in _INSTRUCTIONAL_SUPPORT_INTENTS):
-            report = {**report, "action": "help"}
+        ungraded_turn = bool(payload.get('problem_understanding') and not supplied_work)
+        if ungraded_turn or (not supplied_work and (instructional_support_requested or student_intent_override in _INSTRUCTIONAL_SUPPORT_INTENTS)):
+            report = {**report, "action": "help", 'updates': [], 'step_verdict': None}
         elif not report.get("action") and intent in _INSTRUCTIONAL_SUPPORT_INTENTS:
             report = {**report, "action": "help"}
         grade, outcome = free_attempt_state(
             textbook_problem_text, free_grading.get("previous"), report, raw_course_answer,
-            opening=bool(free_grading.get("opening", False) and not supplied_work),
+            opening=bool(ungraded_turn or (free_grading.get("opening", False) and not supplied_work)),
             solved=free_grading.get("solved", False),
             step_validation=scaffold_validation,
         )
