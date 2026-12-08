@@ -92,3 +92,14 @@ def test_teacher_roster_excludes_internal_visual_probe_and_duplicate_ids():
     with patch.object(teacher,'list_student_ids',return_value=['student01','student01','visual-test','student02']):
         rows=teacher._cached_teacher_student_directory.__wrapped__()
     assert [r['student_id'] for r in rows]==['student01','student02']
+
+
+def test_recent_parent_topics_do_not_hide_new_learning_behind_frequent_old_topics():
+    old=[{'concept':f'Old topic {n}','timestamp':'2026-11-01T12:00:00'} for n in range(8)]*10
+    new={'micro_skill_id':'M1.T2.L3.E01','concept':'New math topic','timestamp':'2026-12-08T12:00:00'}
+    with patch.object(labels,'approved_skill_records',return_value={'M1.T2.L3.E01':{'lesson_title':'Area of Triangles and Quadrilaterals'}}):
+        summary=parent._build_learning_history_summary({'signals_history':old+[new]})
+    assert summary['coverage'][0]['topic']=='Area of Triangles and Quadrilaterals'
+    assert summary['coverage'][0]['turn_count']==1
+    assert summary['coverage'][1]['turn_count']==10
+    assert summary['end_timestamp']=='2026-12-08T12:00:00'

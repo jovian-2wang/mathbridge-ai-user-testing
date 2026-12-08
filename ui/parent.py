@@ -1093,8 +1093,9 @@ def _build_learning_history_summary(student: dict) -> dict:
     first_timestamp = ""
     last_timestamp = ""
     topic_counts: dict[str, int] = {}
+    last_seen: dict[str, int] = {}
 
-    for record in history:
+    for index, record in enumerate(history):
         timestamp = str(record.get("timestamp") or "").strip()
         if timestamp:
             if not first_timestamp:
@@ -1104,10 +1105,11 @@ def _build_learning_history_summary(student: dict) -> dict:
         topic = _history_topic(record)
         if topic:
             topic_counts[topic] = topic_counts.get(topic, 0) + 1
+            last_seen[topic] = index
 
     ranked_topics = sorted(
         topic_counts,
-        key=lambda item: (-topic_counts[item], item.casefold()),
+        key=lambda item: (-last_seen[item], -topic_counts[item], item.casefold()),
     )
 
     coverage = [
