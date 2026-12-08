@@ -4744,7 +4744,7 @@ def _fast_signals_from_turn(
 def _svg_label_layout_script() -> str:
     """Place labels with browser font metrics after local geometry completes."""
     from pathlib import Path
-    return '<script>' + (Path(__file__).parent / 'assets/svg_label_layout.js').read_text() + '</script>'
+    return '<script>' + (Path(__file__).parent / 'assets/svg_label_layout.js').read_text(encoding='utf-8') + '</script>'
 
 
 def _render_svg(svg: str, height: int = 360, representation_type: str = "", representation_hint: str = "", raster_reading: bool = False) -> None:
