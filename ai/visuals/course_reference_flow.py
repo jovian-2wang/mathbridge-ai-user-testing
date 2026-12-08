@@ -197,7 +197,13 @@ def course_reference_plan(task, original, history, raw_candidate, *, problem_tex
     plan = review_tutor_visual_candidate(raw_candidate, problem_text=problem_text,
         student_message=student_message, hint_level=hint_level,
         reference_context=context, reference_images=images)
-    remaining=(plan.get('visual_review') or {}).get('remaining_issues') or []
+    review=plan.get('visual_review') or {}
+    remaining=list(review.get('remaining_issues') or [])
+    if str(task.get('source_task_id','')).startswith('G6.M1.T2.'):
+        # The report-era reviewer records overlaps as browser diagnostics.
+        # Topic 2 has a checked original, so do not publish an overlapping
+        # variant merely because those diagnostics were not called "remaining".
+        remaining.extend(review.get('browser_layout_checks') or [])
     # Course originals are available: do not publish a still-overlapping repair
     # just because it improved the number of collisions by one.
     if any(i.startswith(('text_out_of_bounds:','text_overlap:','text_too_crowded:',

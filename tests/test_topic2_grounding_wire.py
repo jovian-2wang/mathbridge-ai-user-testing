@@ -62,3 +62,19 @@ def test_legacy_course_call_does_not_enable_topic2_wire_path():
          patch.object(tutor_chain,'_call_tutor',return_value=({'answer':'Help','subject_domain':'math'},0)) as call:
         tutor_chain.get_tutor_response_payload_with_context('Draw it.',[],source_task=task,response_language='English')
     assert 'course_understanding_source' not in call.call_args.kwargs['support_request_context']
+
+
+def test_topic2_keeps_original_when_browser_diagnostics_already_detect_label_over_line():
+    from ai.visuals.course_reference_flow import course_reference_plan
+    original={'needs_visual':True,'visual_id':'checked','source_resolver':'task_asset',
+              'visual_data':{'svg':'<svg/>','caption':'Original'}}
+    history=[{'visual_id':'checked','source_resolver':'task_asset'}]
+    candidate={'needs_visual':True,'visual_data':{'svg':'<svg/>'},
+               'visual_review':{'remaining_issues':[],
+                                'browser_layout_checks':['text_over_geometry:line:5 in.']}}
+    with patch('ai.visuals.tutor_visual_review.review_tutor_visual_candidate',return_value=candidate), \
+         patch('ai.visuals.course_reference_flow.reference_variant_semantic_issues') as semantic:
+        plan=course_reference_plan({'source_task_id':'G6.M1.T2.TASK.L1.TTT'},original,history,{})
+    assert plan['reference_variant_rejected']
+    assert plan['visual_data']['svg']==original['visual_data']['svg']
+    semantic.assert_not_called()

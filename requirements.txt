@@ -1,4 +1,4 @@
-# Deployment refresh: topic2-source-selection-v19 (reload cached application modules).
+# Deployment refresh: topic2-source-and-layout-v20 (reload cached application modules).
 streamlit>=1.35.0
 streamlit-authenticator>=0.4.2
 langchain>=0.2.0
