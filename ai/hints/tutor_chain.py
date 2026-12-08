@@ -2633,6 +2633,18 @@ def _call_tutor(
         wire_sources = (grounding_wire_sources(sources)
                         if 'course_understanding_source' in support else sources)
         if wire_sources is not sources:
+            if support.get('course_reference_variant_enabled'):
+                tutor_messages.append(SystemMessage(content=(
+                    'This turn redraws the pinned course_reference base image. For a layout-only '
+                    'request, ground referent_scope in the depicted mathematical objects in that '
+                    'image. Worksheet directions and statements about properties are not additional '
+                    'objects. Mentions such as the course triangle and the same triangle name '
+                    'the same object: reuse one object_id across their source mentions. Do not '
+                    'create a referent clarification merely because the learner described that '
+                    'same object in different words. If a numbered part was explicitly selected, '
+                    'retain that part; clarify only genuinely different depicted objects whose '
+                    'selection remains unresolved. Preserve every original given and unknown.'
+                )))
             tutor_messages.append(SystemMessage(content=(
                 'For meaning_grounding.evidence ONLY, select the source_id and its paired '
                 'opaque quote token from the response schema. The runtime restores the exact '
