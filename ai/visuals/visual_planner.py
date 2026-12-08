@@ -1102,6 +1102,36 @@ def _complete_local_geometry(svg: str, specs: Any, diagnostics=None) -> tuple[st
             record['reason'] = 'missing_duplicate_or_transformed_target'
             continue
         nodes = by_id.get(ident, [])
+        if kind == 'area_grid':
+            try:
+                if len(nodes) != 1 or nodes[0].tag != ns+'g' or nodes[0].get('style'):
+                    raise ValueError('area_grid_requires_plain_owned_group')
+                columns, rows = integer(spec, 'columns', 1, 100), integer(spec, 'rows', 1, 100)
+                if rows*columns > 1000:
+                    raise ValueError('area_grid_too_dense')
+                x, y, w, h = (number(spec, k) for k in ('x','y','width','height'))
+                bounds(x,y,w,h)
+                unit = min(w/columns,h/rows)
+                if unit < 12:
+                    raise ValueError('area_grid_region_too_small_for_square_units')
+                fill = color(spec)
+                target = nodes[0]
+                # Only the declared grid is completed; titles/dimensions remain authored.
+                cells = []
+                left = x+(w-columns*unit)/2
+                top = y+(h-rows*unit)/2
+                for row in range(rows):
+                    for column in range(columns):
+                        cells.append(ElementTree.Element(ns+'rect', {
+                            'x':str(left+column*unit),'y':str(top+row*unit),
+                            'width':str(unit),'height':str(unit),'fill':fill,
+                            'stroke':'#496579','stroke-width':'1'}))
+                target[:] = cells
+                used.add(ident); actions.append(f'{kind}:{ident}')
+                record.update(status='applied',reason='equal_square_units_completed')
+            except (TypeError,ValueError,KeyError,OverflowError) as exc:
+                record.update(status='invalid',reason=str(exc))
+            continue
         if kind in {'fraction_grid', 'countable_grid'}:
             # Both types own a lattice of rectangular cells; only fraction_grid
             # carries the arithmetic contract for changing their number or fills.
@@ -1839,6 +1869,8 @@ def validate_visual_candidate(
     svg = str((normalized.get("visual_data") or {}).get("svg") or "")
     diagnostics = []
     repaired, actions = _complete_local_geometry(svg, payload.get("local_geometry"), diagnostics)
+    if any(d.get('kind') == 'area_grid' and d.get('status') != 'applied' for d in diagnostics):
+        return _safe_no_visual('The square-unit area grid could not be completed accurately.')
     from ai.visuals.number_line_scale import complete_number_line_scales
     repaired, scale_diagnostics = complete_number_line_scales(repaired)
     diagnostics.extend(scale_diagnostics)

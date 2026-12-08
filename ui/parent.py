@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any
 
 import streamlit as st
+from ai.curriculum_labels import readable_topic
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
@@ -735,7 +736,7 @@ def _invoke_parent_translation(
         "exactly once, unchanged, attached to the same quantity and unit. Preserve the order of values in the math.\n"
         "Return ONLY one flat JSON object. Copy every supplied key exactly once and map "
         "it directly to one translated string. Do not return arrays or nested objects.\n"
-        "Keep student names unchanged. Do not add, remove, solve, or reinterpret content."
+        "Keep student names unchanged. Do not add, remove, solve, or reinterpret content. For Chinese grade phrases put the locked grade numeral before 年级; never duplicate it in words and digits."
     )
     if language_mode == "English/Spanish":
         system_prompt += (
@@ -1028,7 +1029,7 @@ def _expand_parent_topic_name(value: Any) -> str:
         # Internal IDs such as G6.M2.R1 stay hidden from parents.
         return name if name else code
 
-    return pattern.sub(repl, text)
+    return readable_topic(pattern.sub(repl, text))
 
 
 def _parent_safe_signal(value: Any) -> Any:
@@ -1072,7 +1073,7 @@ def _history_topic(record: dict) -> str:
         or record.get("concept")
         or "Recent math practice"
     )
-    return _expand_parent_topic_name(raw_topic)
+    return readable_topic(_expand_parent_topic_name(raw_topic), micro_skill_id=diagnosis.get("micro_skill_id") or record.get("micro_skill_id") or "")
 
 
 def _build_learning_history_summary(student: dict) -> dict:

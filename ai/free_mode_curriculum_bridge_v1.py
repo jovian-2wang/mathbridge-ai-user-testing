@@ -41,6 +41,7 @@ from ai.llm_runtime import install_global_llm_queue
 install_global_llm_queue()
 from ai.source_task_repository import (
     get_runtime_micro_skill,
+    get_runtime_micro_skills,
     get_runtime_source_task_catalog,
     get_runtime_source_task_graph,
 )
@@ -302,6 +303,11 @@ def get_shared_runtime_course_tasks() -> list[dict[str, Any]]:
     return tasks
 
 
+@st.cache_data(ttl=600, show_spinner=False)
+def _cached_matching_skills(ids: tuple[str, ...]):
+    return {row['micro_skill_id']: row for row in get_runtime_micro_skills(ids)}
+
+
 def _runtime_bridge_catalog_with_timings(
 ) -> tuple[list[dict[str, Any]], dict[str, float | int]]:
     """Build a lightweight matcher payload from the catalog only.
@@ -334,6 +340,13 @@ def _runtime_bridge_catalog_with_timings(
             if len(selected_mids) >= 32:
                 break
 
+    # One bounded metadata read, never hydrate every task graph before matching.
+    t0 = time.perf_counter()
+    try:
+        skills = _cached_matching_skills(tuple(selected_mids))
+    except Exception:
+        skills = {}
+    timings["micro_skill_load"] = time.perf_counter() - t0
     allowed_mids = set(selected_mids)
     grouped: dict[str, list[dict[str, Any]]] = {
         mid: [] for mid in selected_mids
@@ -360,8 +373,12 @@ def _runtime_bridge_catalog_with_timings(
         if not compact_tasks:
             continue
 
+        skill = skills.get(mid, {})
         result.append({
             "micro_skill_id": mid,
+            "learning_target": {key: skill[key] for key in (
+                "micro_skill_label", "learning_target_draft", "lesson_title", "topic_title"
+            ) if skill.get(key)},
             "tasks": compact_tasks,
         })
         task_count += len(compact_tasks)

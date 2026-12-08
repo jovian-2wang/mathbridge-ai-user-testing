@@ -2224,6 +2224,11 @@ def _similar_practice_response() -> str:
     matched_task = bridge.get("task") if isinstance(bridge.get("task"), dict) else {}
     current_problem = str(st.session_state.get("current_problem_text", "")).strip()
     candidate_task = None
+    # A clarification may have resolved the free task after its first match.
+    # Re-match its resolved source once on this explicit practice request.
+    if current_problem and not bridge.get("matched"):
+        bridge = match_free_mode_problem_to_curriculum(current_problem)
+        st.session_state.random_curriculum_bridge = bridge
 
     if bridge.get("matched") and str(bridge.get("match_type") or "") == "exact_task" and matched_task:
         candidate_task = _next_published_source_task(matched_task) or matched_task
@@ -4743,19 +4748,40 @@ def _svg_label_layout_script() -> str:
 
 
 def _render_svg(svg: str, height: int = 360, representation_type: str = "", representation_hint: str = "", raster_reading: bool = False) -> None:
+    from pathlib import Path
     try:
         from ai.visuals.visual_planner import record_svg_stages
         record_svg_stages({"render_input": svg}, iframe_height=height)
     except Exception:
         pass
-    # Fit the SVG viewport; the bounded pass below changes conflicting text only.
-    # The default body margin otherwise clips a 360px SVG inside a 360px frame.
+    if raster_reading:
+        svg = svg.replace('<svg', '<svg data-mathbridge-raster-reading="true"', 1)
+    # Let a tall original-plus-example diagram use the message width without
+    # forcing both regions into a short strip. Reading mode remains scrollable.
+    try:
+        from xml.etree import ElementTree as ET
+        view = [float(v) for v in ET.fromstring(svg).get('viewBox', '').split()]
+        if len(view) == 4 and view[2] > 0 and view[3] > 0:
+            height = min(820, max(height, int(720 * view[3] / view[2]) + 76))
+    except (ValueError, ET.ParseError):
+        pass
+    reader = (Path(__file__).parent / 'assets/svg_reader.js').read_text(encoding='utf-8')
     document = (
-        '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden}'
-        'body>svg{display:block;width:100% !important;height:100% !important;'
-        'max-width:100%;max-height:100%}</style>' + svg + _svg_label_layout_script()
+        '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}'
+        '*{box-sizing:border-box}.controls{display:flex;gap:8px;padding:4px 0 8px}'
+        'button{font:16px system-ui;padding:8px 12px;min-height:44px;border:1px solid #8995a3;'
+        'border-radius:8px;background:white;color:#243746;cursor:pointer}'
+        'button[aria-pressed="true"]{background:#edf2f6;border-color:#243746}'
+        '.viewport{width:100%;overflow:auto;padding:8px;border-radius:12px;background:white;'
+        'border:1px solid #d5e0e8}svg{display:block;margin:auto;max-width:none}'
+        'button:focus-visible,.viewport:focus-visible{outline:2px solid #245d8a}</style>'
+        '<div class="controls"><button id="whole" aria-pressed="true">Whole diagram</button>'
+        '<button id="read" aria-pressed="false">Read labels</button></div>'
+        '<div class="viewport" tabindex="0" aria-label="Diagram reading area">' + svg + '</div>'
+        + _svg_label_layout_script() + '<script>' + reader + '</script>'
     )
     components.html(document, height=height, scrolling=False)
+
 
 
 

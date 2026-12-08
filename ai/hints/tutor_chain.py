@@ -1345,8 +1345,9 @@ def _build_messages(
             "relationship in the SVG or caption. Set reveals_answer=true if the "
             "candidate would expose an answer; list only supplied relation IDs "
             "that are actually visible in visible_relations.\n"
-            "Return a self-contained SVG with width=720, height=360 and "
-            "viewBox=\"0 0 720 360\". Use inline SVG shapes and readable text; "
+            "Return a self-contained SVG with width=720 and height between 360 and 960, "
+            "with a matching viewBox. Allocate complete separate regions for the original and example; "
+            "increase canvas height rather than flattening a figure to squeeze it in. Use inline SVG shapes and readable text; "
             "keep every label inside the canvas. Do not use scripts, event "
             "handlers, foreignObject, embedded images, external URLs, or links. "
             "Use visible fill or stroke colors to distinguish mathematical "
@@ -1486,6 +1487,13 @@ substitution; they are part of the original Tutor call, not a checking call.
 """
         system += (
             "\nLOCAL GEOMETRY HANDOFF (same response, no extra candidates):\n"
+            "For each rectangular square-unit area model, including a separate teaching example, "
+            "use area_grid: target_id is its dedicated SVG g containing only that grid, x/y/width/height "
+            "reserve enough room, columns/rows are the supplied whole-number side lengths in one common unit. "
+            "Local completion creates equal square cells with exactly those row/column counts. "
+            "Place dimension labels outside the owned group with at least 12px clearance from guide lines; show both supplied dimensions. Dimension labels use length units, never square units; square units describe area only. "
+            "Never flatten a rectangular example into a single row when its width spans multiple units. For noninteger lengths or schematics, "
+            "draw accurate metric proportions directly without area_grid. "
             "Include local_geometry for supported known structures; use [] when no reliable descriptor applies. "
             "Every descriptor MUST contain kind with exactly the schema name below and target_id. For geometry groups, target_id identifies one SVG group with only an id attribute and no ancestor transform; the label and number-line schemas below explicitly identify text or line elements instead. "
             "All values must describe this actual SVG and the current problem; field names below are a schema, not fixed values. "
@@ -2340,6 +2348,8 @@ def _tutor_response_format(textbook_references: list | None = None, *, formula_f
         "edge_alignment": {"polygon_id": string, "edge_index": integer},
         "fraction_grid": {**fraction, "rows": integer, "columns": integer,
                           "empty_fill": string, "cell_ids": optional(strings)},
+        "area_grid": {**xy, "width": number, "height": number,
+                      "columns": integer, "rows": integer, "fill": string},
         "ratio_tape": {**xy, "unit_width": number, "height": number, "gap": number,
                        "rows": array(obj({"count": integer, "fill": string}))},
         "count_circles": {**xy, "r": number, "gap": number, "columns": integer,

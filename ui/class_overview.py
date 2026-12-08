@@ -12,7 +12,8 @@ from ai.contextualization import (
 from ai.curriculum_repository import CurriculumRepositoryError
 from ai.source_task_repository import get_runtime_student_profiles
 from memory.student_memory import list_student_ids, load_student
-EXCLUDED_STUDENT_IDS = {"demo_users", "skill_buckets"}
+from ai.curriculum_labels import readable_topic
+EXCLUDED_STUDENT_IDS = {"demo_users", "skill_buckets", "visual-test"}
 
 def _has_misconception(value) -> bool:
     """Return True only when a meaningful misconception exists."""
@@ -357,8 +358,15 @@ def _preference_first_group_suggestions(
     as separate sections.
     """
     records = []
+    seen_ids = set()
+    name_counts = {}
+    for row in rows:
+        name_counts.setdefault(_normalized_group_token(row.get('Student')), set()).add(str(row.get('Student ID') or ''))
     for row in rows:
         student_id = str(row.get("Student ID") or "").strip()
+        if not student_id or student_id in seen_ids:
+            continue
+        seen_ids.add(student_id)
         profile = profiles.get(student_id, {}) if isinstance(profiles, dict) else {}
         preferences = _saved_profile_context_items(profile).get("contexts", [])
         if not preferences:
@@ -380,6 +388,9 @@ def _preference_first_group_suggestions(
             {
                 "student_id": student_id,
                 "name": str(row.get("Student") or student_id or "Student").strip(),
+                "display_name": (f"{row.get('Student')} ({student_id})"
+                                 if len(name_counts.get(_normalized_group_token(row.get('Student')), set())) > 1
+                                 else str(row.get('Student') or student_id)),
                 "preferences": preferences,
                 "focus": focus,
                 "row": row,
@@ -520,7 +531,7 @@ def _preference_first_group_suggestions(
             {
                 "group_name": " & ".join(shared_preferences[:2])
                 or str(bucket["label"]),
-                "students": member_names,
+                "students": [record["display_name"] for record in members],
                 "shared_preferences": shared_preferences,
                 "learning_focus": learning_focus,
                 "recommended_activity": activity,
@@ -618,6 +629,7 @@ def _student_row(student_id: str) -> tuple[dict, dict]:
         or "No topic recorded"
     )
 
+    topic = readable_topic(topic, micro_skill_id=signals.get('micro_skill_id', ''))
     engagement = _clean_text(
         signals.get("engagement"),
         "No recent data",
@@ -734,7 +746,7 @@ def render():
 
     student_ids = [
         student_id
-        for student_id in list_student_ids()
+        for student_id in dict.fromkeys(list_student_ids())
         if student_id not in EXCLUDED_STUDENT_IDS
     ]
 
