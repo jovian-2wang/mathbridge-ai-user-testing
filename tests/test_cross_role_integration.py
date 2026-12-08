@@ -7,6 +7,7 @@ from ai.visuals.visual_planner import validate_visual_candidate
 
 
 def test_new_topic_names_use_approved_records_and_hide_unknown_ids():
+    assert labels.readable_topic('New math topic')=='Recent math practice'
     records={'M1.T2.L1.E01':{'lesson_title':'Constructing Triangles Given Sides'}}
     with patch.object(labels,'approved_skill_records',return_value=records):
         assert parent._expand_parent_topic_name('M1.T2.L1.E01')=='Constructing Triangles Given Sides'
@@ -21,7 +22,7 @@ def test_class_groups_deduplicate_identity_but_keep_distinct_students_with_same_
     rows=[{'Student ID':sid,'Student':'Sam','Current topic':'Area'} for sid in ['a','a','b']]
     profiles={sid:{'preferred_contexts':['sports']} for sid in ['a','b']}
     # Isolate the existing profile normalizer from this identity regression.
-    with patch.object(cls,'_saved_profile_context_items',return_value={'contexts':['sports']}):
+    with patch.object(cls,'_saved_profile_context_items',return_value={'contexts':['sports','Sports','sports']}):
         groups=cls._preference_first_group_suggestions(rows,profiles,{})
     assert len(groups)==1
     assert groups[0]['students']==['Sam (a)','Sam (b)']
@@ -84,3 +85,10 @@ def test_explicit_similar_request_resolves_missing_bridge_and_activates_only_rev
     assert activate.call_args.args[0]['source_task_id']=='approved-area'
     assert state['current_problem_text']=='Reviewed rectangle problem'
     assert 'Reviewed rectangle problem' in result
+
+
+def test_teacher_roster_excludes_internal_visual_probe_and_duplicate_ids():
+    from ui import teacher
+    with patch.object(teacher,'list_student_ids',return_value=['student01','student01','visual-test','student02']):
+        rows=teacher._cached_teacher_student_directory.__wrapped__()
+    assert [r['student_id'] for r in rows]==['student01','student02']

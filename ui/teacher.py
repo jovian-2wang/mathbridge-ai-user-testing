@@ -22,7 +22,7 @@ from ai.source_task_repository import (
 from memory.student_memory import load_student, list_student_ids
 
 
-EXCLUDED_STUDENT_IDS = {"demo_users", "skill_buckets"}
+EXCLUDED_STUDENT_IDS = {"demo_users", "skill_buckets", "visual-test"}
 
 
 def _wrapped_choice(label, options, *, key, format_func, index=0, button_func=None):
@@ -111,7 +111,7 @@ def _cached_teacher_student_directory() -> list[dict]:
     """
     visible_ids = [
         str(student_id).strip()
-        for student_id in list_student_ids()
+        for student_id in dict.fromkeys(list_student_ids())
         if str(student_id).strip()
         and str(student_id).strip() not in EXCLUDED_STUDENT_IDS
     ]

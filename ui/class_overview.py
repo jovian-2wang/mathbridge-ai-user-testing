@@ -399,10 +399,12 @@ def _preference_first_group_suggestions(
 
     preference_buckets: dict[str, dict] = {}
     for record in records:
+        preference_keys = set()
         for preference in record["preferences"]:
             key = _normalized_group_token(preference)
-            if not key:
+            if not key or key in preference_keys:
                 continue
+            preference_keys.add(key)
             bucket = preference_buckets.setdefault(
                 key,
                 {"label": preference, "records": []},

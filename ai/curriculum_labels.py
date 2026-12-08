@@ -14,7 +14,7 @@ def readable_topic(value, *, micro_skill_id="", fallback="Recent math practice")
     if micro_skill_id:
         ids.add(str(micro_skill_id).upper())
     if not ids:
-        return text or fallback
+        return fallback if text.casefold() in {'', 'new math topic', 'recent math practice'} else text
     try:
         records = approved_skill_records(tuple(sorted(ids)))
     except Exception:
