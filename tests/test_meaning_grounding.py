@@ -165,6 +165,27 @@ def test_explicit_collective_request_is_not_split_into_competing_referents():
     assert out['problem_understanding']['route']=='confirmed'
 
 
+@pytest.mark.parametrize('learner_text,enabled,expected', [
+    ('Show the first numbered part.', True, 'confirmed'),
+    ('Show part 2.', True, 'confirmed'),
+    ('Show the first numbered part.', False, 'clarify'),
+    ('Show that part.', True, 'clarify'),
+    ('Show part 1 or part 2.', True, 'clarify'),
+    ('Show part 9.', True, 'clarify'),
+    ('Do not show the first part.', True, 'clarify'),
+    ('Show the first part or the second part.', True, 'clarify'),
+])
+def test_topic2_numbered_choice_requires_one_explicit_existing_part(learner_text, enabled, expected):
+    course='1. Three separate segments.\n2. A triangle ABC.'
+    p=payload('explicit',quote=learner_text)
+    p['problem_understanding']['meaning_grounding']['referent_scope']={
+        'reference':'relative','objects':[
+            {'source_id':'course','quote':q} for q in course.splitlines()]}
+    out=apply_meaning_grounding(p,{'current':learner_text,'course':course},language='English',
+                               numbered_course_selection=enabled)
+    assert out['problem_understanding']['route']==expected
+
+
 @pytest.mark.parametrize('goal,route', [('What is the lower number?','clarify'),
                                       ('What is the lower number in chart A?','confirmed')])
 def test_named_label_requires_a_unique_target_in_goal_evidence(goal,route):

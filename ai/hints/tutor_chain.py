@@ -2643,7 +2643,20 @@ def _call_tutor(
                     'create a referent clarification merely because the learner described that '
                     'same object in different words. If a numbered part was explicitly selected, '
                     'retain that part; clarify only genuinely different depicted objects whose '
-                    'selection remains unresolved. Preserve every original given and unknown.'
+                    'selection remains unresolved. Preserve every original given and unknown. '
+                    'For layout changes, retain source geometry rather than estimating it again: '
+                    'reuse supplied SVG coordinates or reviewed reference points, translating or '
+                    'uniformly scaling each complete figure and its associated marks together. '
+                    'A congruent copy must reuse the same vertices under a rigid transform; never '
+                    'adjust its vertices independently. Keep angle wedges with their original '
+                    'corners. If reconstruction from a raster is needed, calculate vertices from '
+                    'the reviewed constraints before drawing; never copy one generic triangle '
+                    'under different angle labels. Preserve exact grid counts and a common unit scale. '
+                    'Keep labels upright in the final view, at least one text line away from '
+                    'unrelated labels and clear of strokes. Reserve padding on all four sides. '
+                    'Put explanations and long notes in the answer or caption, outside the SVG; '
+                    'the SVG needs only short object labels and the original givens. A layout-only '
+                    'request does not require adding a title, footer, table, or worked solution.'
                 )))
             tutor_messages.append(SystemMessage(content=(
                 'For meaning_grounding.evidence ONLY, select the source_id and its paired '
@@ -2664,7 +2677,8 @@ def _call_tutor(
         if wire_sources is not sources:
             payload = restore_grounding_source_quotes(payload, sources, wire_sources)
         payload = apply_meaning_grounding(payload, sources, support.get('previous_problem_understanding'),
-                                         normalize_language_preference(response_language))
+                                         normalize_language_preference(response_language),
+                                         numbered_course_selection=(wire_sources is not sources and bool(support.get('course_reference_variant_enabled'))))
         payload["_tutor_prompt_chars"] = sum(
             len(str(getattr(message, "content", "") or ""))
             for message in tutor_messages

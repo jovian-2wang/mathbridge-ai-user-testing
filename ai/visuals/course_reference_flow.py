@@ -223,5 +223,6 @@ def course_reference_plan(task, original, history, raw_candidate, *, problem_tex
             'caption':'The new drawing did not pass the checks. Here is the course original.'}
     return {**original,'visual_data':data,'visual_contract_attached':True,
             'reference_variant_rejected':True,
+            'reference_variant_review':review,
             'reference_semantic_issues':plan.get('reference_semantic_issues',[]),
             'reason':'Reference variant rejected; retained course original.'}

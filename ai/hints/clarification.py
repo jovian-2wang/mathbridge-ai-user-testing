@@ -530,7 +530,7 @@ def understanding_sources(latest, task_state=None, course_context=''):
     return sources
 
 
-def apply_meaning_grounding(payload, sources, previous=None, language=None):
+def apply_meaning_grounding(payload, sources, previous=None, language=None, *, numbered_course_selection=False):
     """Enforce source authority and assumption lifetime, without inferring math.
 
 The Tutor interprets meaning in its existing call. Local code validates quotes,
@@ -593,6 +593,27 @@ lets the existing clarification/grade gates consume the same route.
     if selection and selection in sources.get('current', '') and len(named_by([selection])) == 1:
         goal_quotes = [selection]
     named_targets = named_by(goal_quotes)
+    explicit_part = False
+    if numbered_course_selection:
+        # Only the current learner request can select a numbered course part.
+        # Worksheet numbering in the source alone never chooses a target.
+        request = sources.get('current', '')
+        ordinals = {'first':1, 'second':2, 'third':3, 'fourth':4, 'fifth':5,
+                    'sixth':6, 'seventh':7, 'eighth':8, 'ninth':9, 'tenth':10}
+        numbers = set()
+        positive_choice = re.search(r'\b(?:show|draw|redraw|display|use|illustrate|render)\s+(?:(?:the|its)\s+)?(?:part\s+\d+|(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+(?:numbered\s+)?part)\b', request, re.I)
+        for word in re.findall(r'\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+(?:numbered\s+)?part\b', request, re.I):
+            numbers.add(ordinals[word.lower()])
+        numbers.update(int(n) for n in re.findall(r'\bpart\s+(\d+)\b', request, re.I))
+        if positive_choice and len(numbers) == 1 and not re.search(r'\b(?:not|except|neither|instead of)\b', request[:positive_choice.end()], re.I):
+            number = next(iter(numbers))
+            targets = [names[0] for names in identities.values() if any(
+                re.match(rf'^\s*(?:part\s+)?{number}(?:[.)\s:]|$)', name, re.I)
+                for name in names)]
+            if len(targets) == 1:
+                named_targets = targets
+                explicit_part = True
+                current['goal_evidence'] = [request]
     retained_target = False
     contribution = current.get('learner_contribution') or {}
     if (not named_targets and current.get('route') == 'confirmed'
@@ -609,7 +630,7 @@ lets the existing clarification/grade gates consume the same route.
             current['goal_evidence'] = prior_quotes
             current['learner_request'] = {**current.get('learner_request', {}),
                                          'evidence': prior_quotes}
-    ambiguous_scope = (scope.get('reference') == 'relative' and not retained_target) or (
+    ambiguous_scope = (scope.get('reference') == 'relative' and not retained_target and not explicit_part) or (
         scope.get('reference') == 'named' and len(objects) > 1 and len(named_targets) != 1)
     candidates = (objects if ambiguous_scope else list(dict.fromkeys(filter(None,
         (source_quote(q) for q in grounding.get('unresolved_referents', []))))))

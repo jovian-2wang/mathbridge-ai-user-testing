@@ -77,4 +77,5 @@ def test_topic2_keeps_original_when_browser_diagnostics_already_detect_label_ove
         plan=course_reference_plan({'source_task_id':'G6.M1.T2.TASK.L1.TTT'},original,history,{})
     assert plan['reference_variant_rejected']
     assert plan['visual_data']['svg']==original['visual_data']['svg']
+    assert plan['reference_variant_review']['browser_layout_checks']==['text_over_geometry:line:5 in.']
     semantic.assert_not_called()
