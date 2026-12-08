@@ -29,6 +29,7 @@ from ai.source_task_validator import evaluate_source_task_answer
 from ai.hints.instructional_support_repository import textbook_hint_references
 from ai.hints.clarification import INSTRUCTIONS as CLARIFICATION_INSTRUCTIONS, normalize_clarification, clarification_payload, normalize_understanding, merge_understanding_support
 from ai.hints.clarification import meaning_grounding_schema, understanding_sources, apply_meaning_grounding
+from ai.hints.clarification import grounding_wire_sources, restore_grounding_source_quotes
 from ai.hints.task_state import accept_understanding, support_for_task
 from ai.hints.instructional_support_repository import textbook_symbol_notes
 from ai.free_mode_curriculum_bridge_v1 import (
@@ -2582,7 +2583,8 @@ def _call_tutor(
         )
         support = dict(support_request_context or {})
         sources = understanding_sources(student_formula_query or user_message,
-                                        support.get('active_task_state'), curriculum_context)
+                                        support.get('active_task_state'),
+                                        support.get('course_understanding_source', curriculum_context))
         support['understanding_sources'] = sources
         if (support.get("previous_problem_understanding") or {}).get("visual_requested"):
             # Reuse the existing visual-request input; no renderer or scene
@@ -2628,13 +2630,27 @@ def _call_tutor(
         previous_grade = (support.get('free_grading') or {}).get('previous') or {}
         part_count = len(previous_grade.get('parts') or [])
         focus_kind = (previous_grade.get('focus') or {}).get('kind')
+        wire_sources = (grounding_wire_sources(sources)
+                        if 'course_understanding_source' in support else sources)
+        if wire_sources is not sources:
+            tutor_messages.append(SystemMessage(content=(
+                'For meaning_grounding.evidence ONLY, select the source_id and its paired '
+                'opaque quote token from the response schema. The runtime restores the exact '
+                'source text; do not regenerate that full text. For resolution_quote select '
+                'the current source token only when the current learner message confirms meaning, '
+                'otherwise use an empty string. All referent_scope and referent_query short '
+                'quotes must still be verbatim spans of the actual understanding_sources. '
+                'Source tokens: ' + json.dumps(wire_sources)
+            )))
         response_format = _tutor_response_format(textbook_references, formula_focus=formula_focus, formula_required=formula_required, conditional_formula=conditional_formula,reference_points=source_points,free_part_count=part_count,free_focus_kind=focus_kind,
             used_basis_revisions=[x['revision'] for x in support.get('teaching_basis_registry', [])],
-            understanding_source_ids=sources)
+            understanding_source_ids=wire_sources)
         print("[TUTOR_OUTPUT_CONTRACT]", json.dumps({"version": "strict-envelope-v1", "strict": True}), flush=True)
         response = llm.invoke(tutor_messages, response_format=response_format)
         payload = _parse_json_response(response.content, response_language, textbook_references,
                                        getattr(response, "response_metadata", None))
+        if wire_sources is not sources:
+            payload = restore_grounding_source_quotes(payload, sources, wire_sources)
         payload = apply_meaning_grounding(payload, sources, support.get('previous_problem_understanding'),
                                          normalize_language_preference(response_language))
         payload["_tutor_prompt_chars"] = sum(
@@ -2962,6 +2978,16 @@ def get_tutor_response_payload_with_context(
     # Intent comes before validation. This is what prevents a question about a
     # value from becoming an incorrect attempt in the evidence ledger.
     support_request_context = dict(support_request_context or {})
+    if has_task and str(source_task.get('source_task_id', '')).startswith('G6.M1.T2.'):
+        # Only the reviewed student prompt establishes the course problem.
+        # source_context also contains private grading JSON and instructions;
+        # putting it into source-quote enums leaks rubric authority into meaning
+        # grounding and causes strict-schema rejection on a fresh course turn.
+        # Keep that grading context in the existing Tutor messages unchanged.
+        support_request_context['course_understanding_source'] = (
+            source_task.get('canonical_student_prompt')
+            or (source_task.get('task_spec') or {}).get('student_prompt') or ''
+        )
     active_task_state = support_request_context.get('active_task_state')
     if isinstance(active_task_state, dict) and not has_task:
         support_request_context.update(support_for_task(active_task_state))

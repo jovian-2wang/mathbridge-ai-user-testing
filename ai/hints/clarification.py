@@ -461,6 +461,29 @@ def _language_codes(language):
             'English/Spanish': ('en', 'es')}.get(language, ('en',))
 
 
+def grounding_wire_sources(sources):
+    """Bind arbitrary source text to short schema-safe selection tokens."""
+    return {key: 'source_' + str(index) for index, key in enumerate(sources)}
+
+
+def restore_grounding_source_quotes(payload, sources, wire_sources):
+    """Restore only the exact text selected by its paired source ID/token.
+
+    Quotes in object names and referent queries remain verbatim short spans.
+    Invalid pairings stay invalid for apply_meaning_grounding to reject.
+    """
+    grounding = (payload.get('problem_understanding') or {}).get('meaning_grounding')
+    if not isinstance(grounding, dict):
+        return payload
+    for item in grounding.get('evidence') or []:
+        key = item.get('source_id')
+        if key in wire_sources and item.get('quote') == wire_sources[key]:
+            item['quote'] = sources[key]
+    if grounding.get('resolution_quote') == wire_sources.get('current'):
+        grounding['resolution_quote'] = sources['current']
+    return payload
+
+
 def meaning_grounding_schema(source_ids, route=None, clarification_kind=None):
     """The same Tutor declares the source of meaning before composing content."""
     def obj(properties):
