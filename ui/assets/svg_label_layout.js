@@ -1,6 +1,6 @@
 (() => {
   function placeLabels() {
-    const svg = document.querySelector('body > svg');
+    const svg = document.querySelector('.viewport > svg, body > svg');
     if (!svg || !svg.viewBox.baseVal.width) return;
     const view = svg.viewBox.baseVal, inverse = svg.getCTM().inverse();
     const matrix = el => inverse.multiply(el.getCTM());
